@@ -1,10 +1,11 @@
 "use client";
 
 import { useLayoutEffect, useRef, type ReactNode } from "react";
-import { BoxGeometry, Color, Float32BufferAttribute, Matrix4, type InstancedMesh } from "three";
+import { BoxGeometry, Color, Float32BufferAttribute, Matrix4, Vector3, type InstancedMesh } from "three";
 import type { Box } from "./geometry";
 
 const matrix = new Matrix4();
+const scale = new Vector3();
 const ignorePointer = () => null;
 
 const plainBox = new BoxGeometry();
@@ -38,8 +39,8 @@ export function InstancedBoxes({
   useLayoutEffect(() => {
     const mesh = ref.current;
     if (!mesh) return;
-    boxes.forEach(({ position, size }, i) => {
-      matrix.makeScale(...size).setPosition(...position);
+    boxes.forEach(({ position, size, angle = 0 }, i) => {
+      matrix.makeRotationY((-angle * Math.PI) / 180).scale(scale.set(...size)).setPosition(...position);
       mesh.setMatrixAt(i, matrix);
     });
     mesh.instanceMatrix.needsUpdate = true;

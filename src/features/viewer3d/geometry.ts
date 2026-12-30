@@ -16,6 +16,8 @@ import {
 export interface Box {
   position: [number, number, number];
   size: [number, number, number];
+  /** Rotation autour de la verticale, en degrés, dans le sens des aiguilles d'une montre vu de dessus. */
+  angle?: number;
 }
 
 export const SLAB = 0.3;
@@ -62,7 +64,7 @@ const emptyFloor = (): FloorDetails => ({
 const RELIEF = 0.12;
 
 /** Un choix varié mais toujours identique pour un même endroit : la maquette ne change pas toute seule. */
-const varies = (...values: number[]) => {
+export const varies = (...values: number[]) => {
   const n = Math.sin(values.reduce((sum, v, i) => sum + v * (12.9898 + i * 65.233), 0)) * 43758.5453;
   return n - Math.floor(n);
 };

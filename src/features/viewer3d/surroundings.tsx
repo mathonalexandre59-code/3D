@@ -6,10 +6,10 @@ import type { BuildingLayout, Rect } from "@/domain/building";
 import { siteOf, type Tree } from "./geometry";
 import { InstancedBoxes } from "./instanced-boxes";
 
-const THICKNESS = 0.9;
+export const THICKNESS = 0.9;
 const LEAVES = ["#a7c2a4", "#b5cbab", "#9dbaa3"];
 
-function TreeModel({ x, z, scale, variety }: Tree) {
+export function TreeModel({ x, z, scale, variety }: Tree) {
   const leaves = LEAVES[Math.floor(variety * LEAVES.length)];
   const slender = variety > 0.72;
   return (
@@ -38,7 +38,7 @@ function TreeModel({ x, z, scale, variety }: Tree) {
   );
 }
 
-function Person({ x, z }: { x: number; z: number }) {
+export function Person({ x, z }: { x: number; z: number }) {
   return (
     <group position={[x, 0, z]}>
       <mesh position={[0, 0.72, 0]} castShadow>
@@ -54,7 +54,7 @@ function Person({ x, z }: { x: number; z: number }) {
 }
 
 /** Un plateau aux angles arrondis ; le dessus est à la hauteur `top`. */
-function useRoundedPlate({ width, depth }: Rect, margin: number, thickness: number) {
+export function useRoundedPlate({ width, depth }: Rect, margin: number, thickness: number) {
   const geometry = useMemo(() => {
     const [w, d, r] = [width / 2 - margin, depth / 2 - margin, Math.max(3 - margin, 0.5)];
     const shape = new Shape();
@@ -69,7 +69,17 @@ function useRoundedPlate({ width, depth }: Rect, margin: number, thickness: numb
   return geometry;
 }
 
-/** Le socle de la maquette, les jardins et la rue : un décor neutre, qui ne représente aucun site réel. */
+/** Sol invisible qui ne montre que les ombres : pas de ligne d'horizon. */
+export function ShadowFloor({ radius }: { radius: number }) {
+  return (
+    <mesh rotation-x={-Math.PI / 2} position={[0, -THICKNESS - 0.05, 0]} receiveShadow>
+      <circleGeometry args={[radius, 64]} />
+      <shadowMaterial transparent opacity={0.16} />
+    </mesh>
+  );
+}
+
+/** Sans terrain renseigné : un socle, des jardins et une rue neutres, qui ne représentent aucun site réel. */
 export function Surroundings({ layout }: { layout: BuildingLayout }) {
   const { plate, paving, street, dashes, hedges, trees, people } = useMemo(() => siteOf(layout), [layout]);
   const base = useRoundedPlate(plate, 0, THICKNESS);
@@ -78,11 +88,7 @@ export function Surroundings({ layout }: { layout: BuildingLayout }) {
 
   return (
     <group>
-      <mesh rotation-x={-Math.PI / 2} position={[0, -THICKNESS - 0.05, 0]} receiveShadow>
-        <circleGeometry args={[Math.max(plate.width, plate.depth) * 4 + 100, 64]} />
-        {/* Sol invisible qui ne montre que les ombres : pas de ligne d'horizon. */}
-        <shadowMaterial transparent opacity={0.16} />
-      </mesh>
+      <ShadowFloor radius={Math.max(plate.width, plate.depth) * 4 + 100} />
       <group position={[plate.x, 0, plate.z]}>
         <mesh geometry={base} rotation-x={-Math.PI / 2} position={[0, -THICKNESS - 0.03, 0]} castShadow receiveShadow>
           <meshStandardMaterial color="#f4f6f9" roughness={1} />

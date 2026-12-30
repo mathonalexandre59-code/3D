@@ -1,7 +1,7 @@
 "use client";
 
 import { clsx } from "clsx";
-import { Building2, DoorOpen, Eye, EyeOff, Maximize2, Minimize2, Minus, PanelTop, Plus, Rotate3d, Sofa, X } from "lucide-react";
+import { Building2, DoorOpen, Eye, EyeOff, Maximize2, Minimize2, Minus, PanelTop, Plus, Rotate3d, Sofa, Sun, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import { Component, useMemo, useRef, useState, type ReactNode } from "react";
 import { ProgramElevation } from "@/components/charts/program-elevation";
@@ -9,8 +9,11 @@ import { Swatch } from "@/components/charts/swatch";
 import type { BuildingLayout, PlacedUnit } from "@/domain/building";
 import { Button } from "@/components/ui/button";
 import { interiorOf } from "@/domain/interior";
-import { TYPOLOGIES, floorLabel, formatArea, type Program, type ProgramMetrics } from "@/domain/program";
+import { TYPOLOGIES, floorLabel, formatArea, formatNumber, type Program, type ProgramMetrics } from "@/domain/program";
+import { measureProgram } from "@/domain/requirements";
+import { sunlightOf } from "@/domain/site";
 import { COMMON_COLOR } from "@/components/typology-colors";
+import { NOON, SunControl, sunDirection, type SunMoment } from "./sun-control";
 import { useWebgl } from "./use-webgl";
 import type { CameraView, ViewerHandle } from "./viewer";
 
@@ -78,6 +81,10 @@ export function ViewerPanel(props: ViewerPanelProps) {
   );
   const redrawn = new Set(program.plans.filter((p) => p.plan.survey).flatMap((p) => p.unitIds));
   const closed = furnished ? layout.units.filter((u) => u.floor === activeFloor && redrawn.has(u.unitId)).length : 0;
+  const shownSite = useMemo(() => (program.site ? { site: program.site, measure: measureProgram(program).site! } : null), [program]);
+  const [sunAt, setSunAt] = useState<SunMoment | null>(null);
+  const sun = useMemo(() => (program.site && sunAt ? sunDirection(program.site, sunAt) : null), [program.site, sunAt]);
+  const sunlight = useMemo(() => program.site && sunlightOf(program.site, layout), [program.site, layout]);
   const hasResidual = layout.commons.some((c) => c.kind === "residual");
 
   const fallback = (
@@ -106,6 +113,8 @@ export function ViewerPanel(props: ViewerPanelProps) {
             highlightedUnitIds={props.highlightedUnitIds}
             selectedUnitId={selectedUnitId}
             interiors={interiors}
+            shownSite={shownSite}
+            sun={sun}
             onSelectUnit={props.onSelectUnit}
             onClearSelection={() => props.onSelectUnit(null)}
           />
@@ -138,18 +147,26 @@ export function ViewerPanel(props: ViewerPanelProps) {
         onToggleFloor={props.onToggleFloor}
       />
 
-      {selected && <UnitCard unit={selected} onEnter={props.onEnterUnit} onClose={() => props.onSelectUnit(null)} />}
+      {selected && <UnitCard unit={selected} sunHours={sunlight?.byUnit.get(selected.unitId) ?? null} onEnter={props.onEnterUnit} onClose={() => props.onSelectUnit(null)} />}
+
+      {webgl && program.site && sunAt && <SunControl site={program.site} moment={sunAt} onChange={setSunAt} className={clsx(floating, "absolute right-3 bottom-16 z-30")} />}
 
       {webgl && (
         <div className="pointer-events-none absolute inset-x-3 bottom-3 z-30 flex items-end justify-between gap-3">
           <p className="hidden max-w-md text-xs text-ink-muted sm:block">
-            Volumétrie indicative, générée à partir du programme.
+            {shownSite ? "Implantation et volumétrie indicatives. Places et voies posées par l'application ; arbres et voitures décoratifs." : "Volumétrie indicative, générée à partir du programme."}
             {closed > 0 && ` ${closed === 1 ? "Un logement redessiné reste fermé ici : ouvrez-le" : `${closed} logements redessinés restent fermés ici : ouvrez-les`} pour les vraies dimensions.`}
           </p>
           <div role="group" aria-label="Commandes de la maquette" className={clsx(floating, "pointer-events-auto ml-auto flex p-1")}>
             {activeFloor !== null && (
               <>
                 <ToolButton label="Intérieur des logements" icon={Sofa} pressed={furnished} onClick={() => setFurnished(!furnished)} />
+                <span className="mx-1 my-1.5 w-px bg-line" />
+              </>
+            )}
+            {program.site && (
+              <>
+                <ToolButton label="Course du soleil" icon={Sun} pressed={sunAt !== null} onClick={() => setSunAt(sunAt ? null : NOON)} />
                 <span className="mx-1 my-1.5 w-px bg-line" />
               </>
             )}
@@ -244,12 +261,13 @@ function FloorPicker({
   );
 }
 
-function UnitCard({ unit, onEnter, onClose }: { unit: PlacedUnit; onEnter: ViewerPanelProps["onEnterUnit"]; onClose: () => void }) {
+function UnitCard({ unit, sunHours, onEnter, onClose }: { unit: PlacedUnit; sunHours: number | null; onEnter: ViewerPanelProps["onEnterUnit"]; onClose: () => void }) {
   const rows = [
     ["Surface habitable", formatArea(unit.area)],
     ["Niveau", floorLabel(unit.floor)],
     ["Cage", unit.cage],
     ["Façade", unit.side === "front" ? "Avant" : "Arrière"],
+    ...(sunHours === null ? [] : [["Soleil le 21 décembre", `${formatNumber(Math.round(sunHours * 10) / 10)} h`]]),
   ];
   return (
     <section

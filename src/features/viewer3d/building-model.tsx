@@ -196,16 +196,34 @@ export interface BuildingModelProps {
   onSelectUnit: (unitId: string) => void;
 }
 
-export function BuildingModel(
-  props: BuildingModelProps & {
-    hoveredUnitId: string | null;
-    onHoverUnit: (unitId: string | null) => void;
-  },
-) {
+type Props = BuildingModelProps & {
+  hoveredUnitId: string | null;
+  onHoverUnit: (unitId: string | null) => void;
+};
+
+/** Chaque bâtiment est dessiné dans son repère, puis posé et tourné sur le terrain. */
+export function BuildingModel({ layout, ...props }: Props) {
+  const parts = useMemo(
+    () =>
+      layout.buildings.map((building) => {
+        const own = <T extends { building: number }>(list: readonly T[]) => list.filter((item) => item.building === building.index);
+        return { building, layout: { ...layout, units: own(layout.units), cages: own(layout.cages), commons: own(layout.commons) } };
+      }),
+    [layout],
+  );
+  return parts.map(({ building, layout }) => (
+    <group key={building.index} position={[building.x, 0, building.z]} rotation-y={(-building.angle * Math.PI) / 180}>
+      <OneBuilding layout={layout} {...props} />
+    </group>
+  ));
+}
+
+function OneBuilding(props: Props) {
   const { layout, hiddenFloors, activeFloor, selectedUnitId, hoveredUnitId } = props;
   const floorOf = useMemo(() => new Map(layout.units.map((u) => [u.unitId, u.floor])), [layout]);
   const ifOnFloor = (unitId: string | null, floor: number) =>
     unitId !== null && floorOf.get(unitId) === floor ? unitId : null;
+  const interiors = useMemo(() => props.interiors?.filter((i) => floorOf.has(i.shell.unitId)) ?? null, [props.interiors, floorOf]);
   const isVisible = (floor: number) =>
     !hiddenFloors.has(floor) && (activeFloor === null || floor <= activeFloor);
 
@@ -219,7 +237,7 @@ export function BuildingModel(
             layout={layout}
             floor={floor}
             muted={activeFloor !== null && floor < activeFloor}
-            interiors={floor === activeFloor ? props.interiors : null}
+            interiors={floor === activeFloor ? interiors : null}
             highlightedUnitIds={props.highlightedUnitIds}
             selectedUnitId={ifOnFloor(selectedUnitId, floor)}
             hoveredUnitId={ifOnFloor(hoveredUnitId, floor)}

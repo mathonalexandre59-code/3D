@@ -1,38 +1,23 @@
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Entry } from "@/domain/assistant";
 import { applyChange } from "@/domain/changes";
 import type { Program } from "@/domain/program";
-import { HORIZON_BRIEF, programFromBrief, scenarioService, type NewScenario } from "@/domain/projects";
+import { scenarioService, type NewScenario } from "@/domain/projects";
 import { LocalUsageStore, SupabaseUsageStore } from "@/server/ai/usage";
 import { LocalProjectRepository } from "@/server/projects/local-repository";
-import type { NewProject, ProjectRepository } from "@/server/projects/repository";
+import type { ProjectRepository } from "@/server/projects/repository";
 import { SupabaseProjectRepository } from "@/server/projects/supabase-repository";
+import { anonymous, hasSupabase, horizon, newColleague, newUser } from "./helpers";
 
-const url = process.env.SUPABASE_URL;
-const key = process.env.SUPABASE_PUBLISHABLE_KEY;
-
-const horizon = (): NewProject => ({ ...HORIZON_BRIEF, program: programFromBrief(HORIZON_BRIEF) });
 const call = { model: "test", inputTokens: 1000, cachedInputTokens: 200, outputTokens: 50, costUsd: 0.0005 };
 const draft = (name: string): NewScenario => ({
   id: crypto.randomUUID(), name, summary: `Création de ${name}`, prompt: "Propose-moi trois variantes", program: horizon().program,
 });
 const talk = (text: string): Entry[] => [{ id: 0, kind: "user", text }];
-const anonymous = () => createClient(url!, key!, { auth: { persistSession: false } });
-
-async function newUser(organization: string): Promise<SupabaseClient> {
-  const client = anonymous();
-  const { error } = await client.auth.signUp({
-    email: `${crypto.randomUUID()}@example.com`,
-    password: "un-mot-de-passe-de-test",
-    options: { data: { organization_name: organization } },
-  });
-  if (error) throw error;
-  return client;
-}
 
 /** Les deux stockages doivent se comporter exactement de la même façon. */
 function repositoryContract(open: () => Promise<ProjectRepository>) {
@@ -373,7 +358,7 @@ describe("stockage local (fichiers)", () => {
   });
 });
 
-describe.skipIf(!url || !key)("stockage Supabase", () => {
+describe.skipIf(!hasSupabase)("stockage Supabase", () => {
   repositoryContract(async () => new SupabaseProjectRepository(await newUser("Contrat")));
 
   describe("isolation entre organisations", () => {
@@ -471,9 +456,7 @@ describe.skipIf(!url || !key)("stockage Supabase", () => {
     });
 
     it("garde chaque conversation privée, même entre collègues", async () => {
-      const colleague = await newUser("Bailleur D");
-      const { data: org } = await alice.from("organizations").select("id").single();
-      expect((await colleague.rpc("test_join", { p_organization_id: org!.id, p_role: "editor" })).error).toBeNull();
+      const colleague = await newColleague(alice, "editor");
       const [a, b, c] = [alice, bob, colleague].map((client) => new SupabaseProjectRepository(client));
       await a.saveConversation(projectId, talk("Message d'Alice"));
       expect(await c.getConversation(projectId)).toEqual([]);
@@ -496,9 +479,7 @@ describe.skipIf(!url || !key)("stockage Supabase", () => {
     });
 
     it("laisse un lecteur consulter, sans modifier ni utiliser l'IA", async () => {
-      const viewer = await newUser("Bailleur C");
-      const { data: org } = await alice.from("organizations").select("id").single();
-      expect((await viewer.rpc("test_join", { p_organization_id: org!.id, p_role: "viewer" })).error).toBeNull();
+      const viewer = await newColleague(alice, "viewer");
       const repository = new SupabaseProjectRepository(viewer);
       expect((await repository.get(projectId))!.mainScenario.revision.id).toBe(revisionId);
       const input = { baseRevisionId: revisionId, summary: "X", prompt: null, program: horizon().program };

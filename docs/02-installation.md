@@ -33,13 +33,18 @@ enregistré à ce stade : c'est normal.
 5. Sur GitHub, ouvrez `supabase/migrations/20261230000001_initial_schema.sql`, cliquez sur l'icône
    **Copy raw file**, puis collez le contenu dans l'éditeur.
 6. Cliquez sur **Run**. Le message attendu est **Success. No rows returned**.
-7. Videz l'éditeur et recommencez avec les trois autres fichiers du même dossier, dans cet ordre :
+7. Videz l'éditeur et recommencez avec les quatre autres fichiers du même dossier, dans cet ordre :
    1. `20261230100000_assistant.sql`
    2. `20261230120000_history_and_conversation.sql`
    3. `20261230160000_scenarios.sql`
+   4. `20261230200000_documents.sql`
 
 Respectez cet ordre et n'exécutez chaque fichier qu'une seule fois. En cas d'erreur, envoyez-moi le
 message exact.
+
+Le dernier fichier crée aussi l'espace où sont rangés les plans importés. Pour le vérifier, ouvrez
+**Storage** dans le menu de gauche : un espace nommé `documents` doit apparaître, sans la mention
+**Public**. Ne le rendez jamais public : vos plans deviendraient accessibles à tous.
 
 ## Étape 3 — Relier les deux
 
@@ -66,6 +71,8 @@ message exact.
 2. Cliquez sur **Créer un compte**, avec l'adresse e-mail de votre compte Supabase.
 3. Ouvrez l'e-mail reçu et cliquez sur le lien, dans le même navigateur.
 4. La Résidence Horizon apparaît. Créez un projet, puis rechargez la page : il doit être encore là.
+5. Dans ce projet, ouvrez l'onglet **Plans**, cliquez sur **Importer un plan** et choisissez un PDF.
+   Il doit s'afficher à la place de la maquette.
 
 **L'e-mail n'arrive pas ?** Le service d'envoi fourni par Supabase est prévu pour les essais : il est
 très limité et peut n'écrire qu'aux membres de votre équipe Supabase. Il faudra un service d'envoi

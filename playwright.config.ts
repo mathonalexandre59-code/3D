@@ -18,7 +18,7 @@ const preinstalled = "/opt/pw-browsers/chromium";
 export default defineConfig({
   testDir: "tests/e2e",
   outputDir: `test-results/${withSupabase ? "supabase" : "local"}`,
-  testMatch: withSupabase ? "supabase.spec.ts" : ["local.spec.ts", "scenarios.spec.ts"],
+  testMatch: withSupabase ? "supabase.spec.ts" : ["local.spec.ts", "scenarios.spec.ts", "documents.spec.ts"],
   fullyParallel: true,
   workers: 3,
   timeout: 40_000,
@@ -31,7 +31,11 @@ export default defineConfig({
     // Réglage « réduire les animations » : sans carte graphique, chaque mouvement de caméra
     // prend plusieurs secondes. Le test de la maquette 3D, lui, garde l'animation.
     contextOptions: { reducedMotion: "reduce" },
-    launchOptions: existsSync(preinstalled) ? { executablePath: preinstalled } : {},
+    launchOptions: {
+      ...(existsSync(preinstalled) && { executablePath: preinstalled }),
+      // Sans langue définie, Chromium remplace les noms de fichiers accentués par « download ».
+      env: { ...process.env, LC_ALL: "C.UTF-8" } as Record<string, string>,
+    },
   },
   webServer: [
     {

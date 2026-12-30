@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { ProgramElevation } from "@/components/charts/program-elevation";
 import { Button } from "@/components/ui/button";
 import { Field, TextArea, TextInput } from "@/components/ui/field";
@@ -13,7 +14,10 @@ import {
   formatNumber,
   type Typology,
 } from "@/domain/program";
+import type { NewDocument } from "@/domain/documents";
 import { createProject } from "@/server/projects/actions";
+import { remoteLibrary } from "../documents/library";
+import { UploadProgress } from "../documents/plan-picker";
 import {
   INITIAL_BRIEF,
   previewProgram,
@@ -26,11 +30,46 @@ import { TypologyInputs } from "./typology-inputs";
 
 type TextKey = Exclude<keyof BriefFormState, "mix" | "areas">;
 
-export function BriefForm() {
+/** Un plan choisi avant la création du projet, à y joindre ensuite. */
+export interface PendingPlan {
+  document: NewDocument;
+  file: File;
+}
+
+export function BriefForm({ plan = null }: { plan?: PendingPlan | null }) {
+  const router = useRouter();
   const [state, setState] = useState(INITIAL_BRIEF);
   const [submitted, setSubmitted] = useState(false);
   const [serverError, setServerError] = useState<string>();
   const [pending, startTransition] = useTransition();
+  const [progress, setProgress] = useState<number | null>(null);
+  /** Projet déjà créé, mais dont le plan n'est pas arrivé : un nouvel essai ne le recrée pas. */
+  const createdId = useRef<string>(null);
+  const [isCreated, setIsCreated] = useState(false);
+
+  /** Renvoie un message en cas d'échec. */
+  const createAndOpen = async (): Promise<string | undefined> => {
+    if (!createdId.current) {
+      const { id, error } = await createProject(toBriefInput(state));
+      if (!id) return error;
+      createdId.current = id;
+    }
+    const address = `/projets/${createdId.current}`;
+    if (!plan) {
+      router.push(address);
+      return;
+    }
+    const result = await remoteLibrary(createdId.current)
+      .add(plan.document, plan.file, { onProgress: setProgress, signal: new AbortController().signal })
+      .catch(() => ({ status: "error" as const, message: "La connexion a échoué pendant l'envoi." }))
+      .finally(() => setProgress(null));
+    if (result.status === "saved") {
+      router.push(`${address}?plan=${plan.document.id}`);
+      return;
+    }
+    setIsCreated(true);
+    return `Le projet est créé, mais le plan n'a pas été enregistré. ${result.message}`;
+  };
 
   const errors = useMemo(() => (submitted ? validateBrief(state) : {}), [state, submitted]);
   const program = useMemo(() => previewProgram(state), [state]);
@@ -51,22 +90,21 @@ export function BriefForm() {
       return;
     }
     startTransition(async () => {
-      const result = await createProject(toBriefInput(state));
-      setServerError(result?.error);
+      setServerError(await createAndOpen().catch(() => "La connexion a échoué. Vérifiez votre réseau, puis réessayez."));
     });
   };
 
   return (
-    <form onSubmit={submit} noValidate className="grid items-start gap-8 lg:grid-cols-[1fr_22rem]">
+    <form onSubmit={submit} noValidate className="grid items-start gap-8 @4xl:grid-cols-[1fr_22rem]">
       <div className="space-y-8">
-        <section className="grid gap-5 sm:grid-cols-2">
+        <section className="grid gap-5 @md:grid-cols-2">
           <Field id="name" label="Nom du projet" error={errors.name}>
             {(props) => <TextInput {...props} value={state.name} onChange={setText("name")} autoComplete="off" />}
           </Field>
           <Field id="city" label="Ville" error={errors.city}>
             {(props) => <TextInput {...props} value={state.city} onChange={setText("city")} autoComplete="off" />}
           </Field>
-          <div className="sm:col-span-2">
+          <div className="@md:col-span-2">
             <Field
               id="brief"
               label="Brief"
@@ -107,7 +145,7 @@ export function BriefForm() {
           <p className="mt-1 text-sm text-ink-soft">
             Laissez vide ce que vous ne connaissez pas : rien ne sera estimé à votre place.
           </p>
-          <div className="mt-4 grid gap-5 sm:grid-cols-3">
+          <div className="mt-4 grid gap-5 @xl:grid-cols-3">
             <Field id="commonArea" label="Parties communes (m²)" error={errors.commonArea}>
               {(props) => <TextInput {...props} inputMode="decimal" value={state.commonArea} onChange={setText("commonArea")} autoComplete="off" />}
             </Field>
@@ -121,7 +159,7 @@ export function BriefForm() {
         </section>
       </div>
 
-      <aside className="rounded-xl border border-line bg-surface lg:sticky lg:top-6" aria-label="Aperçu du programme">
+      <aside className="rounded-xl border border-line bg-surface @4xl:sticky @4xl:top-6" aria-label="Aperçu du programme">
         <div className="rounded-t-xl bg-linear-to-b from-[#eaf0f7] to-[#f7f9fb] p-5">
           {program ? (
             <ProgramElevation program={program} height={150} showLabels />
@@ -139,9 +177,15 @@ export function BriefForm() {
           {submitted && Object.keys(errors).length > 0 && (
             <Notice tone="error">Certaines informations sont à corriger dans le formulaire.</Notice>
           )}
+          {progress !== null && <UploadProgress label="Envoi du plan" progress={progress} />}
           <Button type="submit" className="w-full" disabled={pending}>
-            {pending ? "Création…" : "Créer le projet"}
+            {isCreated ? "Renvoyer le plan" : pending ? "Création…" : "Créer le projet"}
           </Button>
+          {isCreated && !pending && (
+            <Button variant="secondary" className="w-full" onClick={() => router.push(`/projets/${createdId.current}`)}>
+              Ouvrir le projet sans le plan
+            </Button>
+          )}
         </div>
       </aside>
     </form>

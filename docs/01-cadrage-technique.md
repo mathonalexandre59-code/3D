@@ -19,7 +19,7 @@ Points du cahier des charges que j'ai dû interpréter :
 |---|---|---|
 | « 3 étages » de la Résidence Horizon | 3 niveaux de logements : RDC, R+1, R+2 | Le texte répartit les 40 logements « sur les trois étages ». Au sens strict, R+3 ferait 4 niveaux. |
 | Surfaces de la Résidence Horizon | T2 47 m², T3 65 m², T4 82 m² | Non précisées. Ce sont des exemples, sans valeur de référence. |
-| Import de plans (PDF, images) | Entre les phases 4 et 5 | Demandé pour la « première version », mais absent des cinq phases. |
+| Import de plans (PDF, images) | Phase 4 bis | Demandé pour la « première version », mais absent des cinq phases. |
 | « Prix au m² » | Montant estimatif = prix × surface habitable | À préciser avec un professionnel : prix de revient ou de vente, HT ou TTC. |
 
 ## 2. Architecture
@@ -29,6 +29,7 @@ Navigateur                      Serveur (Vercel)                 Services
 ──────────                      ────────────────                 ────────
 Interface React   ──────────►   Actions serveur   ──────────►   Supabase
 Maquette Three.js               (vérification zod)               (comptes, données, RLS)
+Visionneuse de plans  ─────────── fichiers ──────────────────►   (espace privé de fichiers)
         │                              │
         └────────► Moteur métier ◄─────┘         ──────────►   OpenAI (facultatif)
                    (TypeScript pur)                              (compréhension seulement)
@@ -36,7 +37,8 @@ Maquette Three.js               (vérification zod)               (comptes, donn
 
 - **Moteur métier** (`src/domain`) : du calcul pur, sans interface, sans base, sans IA.
   Le même code sert à l'aperçu dans le navigateur et à la vérification sur le serveur.
-- **Aucune clé dans le navigateur** : tous les appels à Supabase et à OpenAI partent du serveur.
+- **Aucune clé dans le navigateur** : les appels à Supabase et à OpenAI partent du serveur. Seule exception,
+  sans clé non plus : le contenu des plans, échangé avec une adresse temporaire (voir « Plans importés »).
 - **Double protection des données** : l'application vérifie l'identité, puis PostgreSQL filtre
   lui-même les lignes (« Row Level Security »). Une erreur dans le code ne suffit pas à exposer un client.
 
@@ -50,26 +52,29 @@ src/
     projects/             Projet, brief, Résidence Horizon, scénarios, historique et annulation
     changes/              Instructions structurées : vérification, calcul, comparaison, recherche de variantes
     assistant/            Compréhension des phrases sans IA, réponses, conversation
+    documents/            Formats acceptés, reconnaissance d'un fichier à son contenu, noms
   server/                 Exécuté uniquement sur le serveur
     projects/             Enregistrement (Supabase, fichiers locaux ou démonstration), scénarios et versions
     auth/                 Connexion, inscription, session
     ai/                   Appel à OpenAI, consignes, prix, plafonds, suivi des coûts
     assistant/            Interpréter un message, conserver la conversation
+    documents/            Réserver, vérifier, renommer et supprimer un plan
   features/               Les écrans, un dossier par fonction
-    dashboard/  project-creation/  workspace/  viewer3d/  assistant/  scenarios/  auth/
+    dashboard/  project-creation/  workspace/  viewer3d/  assistant/  scenarios/  documents/  auth/
   components/             Boutons, champs, graphiques, couleurs
   app/                    Les adresses (pages) de l'application
 supabase/migrations/      Structure de la base de données, versionnée
 tests/                    unit/ · integration/ · e2e/ · stack/ (base de test)
 ```
 
-À venir : `src/features/documents/`, puis `src/domain/market/` pour l'analyse de marché.
+À venir : `src/domain/market/` pour l'analyse de marché.
 
 ## 4. Modèle de données
 
 ```
 organizations ─┬─ memberships (owner · editor · viewer) ─── auth.users
                ├─ projects ─┬─ scenarios ─── program_revisions
+               │            ├─ documents ─── fichiers (espace privé)
                │            ├─ conversations
                │            └─ project_opens
                └─ ai_usage
@@ -82,11 +87,10 @@ organizations ─┬─ memberships (owner · editor · viewer) ─── auth.u
 | `projects` | Nom, ville, brief. |
 | `scenarios` | Variantes d'un projet, 8 au maximum. La base garantit qu'une seule est la principale. |
 | `program_revisions` | **Historique inaltérable** : chaque modification ajoute une version complète du programme. |
+| `documents` | La fiche d'un plan importé : nom, format, taille. 30 au maximum par projet. |
 | `conversations` | Les 60 derniers messages, **propres à chaque utilisateur** : un collègue ne les voit pas. |
 | `project_opens` | Derniers projets ouverts, par utilisateur. |
 | `ai_usage` | Un appel à l'IA : jetons et coût. Ni modifiable ni supprimable. |
-
-Table prévue : `documents` (import de plans).
 
 ### Annuler, rétablir, revenir
 
@@ -123,6 +127,25 @@ La recherche de variantes est arithmétique : elle déplace environ un huitième
 
 Toutes ces opérations passent par `scenarioService` (`src/domain/projects`), que le serveur, les tests et
 le mode démonstration partagent.
+
+### Plans importés
+
+PDF, PNG, JPG et WebP, 50 Mo au maximum. L'application les **affiche** ; elle n'en tire aucune dimension,
+aucune surface ni aucun nombre de logements. Pour créer un projet à partir d'un plan, on le consulte à côté du
+formulaire et on saisit soi-même les chiffres.
+
+1. L'application vérifie le droit de modifier le projet, puis réserve une place dans `documents`.
+2. Le navigateur envoie le fichier **directement** à l'espace privé de Supabase, avec une adresse temporaire
+   valable pour ce seul fichier. Il ne traverse pas l'application : Vercel limite les envois à 4,5 Mo.
+3. Le serveur relit le début du fichier reçu. Si ce n'est pas réellement un PDF ou une image, il est effacé.
+
+Les droits d'un fichier sont ceux de sa fiche : sans fiche visible, aucun accès. Pour l'afficher, le serveur donne
+une adresse valable une heure ; quiconque la reçoit pendant ce délai peut ouvrir le fichier. Un fichier vérifié ne
+peut plus être remplacé. Supprimer un projet efface d'abord ses fichiers. Un envoi abandonné libère sa place
+après un jour, au prochain import dans ce projet.
+
+DXF, DWG et IFC sont refusés avec une explication. Pour en ajouter un : le décrire dans
+`src/domain/documents/formats.ts`, l'autoriser dans la base, puis apprendre à la visionneuse à le dessiner.
 
 ### Le chemin d'une demande
 
@@ -175,11 +198,11 @@ dépendent surtout de vos retours et de l'ouverture des comptes.
 | **2. IA** ✅ sauf essai réel d'OpenAI | OpenAI, conversation, instructions structurées, suivi des coûts | Les exemples du cahier des charges donnent la bonne instruction |
 | **3. Synchronisation** ✅ | Aperçu 3D avant validation, logements modifiés mis en évidence, historique, annulation, conversation conservée | « Remplace cinq T2 par cinq T3 » donne 5 / 25 / 10, et s'annule |
 | **4. Scénarios** ✅ | Variantes, comparaison, scénario principal | Trois variantes se comparent côte à côte |
-| **4 bis. Documents** | Import et consultation de PDF et d'images | Un plan importé se relit depuis le projet |
+| **4 bis. Documents** ✅ | Import et consultation de PDF et d'images | Un plan importé se relit depuis le projet |
 | **5. Démonstration** | Finitions, essais complets, parcours commercial | La présentation se déroule sans accroc |
 
 Avant un pilote : réinitialisation du mot de passe, invitation de collègues, envoi d'e-mails
-professionnel, sauvegardes de la base, politique de confidentialité (RGPD).
+professionnel, sauvegardes de la base **et des fichiers**, politique de confidentialité (RGPD).
 
 ## 7. Services payants
 
@@ -190,8 +213,12 @@ les pages officielles avant tout abonnement.
 |---|---|---|---|
 | [Vercel](https://vercel.com/pricing) | Hobby, **réservé à un usage non commercial** | Pro : 20 $ par mois et par membre | Dès que l'application sert une activité commerciale |
 | [Supabase](https://supabase.com/pricing) | 2 projets, 500 Mo, **mise en pause après une semaine sans activité** | Pro : à partir de 25 $ par mois | Avant un pilote |
+| [Stockage des plans](https://supabase.com/pricing) (Supabase) | 1 Go, 50 Mo par fichier | 100 Go compris dans Pro, puis 0,021 $ par Go et par mois | Avec Supabase |
 | [OpenAI](https://developers.openai.com/api/docs/models/gpt-6-luna) | – | À l'usage, voir ci-dessous | Facultatif |
 | GitHub | Suffisant | – | – |
+
+**Les sauvegardes de Supabase ne contiennent pas les fichiers**, même avec l'offre Pro : elles ne couvrent que
+la base de données. Un plan supprimé ne se récupère pas. Gardez toujours l'original de votre côté.
 
 ### Le coût de l'IA
 
@@ -209,17 +236,19 @@ personne, et le plafond bloquant à régler chez OpenAI (voir le guide d'install
 
 | Fonctionne et testé | Écrit, testé avec un faux serveur seulement | Absent |
 |---|---|---|
-| Tableau de bord, création de projet, comptes, isolation entre clients | Interprétation par OpenAI : aucun appel réel n'a été fait | Import de plans |
+| Tableau de bord, création de projet, comptes, isolation entre clients | Interprétation par OpenAI : aucun appel réel n'a été fait | Lecture automatique des plans, formats DXF, DWG et IFC |
 | Calculs, répartition par niveau, contrôles, maquette 3D | | Analyse de marché |
 | Conversation : demandes courantes et questions, sans IA. Elle est conservée | | Invitations, mot de passe oublié |
 | Proposition montrée dans la maquette et les chiffres ; accepter, modifier, refuser | | |
 | Historique : annuler, rétablir, consulter, comparer, revenir | | |
 | Scénarios : proposer des variantes, créer, comparer, choisir le principal, renommer, supprimer | | |
+| Plans PDF et images : importer, consulter, renommer, télécharger, supprimer | | |
 
 Le champ « Brief » est enregistré, mais il n'est pas encore analysé. Le prix au m² et le budget se
 renseignent à la création du projet et ne se modifient pas ensuite : sans eux, les scénarios ne se
 comparent pas sur les montants.
 
 La connexion à un projet Supabase hébergé et le déploiement sur Vercel n'ont pas été essayés :
-ils demandent vos comptes. Les tests utilisent PostgreSQL et les services d'authentification et
-d'API de Supabase, exécutés localement.
+ils demandent vos comptes. Les tests utilisent PostgreSQL et les services d'authentification,
+d'API et de stockage de Supabase, exécutés localement, avec des plans fabriqués pour l'occasion : aucun
+plan d'architecte réel n'a encore été essayé.

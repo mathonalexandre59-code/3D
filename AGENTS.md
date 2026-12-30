@@ -8,6 +8,7 @@
 - Les règles gratuites (`src/domain/assistant`) d'abord, OpenAI ensuite. Une phrase comprise à moitié n'est jamais exécutée. Chaque appel facturé est enregistré dans `ai_usage`.
 - Une modification ajoute une ligne à `program_revisions` ; on ne réécrit jamais une version. Annuler ou rétablir ne fait que changer la version courante (`src/domain/projects/history.ts`).
 - Toute opération sur un scénario ou une version passe par `scenarioService` (`src/domain/projects/scenario-service.ts`), avec ou sans serveur. Une demande porte toujours sur le scénario affiché.
+- Un plan est affiché, jamais analysé : aucune dimension ni surface n'en est déduite. Toute opération passe par `documentService` (`src/server/documents/service.ts`), et le fichier va directement du navigateur au stockage.
 - Toute nouvelle table a ses règles RLS et un test d'isolation dans `tests/integration`.
 - Aucune donnée de marché ou règle réglementaire inventée. Une fonction non disponible est annoncée comme telle.
 - Avant de livrer : `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:integration`, `npm run build`, `npm run test:e2e`, `npm run test:e2e:supabase`.

@@ -6,6 +6,7 @@ import { mainScenarioOf } from "@/domain/projects";
 import { Workspace } from "@/features/workspace/workspace";
 import { aiConfig } from "@/server/ai/config";
 import { requireSession } from "@/server/auth/session";
+import { projectDocuments } from "@/server/documents";
 import { projectRepository } from "@/server/projects";
 
 const loadProject = cache(async (id: string) => {
@@ -19,7 +20,7 @@ export async function generateMetadata({ params }: PageProps<"/projets/[id]">): 
 }
 
 export default async function ProjectPage({ params, searchParams }: PageProps<"/projets/[id]">) {
-  const [{ id }, { scenario: wanted }] = await Promise.all([params, searchParams]);
+  const [{ id }, { scenario: wanted, plan }] = await Promise.all([params, searchParams]);
   const project = await loadProject(id);
   if (!project) notFound();
 
@@ -28,10 +29,11 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
   after(() =>
     repository.markOpened(id).catch((e) => console.error("[projets] ouverture non enregistrée :", e)),
   );
-  const [{ mode }, scenarios, conversation] = await Promise.all([
+  const [{ mode }, scenarios, conversation, documents] = await Promise.all([
     requireSession(),
     repository.scenarios(id),
     repository.getConversation(id),
+    projectDocuments(id),
   ]);
   // « ?scenario=… » : le scénario affiché avant un rechargement. Sinon, le principal.
   const active = scenarios.find((s) => s.id === wanted) ?? mainScenarioOf(scenarios);
@@ -42,6 +44,8 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
       scenarios={scenarios}
       scenarioId={active.id}
       history={await repository.history(id, active.id)}
+      documents={documents}
+      documentId={documents.find((d) => d.id === plan)?.id ?? null}
       conversation={conversation}
       aiEnabled={aiConfig() !== null}
       canSave={mode !== "demo"}

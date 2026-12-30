@@ -3,10 +3,11 @@
 Copilote de programmation immobilière : un assistant conversationnel, un programme de
 logements et une maquette 3D, synchronisés.
 
-**État : phase 4** — on modifie le programme en écrivant une phrase. La proposition s'affiche dans la
+**État : phase 4 bis** — on modifie le programme en écrivant une phrase. La proposition s'affiche dans la
 maquette et dans les chiffres avant validation, puis on accepte ou on refuse. Un projet peut contenir
 plusieurs scénarios, proposés par l'assistant ou créés à la main, que l'on compare côte à côte avant de
-choisir le principal. Chacun a son historique. Les demandes courantes sont comprises sans IA.
+choisir le principal. Chacun a son historique. Les demandes courantes sont comprises sans IA. Des plans
+(PDF ou images) s'importent et se consultent à côté des chiffres ; l'application ne les lit pas.
 Le module OpenAI est écrit, mais n'a été testé qu'avec un faux serveur.
 
 | Document | Contenu |
@@ -32,6 +33,6 @@ enregistrés dans le dossier `.data`.
 |---|---|
 | `npm run typecheck` et `npm run lint` | Cohérence du code |
 | `npm test` | Calculs, modifications, compréhension des phrases, module OpenAI (faux serveur) |
-| `npm run test:integration` | Enregistrement, versions et isolation des clients, sur une vraie base (Docker requis) |
+| `npm run test:integration` | Enregistrement, versions, fichiers et isolation des clients, sur une vraie base (Docker requis) |
 | `npm run build && npm run test:e2e` | Parcours complets dans un navigateur, sans compte |
 | `npm run build && npm run test:e2e:supabase` | Les mêmes avec comptes et base réelle (Docker requis) |

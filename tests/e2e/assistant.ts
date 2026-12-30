@@ -37,3 +37,14 @@ export async function createHorizonCopy(page: Page) {
   await expect(page).toHaveURL(/\/projets\/[0-9a-f-]{36}$/);
   await expectMix(page, { T2: 10, T3: 20, T4: 10 });
 }
+
+// ─────────────────────────────── Plans ───────────────────────────────
+
+export const openPlans = (page: Page) => dataPanel(page).getByRole("tab", { name: "Plans" }).click();
+export const plansList = (page: Page) => page.getByRole("list", { name: "Plans du projet" });
+export const planView = (page: Page) => page.getByRole("group", { name: /^Plan « / });
+export const uploadPlans = (page: Page, files: { name: string; mimeType: string; buffer: Buffer }[]) =>
+  page.locator('input[type="file"]').setInputFiles(files.length === 1 ? files[0] : files);
+/** Attend que le plan soit réellement dessiné. */
+export const waitForPlan = (page: Page, name: string) =>
+  expect(page.locator('[aria-busy="false"]').getByRole("group", { name: `Plan « ${name} »` })).toBeVisible();

@@ -12,3 +12,8 @@ grant usage on schema public to anon, authenticated, service_role;
 -- Supabase accorde par défaut ces droits très larges : la migration doit les retirer.
 alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
+-- Schéma du service de stockage de fichiers, avec les mêmes droits que sur Supabase.
+create schema storage;
+grant usage on schema storage to anon, authenticated, service_role;
+alter default privileges in schema storage grant all on tables to anon, authenticated, service_role;
+alter default privileges in schema storage grant all on functions to anon, authenticated, service_role;

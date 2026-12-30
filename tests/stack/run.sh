@@ -14,10 +14,12 @@ trap stop EXIT
 compose up --detach --quiet-pull
 sql() { compose exec -T db psql -U postgres -v ON_ERROR_STOP=1 -q "$@"; }
 
-# Le service d'authentification crée lui-même ses tables au démarrage.
-until curl -fsS http://127.0.0.1:54399/auth/v1/health >/dev/null 2>&1; do
-  ((++tries > 60)) && { compose logs auth | tail -20; exit 1; }
-  sleep 0.5
+# L'authentification et le stockage créent eux-mêmes leurs tables au démarrage.
+for address in auth/v1/health storage/v1/status; do
+  until curl -fsS "http://127.0.0.1:54399/$address" >/dev/null 2>&1; do
+    ((++tries > 90)) && { compose logs auth storage | tail -40; exit 1; }
+    sleep 0.5
+  done
 done
 for file in "$root"/supabase/migrations/*.sql; do sql < "$file"; done
 # Propre aux tests : rejoindre une organisation avec un rôle donné. L'application n'a

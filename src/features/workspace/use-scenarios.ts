@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   MemoryScenarioStore,
   mainScenarioOf,
@@ -20,6 +20,7 @@ import {
   renameScenario,
   setMainScenario,
 } from "@/server/projects/scenario-actions";
+import { useUrlParam } from "./use-url-param";
 
 const OFFLINE: Failure = {
   status: "error",
@@ -74,16 +75,7 @@ export function useScenarios({
   const active = scenarios.find((s) => s.id === activeId) ?? mainScenarioOf(scenarios);
   const { revision } = active;
 
-  // L'adresse retient le scénario affiché : il est toujours là après un rechargement.
-  const urlScenario = active.isMain ? null : active.id;
-  useEffect(() => {
-    if (!canSave) return;
-    const url = new URL(window.location.href);
-    if (url.searchParams.get("scenario") === urlScenario) return;
-    if (urlScenario) url.searchParams.set("scenario", urlScenario);
-    else url.searchParams.delete("scenario");
-    window.history.replaceState(null, "", url);
-  }, [urlScenario, canSave]);
+  useUrlParam("scenario", active.isMain ? null : active.id, canSave);
 
   // Une version ne change jamais : inutile de la retélécharger.
   const known = useRef(new Map<string, ProgramRevision>());

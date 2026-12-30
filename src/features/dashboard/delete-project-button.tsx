@@ -38,7 +38,7 @@ export function DeleteProjectButton({ id, name }: { id: string; name: string }) 
           Supprimer «&nbsp;{name}&nbsp;»&nbsp;?
         </h2>
         <p className="mt-2 text-sm text-ink-soft">
-          Le projet, ses scénarios et son historique seront effacés définitivement.
+          Le projet, ses scénarios, son historique et ses plans seront effacés définitivement.
         </p>
         {error && (
           <Notice tone="error" className="mt-4">

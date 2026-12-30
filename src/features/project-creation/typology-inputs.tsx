@@ -28,7 +28,7 @@ export function TypologyInputs({
           const [mixError, areaError] = [errors[`mix.${t}`], errors[`areas.${t}`]];
           return (
             <div key={t} className="px-4 py-3">
-              <div className="flex items-center gap-3 sm:gap-6">
+              <div className="flex items-center gap-3 @md:gap-6">
                 <span className="flex w-11 items-center gap-2 text-sm font-semibold">
                   <Swatch typology={t} />
                   {t}
@@ -64,7 +64,7 @@ export function TypologyInputs({
                   </button>
                 </div>
                 <label className="ml-auto flex items-center gap-2 text-sm text-ink-soft">
-                  <span className="hidden sm:inline">Surface par logement</span>
+                  <span className="hidden @md:inline">Surface par logement</span>
                   <input
                     id={`areas.${t}`}
                     inputMode="decimal"

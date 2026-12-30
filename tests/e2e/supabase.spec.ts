@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { DEMO_REQUEST, expectMix, send, waitForSave } from "./assistant";
+import { pdfFile } from "../files";
+import { DEMO_REQUEST, dataPanel, expectMix, openPlans, planView, plansList, send, uploadPlans, waitForPlan, waitForSave } from "./assistant";
 
 const password = "un-mot-de-passe-de-test";
 
@@ -105,4 +106,59 @@ test("créer des scénarios et choisir le principal, dans la base réelle", asyn
   await page.getByRole("link", { name: "Résidence Horizon" }).first().click();
   await expect(page.getByRole("banner")).toContainText("Scénario DVersion 1");
   await expectMix(page, { T2: 15, T3: 15, T4: 10 });
+});
+
+test("un plan va directement dans l'espace privé, et disparaît avec le projet", async ({ page, browser }) => {
+  await signUp(page, "Bailleur A");
+  await page.goto("/projets/nouveau");
+  await page.getByRole("button", { name: /Importer un plan/ }).click();
+  await uploadPlans(page, [{ name: "Plan_RDC.pdf", mimeType: "application/pdf", buffer: pdfFile(["Rez-de-chaussee"]) }]);
+  await waitForPlan(page, "Plan RDC");
+  await page.getByLabel("Nom du projet").fill("Projet depuis un plan");
+  await page.getByLabel("Ville").fill("Ville de test");
+  await page.getByLabel("Nombre de T3").fill("12");
+  const upload = page.waitForRequest((r) => r.method() === "PUT");
+  await page.getByRole("button", { name: "Créer le projet" }).click();
+  // Le fichier ne passe pas par l'application : l'hébergeur le refuserait au-delà de 4,5 Mo.
+  expect(new URL((await upload).url()).origin).toBe(process.env.SUPABASE_URL);
+  await expect(page).toHaveURL(/\?plan=/);
+  await waitForPlan(page, "Plan RDC");
+
+  const download = page.waitForRequest((r) => r.url().includes("/storage/v1/object/sign/"));
+  await page.reload();
+  const file = (await download).url();
+  await waitForPlan(page, "Plan RDC");
+  await plansList(page).getByRole("button", { name: "Renommer « Plan RDC »" }).click();
+  await page.getByLabel("Nom du plan").fill("Niveau 0");
+  await page.getByRole("button", { name: "Renommer", exact: true }).click();
+  await waitForPlan(page, "Niveau 0");
+  const [saved] = await Promise.all([
+    page.waitForEvent("download"),
+    plansList(page).getByRole("button", { name: "Télécharger « Niveau 0 »" }).click(),
+  ]);
+  expect(saved.suggestedFilename()).toBe("Niveau 0.pdf");
+
+  // L'adresse réservée au développement local n'existe pas en ligne.
+  const [projectId, planId] = [/projets\/([^?]+)/, /plan=(.+)/].map((pattern) => pattern.exec(page.url())![1]);
+  expect((await page.request.get(`/api/documents/${projectId}/${planId}`)).status()).toBe(404);
+  expect((await page.request.put(`/api/documents/${projectId}/${planId}`, { data: "x" })).status()).toBe(404);
+  // Sans l'autorisation temporaire, l'adresse du fichier ne donne rien.
+  expect((await page.request.get(file)).status()).toBe(200);
+  expect((await page.request.get(file.split("?")[0])).ok()).toBe(false);
+  const address = page.url();
+  const other = await (await browser.newContext()).newPage();
+  await signUp(other, "Bailleur B");
+  expect((await other.goto(address))!.status()).toBe(404);
+
+  await page.goto("/");
+  const row = page.getByRole("row", { name: /Projet depuis un plan/ });
+  await row.getByRole("button", { name: /Supprimer/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /Supprimer/ }).click();
+  await expect(row).toBeHidden();
+  expect((await page.request.get(file)).ok()).toBe(false);
+
+  await page.getByRole("link", { name: "Résidence Horizon" }).first().click();
+  await openPlans(page);
+  await expect(dataPanel(page)).toContainText("Aucun plan pour l'instant");
+  await expect(planView(page)).toBeHidden();
 });

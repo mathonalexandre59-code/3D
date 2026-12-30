@@ -90,6 +90,7 @@ export const UNSUPPORTED_ANSWERS: Record<UnsupportedTopic, string> = {
   single_unit: "Je modifie le programme par typologie, pas encore un appartement précis.",
   regulation: "Je ne vérifie pas la réglementation. Cette question relève d'un architecte ou d'un bureau de contrôle.",
   market: "Je n'ai pas de données de marché. Je préfère ne pas donner de chiffres que je ne peux pas justifier.",
-  documents: "L'analyse de plans et de documents n'est pas encore disponible.",
+  documents:
+    "Je ne sais pas lire un plan : je n'en tire ni surface, ni nombre de logements. Vous pouvez importer vos plans (PDF ou images) et les consulter dans l'onglet « Plans », à côté des données. Donnez-moi les chiffres que vous y relevez, et je les applique au programme.",
   other: "Je ne peux pas traiter cette demande. Je sais modifier les typologies, les surfaces et les niveaux, et répondre aux questions sur le programme.",
 };

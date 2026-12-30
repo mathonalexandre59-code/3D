@@ -6,6 +6,7 @@ import { useCallback, useMemo, useState } from "react";
 import type { Entry } from "@/domain/assistant";
 import { layoutBuilding } from "@/domain/building";
 import { describeUnitChanges, unitChanges } from "@/domain/changes";
+import type { ProjectDocument } from "@/domain/documents";
 import { checkProgram, computeMetrics } from "@/domain/program";
 import {
   actionTo,
@@ -21,12 +22,15 @@ import {
 } from "@/domain/projects";
 import { AssistantPanel } from "../assistant/assistant-panel";
 import { useConversation } from "../assistant/use-conversation";
+import { DocumentView } from "../documents/document-view";
+import { useDocuments } from "../documents/use-documents";
 import { ScenarioComparison, type ComparedScenario } from "../scenarios/scenario-comparison";
 import { ViewerPanel } from "../viewer3d/viewer-panel";
 import { DataPanel } from "./data-panel";
 import { ProposalBar, VersionBar } from "./preview-bar";
 import { PROPOSAL, usePreviews } from "./use-previews";
 import { useScenarios } from "./use-scenarios";
+import { useUrlParam } from "./use-url-param";
 import { WorkspaceHeader } from "./workspace-header";
 
 const TABS = [
@@ -40,6 +44,9 @@ type Tab = (typeof TABS)[number]["id"];
 type View = { type: "current" } | { type: "preview"; id: string } | { type: "version"; revision: ProgramRevision };
 const CURRENT: View = { type: "current" };
 
+/** Ce qui recouvre la maquette : la comparaison des scénarios, ou un plan importé. */
+type Overlay = { type: "comparison" } | { type: "document"; id: string };
+
 /**
  * Écran principal : conversation, maquette et données.
  *
@@ -52,6 +59,8 @@ export function Workspace({
   scenarios: initialScenarios,
   scenarioId,
   history: initialHistory,
+  documents: initialDocuments,
+  documentId,
   conversation: initialEntries,
   aiEnabled,
   canSave,
@@ -61,6 +70,9 @@ export function Workspace({
   /** Le scénario à afficher en premier, et son historique. */
   scenarioId: string;
   history: RevisionInfo[];
+  documents: ProjectDocument[];
+  /** Le plan à afficher en arrivant, s'il y en a un. */
+  documentId: string | null;
   conversation: Entry[];
   aiEnabled: boolean;
   /** Faux en mode démonstration : les modifications restent à l'écran. */
@@ -76,19 +88,26 @@ export function Workspace({
   const { scenarios, active, revision, history, load, commit } = state;
   const [tab, setTab] = useState<Tab>("model");
   const [view, setView] = useState<View>(CURRENT);
-  const [comparing, setComparing] = useState(false);
+  const [overlay, setOverlay] = useState<Overlay | null>(documentId ? { type: "document", id: documentId } : null);
+  const comparing = overlay?.type === "comparison";
   const [scenarioError, setScenarioError] = useState<string | null>(null);
 
-  /** Montre un programme dans la maquette, à la place de la comparaison. */
+  const documents = useDocuments({ projectId: project.id, initialDocuments, canSave });
+  const openDocument = (overlay?.type === "document" && documents.documents.find((d) => d.id === overlay.id)) || null;
+  useUrlParam("plan", openDocument?.id ?? null, canSave);
+  /** Vrai quand la maquette est visible. Un plan supprimé lui rend la place. */
+  const showsModel = !comparing && !openDocument;
+
+  /** Montre un programme dans la maquette, à la place de la comparaison ou d'un plan. */
   const showModel = useCallback((next: View = CURRENT) => {
     setView(next);
-    setComparing(false);
+    setOverlay(null);
     setTab("model");
   }, []);
   const showComparison = useCallback(() => {
     setView(CURRENT);
     setScenarioError(null);
-    setComparing(true);
+    setOverlay({ type: "comparison" });
     setTab("model");
   }, []);
 
@@ -101,11 +120,11 @@ export function Workspace({
     // Sur téléphone, la conversation reste à l'écran : la carte propose d'aller voir.
     onDecision: (kind, isSingle) => {
       setView(kind === "proposal" ? { type: "preview", id: PROPOSAL } : CURRENT);
-      setComparing(!isSingle);
+      setOverlay(isSingle ? null : { type: "comparison" });
     },
     onScenarioOpened: () => {
       setView(CURRENT);
-      setComparing(false);
+      setOverlay(null);
     },
     onCompare: showComparison,
   });
@@ -163,6 +182,7 @@ export function Workspace({
       if (!unit) return;
       selectFloor(unit.floor);
       setSelectedUnitId(unitId);
+      setOverlay(null);
       setTab("model");
     },
     [layout, selectFloor],
@@ -251,14 +271,14 @@ export function Workspace({
             activeScenarioId={active.id}
             activeRevisionIds={activeIds}
             canSave={canSave}
-            shownVariantId={comparing ? null : (preview?.id ?? null)}
+            shownVariantId={showsModel ? (preview?.id ?? null) : null}
             onShowProposal={() => showModel({ type: "preview", id: PROPOSAL })}
             onShowVariant={(id) => showModel({ type: "preview", id })}
             onCompare={showComparison}
           />
         </aside>
         <main className={clsx("min-h-0 min-w-0 flex-col lg:flex", tab === "model" ? "flex" : "hidden")}>
-          {viewed && !comparing ? (
+          {viewed && showsModel ? (
             <VersionBar
               number={viewed.number}
               changes={changeText}
@@ -270,7 +290,7 @@ export function Workspace({
             />
           ) : (
             pending &&
-            !comparing && (
+            showsModel && (
               <ProposalBar
                 previews={previews}
                 shownId={preview?.id ?? null}
@@ -280,8 +300,13 @@ export function Workspace({
             )
           )}
           <div className="relative min-h-0 flex-1">
+            {/* Par-dessus la maquette, qui reste chargée : on y revient aussitôt. */}
+            {openDocument && (
+              <div className="absolute inset-0 z-10">
+                <DocumentView document={openDocument} documents={documents} onClose={() => showModel(view)} />
+              </div>
+            )}
             {comparing && (
-              // Par-dessus la maquette, qui reste chargée : on y revient aussitôt.
               <div className="absolute inset-0 z-10">
                 <ScenarioComparison
                   scenarios={columns}
@@ -296,7 +321,7 @@ export function Workspace({
                 />
               </div>
             )}
-            <div className="isolate h-full" inert={comparing}>
+            <div className="isolate h-full" inert={!showsModel}>
               <ViewerPanel
                 program={program}
                 layout={layout}
@@ -333,9 +358,20 @@ export function Workspace({
               activeIds,
               onView: (id) => void viewVersion(id),
             }}
+            plans={{
+              documents,
+              openId: openDocument?.id ?? null,
+              onOpen: (id) => {
+                setOverlay({ type: "document", id });
+                setTab("model");
+              },
+            }}
             activeFloor={activeFloor}
             selectedUnitId={selectedUnitId}
-            onSelectFloor={selectFloor}
+            onSelectFloor={(floor) => {
+              selectFloor(floor);
+              setOverlay(null);
+            }}
             onLocateUnit={locateUnit}
           />
         </aside>

@@ -3,7 +3,7 @@ import { applyChange, changeRequestSchema, comparisonRowSchema, describeChange }
 import type { Program } from "../program";
 import { scenarioNameSchema } from "../projects";
 import { UNSUPPORTED_ANSWERS, answerQuery } from "./answers";
-import type { HistoryCommand, Interpretation, ScenarioCommand, VariantsRequest } from "./interpretation";
+import type { HistoryCommand, InteriorSteps, Interpretation, ScenarioCommand, VariantsRequest } from "./interpretation";
 import { buildProposal, type Proposal } from "./proposal";
 
 /** Un tableau à deux colonnes, par exemple « Version 1 » face à « Version 2 ». */
@@ -44,7 +44,7 @@ export const message = (text: string, suggestions: string[] = [], table: Compari
 
 /** Transforme ce qui a été compris en réponse. Tous les chiffres viennent du moteur. */
 export function replyTo(
-  interpretation: Exclude<Interpretation, HistoryCommand | ScenarioCommand | VariantsRequest>,
+  interpretation: Exclude<Interpretation, HistoryCommand | ScenarioCommand | VariantsRequest | InteriorSteps>,
   program: Program,
 ): Reply {
   switch (interpretation.kind) {

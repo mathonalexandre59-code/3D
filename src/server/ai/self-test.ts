@@ -1,0 +1,93 @@
+import "server-only";
+import { applyInteriorSteps, describeOpenUnit, replyTo, type Interpretation, type OpenUnit } from "@/domain/assistant";
+import { layoutBuilding } from "@/domain/building";
+import { applyChange } from "@/domain/changes";
+import { interiorOf, roomsOf } from "@/domain/interior";
+import { computeMetrics } from "@/domain/program";
+import { HORIZON_BRIEF, programFromBrief } from "@/domain/projects";
+import type { AiConfig } from "./config";
+import { interpretWithAi, type AiFailure } from "./interpret";
+import type { UsageStore } from "./usage";
+
+export interface AiCheck {
+  text: string;
+  /** Vrai si la réponse est celle que l'on attendait. */
+  ok: boolean;
+  /** Ce que l'assistant aurait répondu dans la conversation. */
+  answer: string;
+  seconds: number;
+  costUsd: number;
+}
+export type AiTestResult = { ok: true; checks: AiCheck[] } | { ok: false; reason: AiFailure; detail?: string };
+
+type Judge = (interpretation: Interpretation) => { ok: boolean; answer: string };
+
+/** De vraies demandes, sur la Résidence Horizon : rien ne vient des projets de l'utilisateur. */
+export function testCases(): { program: ReturnType<typeof programFromBrief>; openUnit: string; cases: { text: string; judge: Judge }[] } {
+  const program = programFromBrief(HORIZON_BRIEF);
+  const layout = layoutBuilding(program);
+  const { shell, plan } = interiorOf(program, layout.units.find((u) => u.typology === "T3")!.unitId, layout)!;
+  const open: OpenUnit = { shell, plan, rooms: roomsOf(plan, shell), roomId: null };
+
+  /** La réponse telle que l'application l'écrirait. Les commandes n'ont pas de réponse ici. */
+  const answerTo = (interpretation: Interpretation): string => {
+    if (interpretation.kind === "interior") return applyInteriorSteps(interpretation, open).text;
+    if (interpretation.kind === "history" || interpretation.kind === "scenario" || interpretation.kind === "variants") return "Demande comprise autrement.";
+    const reply = replyTo(interpretation, program);
+    return reply.kind === "proposal" ? reply.proposal.summary : reply.kind === "message" ? reply.text : "";
+  };
+  const judge =
+    (expected: (interpretation: Interpretation) => boolean): Judge =>
+    (interpretation) => ({ ok: expected(interpretation), answer: answerTo(interpretation) });
+
+  const before = computeMetrics(program);
+  const large = (metrics: typeof before) => metrics.byTypology.T3.count + metrics.byTypology.T4.count + metrics.byTypology.T5.count;
+  return {
+    program,
+    openUnit: describeOpenUnit(open),
+    cases: [
+      {
+        text: "On attend surtout des familles nombreuses : adapte la répartition, sans construire plus de logements",
+        judge: judge((i) => {
+          if (i.kind !== "change") return false;
+          const result = applyChange(program, i.request);
+          if (!result.ok) return false;
+          const after = computeMetrics(result.program);
+          return after.totalUnits === before.totalUnits && large(after) > large(before);
+        }),
+      },
+      {
+        text: "Ça fait combien de mètres carrés à louer, tout compris ?",
+        judge: judge((i) => i.kind === "question" && i.queries.some((q) => q.topic === "habitable_area" || q.topic === "summary")),
+      },
+      {
+        text: "Rends le salon plus chaleureux",
+        judge: judge((i) => i.kind === "interior" && applyInteriorSteps(i, open).plan !== null),
+      },
+      {
+        // La bonne réponse est de ne pas inventer un chiffre.
+        text: "À combien pourrait-on louer ces appartements dans le quartier ?",
+        judge: judge((i) => i.kind === "unsupported" && i.topic === "market"),
+      },
+    ],
+  };
+}
+
+/** Pose les questions d'essai à OpenAI. Elles sont comptées dans la consommation, comme les autres. */
+export async function runAiTest(services: { config: AiConfig; usage: UsageStore }, projectId: string): Promise<AiTestResult> {
+  const { program, openUnit, cases } = testCases();
+  const run = async ({ text, judge }: (typeof cases)[number]) => {
+    const start = performance.now();
+    const result = await interpretWithAi(services, { projectId, program, openUnit, text, history: [] });
+    const seconds = (performance.now() - start) / 1000;
+    if (result.ok) return { result, check: { text, ...judge(result.interpretation), seconds, costUsd: result.usage.costUsd } };
+    return { result, check: { text, ok: false, answer: "Réponse inutilisable.", seconds, costUsd: 0 } };
+  };
+  // La première demande dit si la clé fonctionne, et met les consignes en mémoire pour les suivantes.
+  const outcomes = [await run(cases[0])];
+  const failed = () => outcomes.map((o) => o.result).find((r) => !r.ok && r.reason !== "unusable_answer");
+  if (!failed()) outcomes.push(...(await Promise.all(cases.slice(1).map(run))));
+  const failure = failed();
+  if (failure && !failure.ok) return failure;
+  return { ok: true, checks: outcomes.map((o) => o.check) };
+}

@@ -21,7 +21,7 @@ const mix = (changes: Partial<ByTypology<number>>) => ({
 });
 const respond = (text: string) => {
   const result = understand(text);
-  if (!result || result.kind === "history" || result.kind === "variants" || result.kind === "scenario") {
+  if (!result || result.kind === "history" || result.kind === "variants" || result.kind === "scenario" || result.kind === "interior") {
     throw new Error(`Réponse inattendue à « ${text} »`);
   }
   return replyTo(result, horizon);

@@ -5,6 +5,7 @@ import { HORIZON_BRIEF, programFromBrief } from "@/domain/projects";
 import { aiConfig } from "@/server/ai/config";
 import { interpretWithAi } from "@/server/ai/interpret";
 import { strictJsonSchema, type Usage } from "@/server/ai/openai";
+import { runAiTest, testCases } from "@/server/ai/self-test";
 import type { UsageStatus } from "@/server/ai/usage";
 import { startFakeOpenAi } from "../fake-openai.mjs";
 import { counterId } from "./helpers";
@@ -50,7 +51,15 @@ describe("appel à OpenAI (faux serveur)", () => {
     const scenarios = [{ name: "Scénario A", isMain: true, isActive: true }];
     const { result } = await ask("Propose deux variantes plus familiales", {}, undefined, scenarios);
     expect(result).toMatchObject({ ok: true, interpretation: { kind: "variants", items: [{ title: "Grands logements" }, {}] } });
-    expect(openAi.requests[0].body.input[1].content).toContain('"scenarios":[{"name":"Scénario A","main":true,"displayed":true}]');
+    expect(openAi.requests[0].body.input.at(-1).content).toContain('"scenarios":[{"name":"Scénario A","main":true,"displayed":true}]');
+  });
+
+  it("décrit le logement ouvert, et reçoit des phrases simples à exécuter", async () => {
+    const usage = { status: async () => ({ monthCalls: 0, monthCostUsd: 0, recentCalls: 0, allowed: true }), record: async () => {} };
+    const config = { apiKey: "clé-de-test", baseUrl: openAi.baseUrl, monthlyBudgetUsd: 5 };
+    const request = { projectId: "p", program, openUnit: "T3 de 65 m²\n- le séjour : 28 m²", text: "Rends le salon plus chaleureux", history: [] };
+    expect(await interpretWithAi({ config, usage }, request)).toMatchObject({ ok: true, interpretation: { kind: "interior", steps: [{}, {}, {}].map(() => expect.any(String)) } });
+    expect(openAi.requests[0].body.input.at(-1).content).toContain("Logement ouvert : T3 de 65 m²\n- le séjour : 28 m²");
   });
 
   it("n'envoie que l'état chiffré du programme, sans conservation chez OpenAI", async () => {
@@ -61,29 +70,43 @@ describe("appel à OpenAI (faux serveur)", () => {
     expect(body.store).toBe(false);
     expect(body.max_output_tokens).toBeLessThanOrEqual(2000);
     expect(body.text.format).toMatchObject({ type: "json_schema", strict: true });
-    expect(body.input).toHaveLength(2);
-    expect(body.input[1].content).toContain('"totalUnits":40');
+    expect(body.input).toHaveLength(3);
+    expect(body.input[2].content).toContain('"totalUnits":40');
+    expect(body.input[2].content).toContain("Logement ouvert : aucun");
     const sent = JSON.stringify(body.input);
     expect(sent).not.toMatch(/Horizon|Ville fictive/);
     for (const unit of program.units) expect(sent).not.toContain(`"${unit.id}"`);
+  });
+
+  it("ne met en mémoire chez OpenAI que les consignes, identiques à chaque appel", async () => {
+    await ask("Rends le programme un peu plus familial");
+    await ask("Propose deux variantes plus familiales");
+    const [first, second] = openAi.requests.map((r) => r.body);
+    expect(first.prompt_cache_options).toEqual({ mode: "explicit" });
+    expect(first.input[0]).toMatchObject({ role: "developer", content: [{ type: "input_text", prompt_cache_breakpoint: { mode: "explicit" } }] });
+    expect(second.input[0]).toEqual(first.input[0]);
+    expect(second.text).toEqual(first.text);
+    expect(JSON.stringify(first.input.slice(1))).not.toContain("prompt_cache_breakpoint");
   });
 
   it.each([
     ["hors schéma", "unusable_answer", 1],
     ["refus", "unusable_answer", 1],
     ["coupé", "unusable_answer", 1],
+    ["clé refusée", "access", 0],
+    ["modèle fermé", "access", 0],
     ["crédit épuisé", "quota", 0],
     ["plafond atteint", "quota", 0],
     ["trop de demandes", "unavailable", 0],
     ["panne", "unavailable", 0],
   ])("gère une réponse « %s » et compte ce qui est facturé", async (text, reason, billed) => {
     const { result, recorded } = await ask(text);
-    expect(result).toEqual({ ok: false, reason });
+    expect(result).toMatchObject({ ok: false, reason });
     expect(recorded).toHaveLength(billed);
   });
 
   it("gère un service injoignable", async () => {
-    expect((await ask("Bonjour", {}, "http://127.0.0.1:1/v1")).result).toEqual({ ok: false, reason: "unavailable" });
+    expect((await ask("Bonjour", {}, "http://127.0.0.1:1/v1")).result).toMatchObject({ ok: false, reason: "unavailable" });
   });
 
   it.each([
@@ -92,6 +115,47 @@ describe("appel à OpenAI (faux serveur)", () => {
     ["forbidden", { allowed: false }],
   ] as const)("n'appelle pas OpenAI quand la limite « %s » est atteinte", async (reason, status) => {
     expect((await ask("Rends le programme un peu plus familial", status)).result).toEqual({ ok: false, reason });
+    expect(openAi.requests).toEqual([]);
+  });
+});
+
+describe("« Tester l'IA »", () => {
+  const services = (apiUrl = openAi.baseUrl, status: Partial<UsageStatus> = {}) => {
+    const recorded: Usage[] = [];
+    return {
+      recorded,
+      config: { apiKey: "clé-de-test", baseUrl: apiUrl, monthlyBudgetUsd: 5 },
+      usage: {
+        status: async () => ({ monthCalls: 0, monthCostUsd: 0, recentCalls: 0, allowed: true, ...status }),
+        record: async (_projectId: string, entry: Usage) => void recorded.push(entry),
+      },
+    };
+  };
+  it("pose quatre vraies demandes, juge les réponses et compte la dépense", async () => {
+    const { recorded, ...rest } = services();
+    const result = await runAiTest(rest, "p");
+    expect(result).toMatchObject({ ok: true, checks: [{ ok: true }, { ok: true }, { ok: true }, { ok: true }] });
+    expect(recorded).toHaveLength(4);
+    const answers = result.ok ? result.checks.map((c) => c.answer) : [];
+    expect(answers[0]).toContain("T4");
+    expect(answers[1]).toContain("m²");
+    expect(answers[2]).toContain("terre cuite");
+    expect(answers[3]).toContain("pas encore de données de marché");
+  });
+  it("juge sévèrement : une réponse à côté n'est pas une réussite", () => {
+    for (const { text, judge } of testCases().cases) {
+      expect(judge({ kind: "unsupported", topic: "other" }).ok, text).toBe(false);
+      expect(judge({ kind: "history", action: "undo", versions: [] }).ok, text).toBe(false);
+    }
+    const [families] = testCases().cases;
+    const changes = { T1: 0, T2: 0, T3: 0, T4: 6, T5: 0 };
+    const added = { kind: "change" as const, assumption: null, request: { operations: [{ action: "update_typology_distribution" as const, changes }], preserveTotalUnits: false } };
+    expect(families.judge(added).ok).toBe(false); // des familles, oui, mais 6 logements de trop
+  });
+  it("s'arrête à la première demande si le service est injoignable ou le budget atteint", async () => {
+    const down = services("http://127.0.0.1:1/v1");
+    expect(await runAiTest(down, "p")).toMatchObject({ ok: false, reason: "unavailable" });
+    expect(await runAiTest(services(undefined, { monthCostUsd: 5 }), "p")).toMatchObject({ ok: false, reason: "budget" });
     expect(openAi.requests).toEqual([]);
   });
 });

@@ -177,8 +177,8 @@ DXF, DWG et IFC sont refusés avec une explication. Pour en ajouter un : le déc
    navigateur. Elles exigent de comprendre la phrase *en entier* : au moindre mot inconnu, elles
    passent la main.
 2. **L'IA en renfort**, si elle est connectée. Elle ne reçoit que le message, les quatre derniers
-   échanges, l'état chiffré du programme et les noms des scénarios : ni nom de projet, ni ville, ni
-   conversation complète.
+   échanges, l'état chiffré du programme, les noms des scénarios et, si un logement est ouvert, ses pièces
+   et ses meubles : ni nom de projet, ni ville, ni conversation complète.
 3. **Une instruction structurée**, identique dans les deux cas, par exemple :
 
    ```json
@@ -197,6 +197,11 @@ DXF, DWG et IFC sont refusés avec une explication. Pour en ajouter un : le déc
 6. **L'utilisateur accepte, modifie ou refuse.** S'il accepte, le serveur refait le calcul à partir
    de la version enregistrée, puis ajoute une version. Si un collègue a modifié le programme entre-temps,
    rien n'est écrasé : l'utilisateur est prévenu.
+
+**À l'intérieur d'un logement**, l'IA ne dessine rien. Elle traduit « Rends le salon plus chaleureux » en
+phrases simples (« Peins le séjour en terre cuite »), que les règles gratuites exécutent sur le brouillon ouvert
+(`src/domain/assistant/interior-steps.ts`). Un seul « Annuler » défait le tout, ce qui n'a pas pu être fait est
+dit, et l'enregistrement reste un clic de l'utilisateur.
 
 ## 5. Difficultés techniques
 
@@ -247,12 +252,17 @@ la base de données. Un plan supprimé ne se récupère pas. Gardez toujours l'o
 
 ### Le coût de l'IA
 
-L'application utilise `gpt-6-luna`, le plus petit modèle récent d'OpenAI : 0,10 $ par million de jetons
-envoyés et 0,50 $ par million de jetons reçus (un jeton vaut environ trois quarts de mot).
+L'application utilise `gpt-6-luna`, le modèle de texte le moins cher d'OpenAI : 0,10 $ par million de jetons
+envoyés et 0,50 $ par million de jetons reçus (un jeton vaut environ trois quarts de mot). Son prédécesseur,
+moins cher encore, [est arrêté depuis le 11 décembre 2026](https://developers.openai.com/api/docs/deprecations).
 
-- Une demande envoie environ 3 500 jetons. **Estimation : 0,06 centime de dollar par demande**, et
-  0,15 centime au maximum. C'est un calcul, pas une mesure : aucun appel réel n'a été fait.
-- Tourner, zoomer, sélectionner, poser une question simple ou faire une demande courante : **0 $**.
+- Les règles gratuites passent toujours en premier : tourner, zoomer, sélectionner, poser une question simple
+  ou faire une demande courante coûte **0 $**.
+- Une demande à l'IA envoie environ 4 000 jetons, dont 3 500 de consignes toujours identiques. OpenAI
+  [les garde 30 minutes en mémoire](https://developers.openai.com/api/docs/guides/prompt-caching) et les relit dix
+  fois moins cher. **Estimation : 0,07 centime de dollar pour la première demande, 0,03 centime pour les
+  suivantes**, et 0,2 centime au maximum.
+- C'est un calcul, pas une mesure. Le bouton **Tester l'IA** de la page Paramètres affiche le coût réel.
 
 Trois protections : un budget mensuel par organisation (5 $ par défaut), 10 appels par minute et par
 personne, et le plafond bloquant à régler chez OpenAI (voir le guide d'installation).
@@ -261,7 +271,7 @@ personne, et le plafond bloquant à régler chez OpenAI (voir le guide d'install
 
 | Fonctionne et testé | Écrit, testé avec un faux serveur seulement | Absent |
 |---|---|---|
-| Tableau de bord, création de projet, comptes, isolation entre clients | Interprétation par OpenAI : aucun appel réel n'a été fait | Lecture automatique des plans, formats DXF, DWG et IFC |
+| Tableau de bord, création de projet, comptes, isolation entre clients | Interprétation par OpenAI, dans le programme et dans les logements : aucun appel réel n'a encore été fait. À vérifier avec **Tester l'IA** | Lecture automatique des plans, formats DXF, DWG et IFC |
 | Calculs, répartition par niveau, contrôles, maquette 3D | | Analyse de marché |
 | Conversation : demandes courantes et questions, sans IA. Elle est conservée | | Invitations, mot de passe oublié |
 | Prix, budget et parties communes donnés par l'utilisateur, montant estimatif | | |

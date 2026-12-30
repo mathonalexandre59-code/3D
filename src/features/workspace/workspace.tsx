@@ -3,9 +3,18 @@
 import { clsx } from "clsx";
 import { Box, ChartColumn, MessageSquare } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { interiorExamples, interpretInterior, type Entry } from "@/domain/assistant";
+import {
+  applyInteriorSteps,
+  describeOpenUnit,
+  interiorExamples,
+  interpretInterior,
+  openUnitFirst,
+  type Entry,
+  type InteriorSteps,
+  type OpenUnit,
+} from "@/domain/assistant";
 import { layoutBuilding } from "@/domain/building";
 import { describeUnitChanges, unitChanges } from "@/domain/changes";
 import type { ProjectDocument } from "@/domain/documents";
@@ -147,6 +156,13 @@ export function Workspace({
   /** L'intérieur d'un logement recouvre la maquette, sauf quand on regarde autre chose. */
   const interior = showsModel && view.type === "current" && isOpen(studio) ? studio : null;
   useUrlParam("logement", interior?.unitId ?? null, canSave);
+  /** Le logement ouvert, vu par l'assistant : le brouillon, et la pièce choisie. */
+  const openUnit: OpenUnit | null = interior && {
+    shell: interior.shell,
+    plan: interior.settled,
+    rooms: interior.rooms,
+    roomId: interior.selection?.type === "room" ? interior.selection.id : null,
+  };
   // Fermer l'onglet ou recharger la page : le navigateur demande confirmation.
   const { dirty } = studio;
   useEffect(() => {
@@ -156,6 +172,29 @@ export function Workspace({
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty]);
 
+  /** Le rappel n'est utile qu'au premier geste. */
+  function withReminder(text: string, separator: string): string {
+    return studio.dirty ? text : `${text}${separator}Rien n'est enregistré tant que vous ne cliquez pas sur « Enregistrer ».`;
+  }
+  /** Exécute les phrases de l'IA dans le logement où la demande a été faite. Un seul geste à annuler. */
+  function followSteps(answer: InteriorSteps, unitId: string | null): { text: string; suggestions: string[] } {
+    if (unitId === null) {
+      const [text, suggestions] = openUnitFirst(currentLayout.units);
+      return { text, suggestions };
+    }
+    if (!openUnit || openUnit.shell.unitId !== unitId) {
+      return { text: "Vous avez quitté ce logement entre-temps : je n'y ai rien changé.", suggestions: [] };
+    }
+    const { plan, text, suggestions } = applyInteriorSteps(answer, openUnit);
+    if (!plan) return { text, suggestions };
+    interior!.edit(plan);
+    return { text: withReminder(text, "\n\n"), suggestions };
+  }
+  // L'IA répond après quelques secondes : ses phrases s'appliquent au plan tel qu'il est alors.
+  const latestSteps = useRef(followSteps);
+  useEffect(() => {
+    latestSteps.current = followSteps;
+  });
   const conversation = useConversation({
     projectId: project.id,
     initialEntries,
@@ -173,6 +212,8 @@ export function Workspace({
     },
     onCompare: showComparison,
     onInterior: (text) => answerInterior(text),
+    openUnit: openUnit && { id: openUnit.shell.unitId, describe: () => describeOpenUnit(openUnit) },
+    onInteriorSteps: (answer, unitId) => latestSteps.current(answer, unitId),
     interiorExamples: interior && interiorExamples(interior),
   });
   const { pending, busy } = conversation;
@@ -323,13 +364,7 @@ export function Workspace({
   };
   /** Les demandes sur l'intérieur modifient le brouillon à l'écran : l'utilisateur l'enregistre ensuite. */
   function answerInterior(text: string): { text: string; suggestions: string[] } | null {
-    const open = interior && {
-      shell: interior.shell,
-      plan: interior.settled,
-      rooms: interior.rooms,
-      roomId: interior.selection?.type === "room" ? interior.selection.id : null,
-    };
-    const reply = interpretInterior(text, currentLayout.units, open);
+    const reply = interpretInterior(text, currentLayout.units, openUnit);
     if (!reply) return null;
     const say = (message: string, suggestions: string[] = []) => ({ text: message, suggestions });
     switch (reply.kind) {
@@ -359,8 +394,7 @@ export function Workspace({
         return say("J'enregistre l'aménagement de ce logement.");
       case "edit": {
         interior!.edit(reply.plan);
-        // Le rappel n'est utile qu'au premier geste.
-        return say(studio.dirty ? reply.text : `${reply.text} Rien n'est enregistré tant que vous ne cliquez pas sur « Enregistrer ».`);
+        return say(withReminder(reply.text, " "));
       }
     }
   }

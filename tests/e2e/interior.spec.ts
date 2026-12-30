@@ -158,6 +158,25 @@ test("visiter le logement et le modifier en parlant à l'assistant", async ({ pa
   expect(errors).toEqual([]);
 });
 
+test("l'IA traduit une demande libre en gestes simples, à annuler d'un coup", async ({ page }) => {
+  await enterT3(page);
+  await send(page, "Rends le salon plus chaleureux");
+  await expect(log(page)).toContainText("Je propose des tons chauds et une lumière douce.");
+  await expect(log(page)).toContainText("• Murs en « terre cuite » dans le séjour-cuisine.");
+  await expect(log(page)).toContainText("Rien n'est enregistré tant que vous ne cliquez pas sur « Enregistrer »");
+  await expect(log(page)).toContainText("Demande interprétée par l'IA");
+  await expect(plan(page).getByRole("button", { name: "Lampadaire", exact: true })).toHaveCount(2);
+  await expect(saveBar(page)).toBeVisible();
+  await send(page, "Annule");
+  await expect(plan(page).getByRole("button", { name: "Lampadaire", exact: true })).toHaveCount(1);
+  await expect(saveBar(page)).toBeHidden();
+
+  // Ce que le moteur ne sait pas faire est dit, le reste est fait.
+  await send(page, "Un jacuzzi et du bleu dans la salle de bains");
+  await expect(log(page)).toContainText("« Installe un jacuzzi dans la salle de bains » : je ne sais pas le faire.");
+  await expect(saveBar(page)).toBeVisible();
+});
+
 test("sans 3D, le plan reste modifiable", async ({ page }) => {
   await page.addInitScript(() => {
     const original = HTMLCanvasElement.prototype.getContext;

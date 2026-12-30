@@ -88,7 +88,7 @@ export function answerQuery(query: Query, program: Program): string {
 }
 
 export const UNSUPPORTED_ANSWERS: Record<UnsupportedTopic, string> = {
-  single_unit: "Je modifie le programme par typologie, pas encore un appartement précis.",
+  single_unit: "Je ne choisis pas la place ou l'orientation d'un logement dans l'étage. Pour changer ses cloisons, ses couleurs ou ses meubles, ouvrez-le depuis la maquette ou le tableau des logements, puis redites-moi votre demande.",
   regulation: "Je ne vérifie pas la réglementation. Cette question relève d'un architecte ou d'un bureau de contrôle.",
   market:
     "Je n'ai pas encore de données de marché, et je préfère ne pas donner un avis que je ne peux pas justifier. L'analyse du marché local, avec des sources datées, est prévue dans une prochaine étape. En attendant, je peux préparer des variantes à comparer.",

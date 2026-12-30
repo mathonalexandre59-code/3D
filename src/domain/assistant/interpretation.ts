@@ -70,9 +70,17 @@ export const interpretationSchema = z.union([
     /** Les scénarios cités. Vide : tous pour une comparaison, sinon celui qui est affiché. */
     names: z.array(z.string().min(1).max(60)).max(8),
   }),
+  /** L'intérieur du logement ouvert, en phrases simples que les règles gratuites exécutent. */
+  z.object({
+    kind: z.literal("interior"),
+    steps: z.array(z.string().min(1).max(200)).min(1).max(8),
+    /** Les choix faits pour préciser une demande vague, à montrer à l'utilisateur. */
+    note: z.string().max(300).nullable(),
+  }),
   z.object({ kind: z.literal("unsupported"), topic: z.enum(UNSUPPORTED_TOPICS) }),
 ]);
 export type Interpretation = z.infer<typeof interpretationSchema>;
 export type VariantsRequest = Extract<Interpretation, { kind: "variants" }>;
 export type ScenarioCommand = Extract<Interpretation, { kind: "scenario" }>;
+export type InteriorSteps = Extract<Interpretation, { kind: "interior" }>;
 export type HistoryCommand = Extract<Interpretation, { kind: "history" }>;

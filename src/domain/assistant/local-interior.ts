@@ -123,7 +123,11 @@ function roomsNamed(text: string, { rooms, roomId }: OpenUnit): Room[] {
   }
   const exact = rooms.filter((r) => bare(normalize(r.name)) === name || r.labels.some((l) => l.name && bare(normalize(l.name)) === name));
   if (exact.length > 0) return exact;
-  return rooms.filter((r) => r.labels.some((l) => ROOMS[l.kind].words.some((w) => singular(w) === name)));
+  const holds = (part: string) => (r: Room) => r.labels.some((l) => ROOMS[l.kind].words.some((w) => singular(w) === part));
+  const found = rooms.filter(holds(name));
+  // « Le séjour-cuisine » reste reconnu quand la pièce s'est agrandie d'une chambre.
+  const parts = text.split("-").map(bare);
+  return found.length > 0 || parts.length === 1 ? found : rooms.filter((r) => parts.every((part) => holds(part)(r)));
 }
 
 /** « la chambre 1 », « le séjour », « l'entrée » */
@@ -195,11 +199,16 @@ export function interpretInterior(
 
   // Aucun logement ouvert : on ne devine pas lequel, mais on explique comment faire.
   if (/(?:cloison|canape|\blits?\b|armoire|baignoire|cuisine|sejour|salon|chambre)/.test(sentence) && new RegExp(`^(?:${REMOVE}|${BREAK}|${ADD}|ouvr|ferme|divis|cloisonn|pein|repein|meubl|vide|deplac)`).test(sentence)) {
-    const [first] = units;
-    return say("Cette demande concerne l'intérieur d'un logement. Ouvrez-en un, puis redites-le-moi.", first ? [`Entre dans le ${first.label}`] : []);
+    return say(...openUnitFirst(units));
   }
   return null;
 }
+
+/** Une demande d'aménagement, alors qu'aucun logement n'est ouvert. */
+export const openUnitFirst = (units: readonly { label: string }[]): [text: string, suggestions: string[]] => [
+  "Cette demande concerne l'intérieur d'un logement. Ouvrez-en un, puis redites-le-moi.",
+  units.slice(0, 1).map((u) => `Entre dans le ${u.label}`),
+];
 
 function interpretEdit(match: (source: string) => Record<string, string> | null, sentence: string, open: OpenUnit): InteriorReply | null {
   const { shell, plan, rooms } = open;
@@ -313,10 +322,10 @@ function interpretEdit(match: (source: string) => Record<string, string> | null,
   const divide =
     wallIn ??
     match("(?:divise[rz]?|coupe[rz]?|partage[rz]?|separe[rz]?|scinde[rz]?) (?<room>.+?)(?: en 2(?: pieces)?)?") ??
-    match("(?:cree[rz]?|fai(?:s|re|tes)|amenage[rz]?|ajoute[rz]?) (?:une? )?(?:piece )?(?<kind>.+?) (?:dans|en divisant|en coupant) (?<room>.+)");
-  if (divide && !(divide.kind && furnitureOf(divide.kind))) {
-    const kind = divide.kind ? kindOf(divide.kind) : undefined;
-    if (kind === null) return null;
+    match("(?:cree[rz]?|fai(?:s|re|tes)|amenage[rz]?|ajoute[rz]?) (?:une? )?(?<piece>piece )?(?<kind>.+?) (?:dans|en divisant|en coupant) (?<room>.+)");
+  const kind = divide?.kind ? kindOf(divide.kind) : undefined;
+  // « Un bureau » est un meuble, « une pièce bureau » est une pièce. Ce qui n'est ni l'un ni l'autre se lit plus bas.
+  if (divide && kind !== null && !(divide.kind && !divide.piece && furnitureOf(divide.kind))) {
     const room = theRoom(divide.room, (r) => (kind ? `crée une pièce ${ROOMS[kind].label.toLowerCase()} dans ${r}` : `divise ${r} en deux`));
     if (!isRoom(room)) return room;
     return done(
@@ -494,7 +503,8 @@ function movesOf({ shell, plan, rooms }: OpenUnit, room: Room, outwards: boolean
     .map((m) => m.text);
 }
 
-const TIGHT = " La place manque : à vous de l'ajuster sur le plan.";
+/** Ajouté à la réponse quand un meuble ne rentre pas vraiment. */
+export const TIGHT = " La place manque : à vous de l'ajuster sur le plan.";
 
 /** « Déplace la cloison entre la chambre 1 et la chambre 2 de 50 cm vers la chambre 2 » */
 function moveBetween(

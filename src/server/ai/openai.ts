@@ -2,12 +2,15 @@ import "server-only";
 import { z } from "zod";
 import type { AiConfig } from "./config";
 
-/** Le plus petit modèle d'OpenAI : il suffit pour traduire une phrase en instruction. */
+/**
+ * Le modèle de texte le moins cher d'OpenAI : il suffit pour traduire une phrase en instruction.
+ * Son prédécesseur `gpt-5-nano`, moins cher encore, est arrêté depuis le 11/12/2026.
+ */
 export const MODEL = "gpt-6-luna";
 
 /**
  * Prix en dollars par million de jetons (un jeton ≈ trois quarts de mot).
- * Relevé le 30/12/2026 : https://developers.openai.com/api/docs/models/gpt-6-luna
+ * Relevé le 30/12/2026 : https://developers.openai.com/api/docs/pricing
  * À mettre à jour en même temps que MODEL : le plafond de dépense en dépend.
  */
 const PRICE_USD = { input: 0.1, cachedInput: 0.01, cacheWrite: 0.125, output: 0.5 };
@@ -27,7 +30,8 @@ export interface Usage {
 /** Échec d'un appel. `usage` est renseigné si OpenAI a facturé malgré tout. */
 export class OpenAiError extends Error {
   constructor(
-    readonly reason: "quota" | "unavailable" | "unusable_answer",
+    /** access : clé refusée, ou modèle fermé à ce compte · quota : crédit ou plafond atteint. */
+    readonly reason: "access" | "quota" | "unavailable" | "unusable_answer",
     message: string,
     readonly usage: Usage | null = null,
   ) {
@@ -111,8 +115,18 @@ export async function askOpenAi<T>(
       signal: AbortSignal.timeout(TIMEOUT_MS),
       body: JSON.stringify({
         model: MODEL,
-        instructions,
-        input: messages,
+        // Les consignes ne changent jamais : OpenAI les garde 30 minutes en mémoire et les relit
+        // dix fois moins cher. La suite, toujours différente, n'est pas mise en mémoire :
+        // l'écrire serait facturé 25 % de plus, pour rien.
+        prompt_cache_options: { mode: "explicit" },
+        input: [
+          {
+            role: "developer",
+            content: [{ type: "input_text", text: instructions, prompt_cache_breakpoint: { mode: "explicit" } }],
+          },
+          ...messages,
+        ],
+        // Le raisonnement est facturé : le minimum utile pour une traduction.
         reasoning: { effort: "low" },
         max_output_tokens: MAX_OUTPUT_TOKENS,
         text: { format: { type: "json_schema", name, strict: true, schema: strictJsonSchema(schema) } },
@@ -131,7 +145,8 @@ export async function askOpenAi<T>(
     const code = data?.error.code ?? "";
     // Crédit épuisé ou plafond atteint chez OpenAI, à distinguer d'un simple « trop de demandes ».
     const quota = response.status === 429 && /quota|credit|limit_exceeded/.test(code) && !code.startsWith("rate");
-    throw new OpenAiError(quota ? "quota" : "unavailable", `OpenAI a refusé l'appel (${response.status} ${code})`);
+    const access = [401, 403, 404].includes(response.status);
+    throw new OpenAiError(quota ? "quota" : access ? "access" : "unavailable", `OpenAI a refusé l'appel (${response.status} ${code})`);
   }
 
   const parsed = responseSchema.safeParse(body);

@@ -3,12 +3,13 @@ import { z } from "zod";
 import { interpretationSchema, type Interpretation, type KnownScenario } from "@/domain/assistant";
 import type { Program } from "@/domain/program";
 import { MAX_CALLS_PER_MINUTE, type AiConfig } from "./config";
-import { OpenAiError, askOpenAi, type Message } from "./openai";
-import { INSTRUCTIONS, describeProgram } from "./prompt";
+import { OpenAiError, askOpenAi, type Message, type Usage } from "./openai";
+import { INSTRUCTIONS, describeSituation } from "./prompt";
 import type { UsageStore } from "./usage";
 
-export type AiFailure = "forbidden" | "budget" | "rate" | "quota" | "unavailable" | "unusable_answer";
-export type AiResult = { ok: true; interpretation: Interpretation } | { ok: false; reason: AiFailure };
+export type AiFailure = "forbidden" | "budget" | "rate" | "access" | "quota" | "unavailable" | "unusable_answer";
+/** `usage` : ce que la réponse a coûté. `detail` : le refus d'OpenAI, pour le dépannage. */
+export type AiResult = { ok: true; interpretation: Interpretation; usage: Usage } | { ok: false; reason: AiFailure; detail?: string };
 
 /** La racine d'un schéma strict doit être un objet, d'où cette enveloppe. */
 const answerSchema = z.object({ interpretation: interpretationSchema });
@@ -19,11 +20,13 @@ const answerSchema = z.object({ interpretation: interpretationSchema });
  */
 export async function interpretWithAi(
   { config, usage }: { config: AiConfig; usage: UsageStore },
-  { projectId, program, scenarios, text, history }: {
+  { projectId, program, scenarios, openUnit, text, history }: {
     projectId: string;
     /** Le programme du scénario affiché. */
     program: Program;
     scenarios?: readonly KnownScenario[];
+    /** Le logement ouvert, décrit par `describeOpenUnit`. */
+    openUnit?: string | null;
     text: string;
     history: Message[];
   },
@@ -40,15 +43,15 @@ export async function interpretWithAi(
       instructions: INSTRUCTIONS,
       messages: [
         ...history,
-        { role: "user", content: `État actuel du programme : ${describeProgram(program, scenarios)}\n\nMessage de l'utilisateur :\n${text}` },
+        { role: "user", content: `${describeSituation(program, scenarios, openUnit)}\n\nMessage de l'utilisateur :\n${text}` },
       ],
     });
     await usage.record(projectId, answer.usage);
-    return { ok: true, interpretation: answer.value.interpretation };
+    return { ok: true, interpretation: answer.value.interpretation, usage: answer.usage };
   } catch (error) {
     if (!(error instanceof OpenAiError)) throw error;
     console.error(`[ia] ${error.message}`);
     if (error.usage) await usage.record(projectId, error.usage);
-    return { ok: false, reason: error.reason };
+    return { ok: false, reason: error.reason, detail: error.message };
   }
 }

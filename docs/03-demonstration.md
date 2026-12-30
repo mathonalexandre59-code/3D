@@ -85,7 +85,7 @@ En bas à droite de la maquette, cliquez sur **Agrandir la maquette**. `Échap` 
 
 | Question | Réponse honnête |
 |---|---|
-| Est-ce de l'IA ? | Aujourd'hui, les demandes courantes sont comprises par des règles, sans IA. OpenAI est prévu pour les phrases plus libres ; le module est écrit, mais pas encore essayé en réel. Dans tous les cas, l'IA n'interprète que la phrase : le moteur calcule. |
+| Est-ce de l'IA ? | Aujourd'hui, les demandes courantes sont comprises par des règles, sans IA. Pour les phrases plus libres, l'application peut interroger OpenAI si une clé est installée (à vérifier avec « Tester l'IA » dans Paramètres avant d'en parler). Dans tous les cas, l'IA n'interprète que la phrase : le moteur calcule. |
 | Lit-elle nos plans ? | Non. Elle les conserve et les affiche à côté des chiffres. Elle n'en déduit aucune surface. |
 | La maquette est-elle le vrai projet ? | Non, c'est une volumétrie indicative, générée à partir du programme. Elle ne remplace pas le travail de l'architecte. |
 | Le plan des logements est-il celui de l'architecte ? | Non. L'application propose un plan de départ pour chaque type, que l'on modifie. Les surfaces des pièces sont indicatives. Les murs extérieurs, les fenêtres et la porte d'entrée viennent de la maquette. |

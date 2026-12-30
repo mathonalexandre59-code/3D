@@ -37,7 +37,25 @@ const REPLIES = [
         { title: "Quelques T5", request: { operations: [{ action: "update_typology_distribution", changes: { ...zero, T2: -4, T5: 4 } }], preserveTotalUnits: true } },
       ],
     })],
+  [/familles nombreuses/, () =>
+    answer({
+      kind: "change",
+      assumption: "6 T2 deviennent des T4.",
+      request: { operations: [{ action: "update_typology_distribution", changes: { ...zero, T2: -6, T4: 6 } }], preserveTotalUnits: true },
+    })],
+  [/mètres carrés à louer/, () => answer({ kind: "question", queries: [{ topic: "habitable_area", typology: null, floor: null }] })],
+  [/À combien pourrait-on louer/, () => answer({ kind: "unsupported", topic: "market" })],
+  [/salon plus chaleureux/, () =>
+    answer({
+      kind: "interior",
+      note: "Je propose des tons chauds et une lumière douce.",
+      steps: ["Peins le séjour en terre cuite", "Mets parquet foncé dans le séjour", "Ajoute 1 lampadaire dans le séjour"],
+    })],
+  [/jacuzzi/, () =>
+    answer({ kind: "interior", note: null, steps: ["Installe un jacuzzi dans la salle de bains", "Peins la salle de bains en bleu clair"] })],
   [/hors schéma/, () => answer({ kind: "change", request: { operations: [{ action: "tout_effacer" }] } })],
+  [/clé refusée/, () => failure(401, "invalid_api_key")],
+  [/modèle fermé/, () => failure(404, "model_not_found")],
   [/crédit épuisé/, () => failure(429, "credit_balance_exhausted")],
   [/plafond atteint/, () => failure(429, "project_spend_limit_exceeded")],
   [/trop de demandes/, () => failure(429, "rate_limit_exceeded")],

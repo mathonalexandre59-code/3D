@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Button } from "@/components/ui/button";
 import { formatDollars, plural } from "@/domain/program";
+import { AiTest } from "@/features/settings/ai-test";
 import { ResetDemoButton } from "@/features/dashboard/reset-demo-button";
 import { aiConfig } from "@/server/ai/config";
 import { usageStore } from "@/server/ai/usage";
@@ -56,9 +57,10 @@ export default async function SettingsPage() {
             </p>
             <p>
               Les demandes simples sont comprises sans IA, gratuitement. Pour les autres, seuls votre message, les
-              derniers échanges, les chiffres du programme et les noms des scénarios sont envoyés : ni le nom du
-              projet, ni la ville.
+              derniers échanges, les chiffres du programme, les noms des scénarios et la description du logement ouvert
+              (pièces et meubles) sont envoyés : ni le nom du projet, ni la ville.
             </p>
+            <AiTest />
           </>
         ) : (
           <>

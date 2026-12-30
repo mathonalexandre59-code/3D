@@ -1,9 +1,10 @@
 export * from "./conversation";
 export { exampleRequests } from "./examples";
 export * from "./history-reply";
+export * from "./interior-steps";
 export * from "./interpretation";
 export * from "./local-interpreter";
-export { interiorExamples, interpretInterior, type InteriorReply, type OpenUnit } from "./local-interior";
+export { interiorExamples, interpretInterior, openUnitFirst, type InteriorReply, type OpenUnit } from "./local-interior";
 export { interpretDecision } from "./local-small-talk";
 export * from "./proposal";
 export { findScenario, type KnownScenario } from "./local-scenarios";

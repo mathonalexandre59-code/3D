@@ -26,6 +26,12 @@ const edited = (text: string, unit = open) => {
 };
 const count = (plan: Interior, ...types: string[]) => plan.items.filter((i) => types.includes(i.type)).length;
 
+it("distingue un meuble compté, un meuble et une pièce", () => {
+  expect(count(edited("Ajoute 2 lits simples dans la chambre 1").plan, "bed_single")).toBe(count(open.plan, "bed_single") + 2);
+  expect(count(edited("Ajoute un bureau dans la chambre 2").plan, "desk")).toBe(count(open.plan, "desk") + 1);
+  expect(names(edited("Crée une pièce bureau dans le séjour").plan)).toContain("Bureau");
+});
+
 describe("entrer dans un logement", () => {
   it("ouvre le logement nommé, ou le premier du type demandé", () => {
     for (const text of [`Entre dans le ${T3.label}`, `ouvre le logement ${T3.label}`, `Montre-moi l'intérieur du ${T3.label}`, `Aménage l'appartement ${T3.label}`]) {

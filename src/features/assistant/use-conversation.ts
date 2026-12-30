@@ -12,6 +12,7 @@ import {
   replyToVariants,
   type DecisionEntry,
   type Entry,
+  type InteriorSteps,
   type Interpretation,
   type ProposalEntry,
   type Reply,
@@ -29,6 +30,7 @@ const FAILURES: Record<Extract<InterpretResult, { ok: false }>["reason"], string
   not_configured: `Je n'ai pas compris cette demande. ${SIMPLE_ONLY}`,
   forbidden: "Votre accès permet de consulter ce projet, pas de demander des modifications.",
   budget: `Le budget mensuel de l'IA est atteint. ${SIMPLE_ONLY}`,
+  access: `OpenAI refuse la clé de l'application. Le bouton « Tester l'IA » de la page Paramètres dit pourquoi. ${SIMPLE_ONLY}`,
   quota: `Le crédit ou le plafond du compte OpenAI est atteint. ${SIMPLE_ONLY}`,
   rate: "Vous avez envoyé beaucoup de demandes en peu de temps. Réessayez dans une minute.",
   unavailable: `L'IA ne répond pas pour le moment. Réessayez dans un instant. ${SIMPLE_ONLY}`,
@@ -60,6 +62,8 @@ export function useConversation({
   onScenarioOpened,
   onCompare,
   onInterior,
+  openUnit,
+  onInteriorSteps,
   interiorExamples,
 }: {
   projectId: string;
@@ -74,6 +78,10 @@ export function useConversation({
   onCompare: () => void;
   /** Traite une demande sur l'intérieur d'un logement. `null` si ce n'en est pas une. */
   onInterior: (text: string) => { text: string; suggestions: string[] } | null;
+  /** Le logement ouvert, tel qu'on le décrit à l'IA. `null` si l'on regarde le bâtiment. */
+  openUnit: { id: string; describe: () => string } | null;
+  /** Exécute les phrases de l'IA dans le logement qui était ouvert au moment de la demande. */
+  onInteriorSteps: (answer: InteriorSteps, unitId: string | null) => { text: string; suggestions: string[] };
   /** Des demandes possibles pour le logement ouvert. `null` si l'on regarde le bâtiment. */
   interiorExamples: string[] | null;
 }) {
@@ -103,7 +111,7 @@ export function useConversation({
     });
   }, []);
   const note = useCallback(
-    (text: string, suggestions: string[] = []) => add({ kind: "message", text, suggestions, table: null, byAi: false }),
+    (text: string, suggestions: string[] = [], byAi = false) => add({ kind: "message", text, suggestions, table: null, byAi }),
     [add],
   );
   const update = <K extends DecisionEntry["kind"]>(
@@ -124,7 +132,7 @@ export function useConversation({
       });
   }, [projectId, entries, busy, canSave]);
 
-  const reply = async (interpretation: Interpretation): Promise<Reply> => {
+  const reply = async (interpretation: Exclude<Interpretation, InteriorSteps>): Promise<Reply> => {
     switch (interpretation.kind) {
       case "history":
         return replyToHistory(interpretation, { current: revision, history, load });
@@ -153,7 +161,7 @@ export function useConversation({
     setError(null);
     const decision = interpretDecision(text);
     if (decision) return decide(decision);
-    // L'intérieur des logements se traite entièrement dans le navigateur, sans IA.
+    // L'intérieur des logements : les phrases simples se traitent dans le navigateur, sans IA.
     const interior = onInterior(text);
     if (interior) return note(interior.text, interior.suggestions);
     setThinking(true);
@@ -164,7 +172,7 @@ export function useConversation({
       const result: InterpretResult = local
         ? { ok: true, interpretation: local }
         : aiEnabled
-          ? await interpretMessage({ projectId, scenarioId: active.id, text, history: recentHistory(entries) })
+          ? await interpretMessage({ projectId, scenarioId: active.id, openUnit: openUnit?.describe() ?? null, text, history: recentHistory(entries) })
           : { ok: false, reason: "not_configured" };
       if (!result.ok) {
         const failure = FAILURES[result.reason];
@@ -175,6 +183,10 @@ export function useConversation({
         // « Annule » alors qu'une proposition attend : c'est elle que l'on écarte.
         refuse(pending);
         return note("La proposition en attente est écartée, rien n'a changé.");
+      }
+      if (interpretation.kind === "interior") {
+        const { text, suggestions } = onInteriorSteps(interpretation, openUnit?.id ?? null);
+        return note(text, suggestions, true);
       }
       const answer = await reply(interpretation);
       const byAi = !local;

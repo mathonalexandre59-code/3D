@@ -27,6 +27,9 @@ const RESTORE = phrase(`${BACK} (?:a |au |sur )?(?:la )?(?:version |v)(?<number>
 const RESTORE_FIRST = phrase(
   `${BACK} (?:a |au |sur )?(?:la |le |l )?(?:(?:version|programme|etat) ${FIRST}|(?:premiere|1e?re) version)`,
 );
+const START_OVER = phrase(
+  "(?:remet(?:s|tre|tez)|repar(?:s|t|tir|tez)|recommence[rz]?|repren(?:ds|dre|ez)|revien(?:s|t)|revenir)(?: (?:le |ce |tout |tout le )?(?:programme|projet|scenario)?)?(?: ?(?:a|de) zero| ?(?:du|au) (?:debut|depart|point de depart))|(?:reinitialise|recommence)[rz]? (?:le |ce )(?:programme|projet|scenario)",
+);
 const LIST = phrase(
   "(?:(?:montre|affiche|donne|liste|presente)[rz]?(?:[ -]moi)? |quelles? sont )?(?:l |les |toutes les )?(?:historique(?: des (?:versions|modifications))?|(?:differentes )?versions(?: du (?:programme|projet))?)",
 );
@@ -42,7 +45,7 @@ export function interpretHistory(sentence: string): Interpretation | null {
   if (REDO.test(sentence)) return command("redo");
   const number = RESTORE.exec(sentence)?.groups?.number;
   if (number) return command("restore", [Number(number)]);
-  if (RESTORE_FIRST.test(sentence)) return command("restore", [1]);
+  if (RESTORE_FIRST.test(sentence) || START_OVER.test(sentence)) return command("restore", [1]);
   if (LIST.test(sentence)) return command("list");
 
   const compare = /^(?:compare[rz]?(?:[ -]moi)?|qu est[ -]ce qui a change|(?:quelles? (?:est|sont) )?(?:la |les )?differences?)\b(?<rest>.*)$/.exec(sentence);

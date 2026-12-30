@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import { Box, Check, CopyPlus, X } from "lucide-react";
+import { Box, Check, CopyPlus, Undo2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 import type { ProposalEntry } from "@/domain/assistant";
@@ -21,6 +21,7 @@ export function ProposalCard({
   onRefuse,
   onEdit,
   onShowModel,
+  onUndo,
 }: {
   entry: ProposalEntry;
   /** Vrai si la proposition peut encore être acceptée. */
@@ -39,6 +40,8 @@ export function ProposalCard({
   onRefuse: () => void;
   onEdit: () => void;
   onShowModel: () => void;
+  /** Présent tant que cette modification est la dernière du programme affiché. */
+  onUndo?: () => void;
 }) {
   const { proposal } = entry;
   return (
@@ -112,9 +115,23 @@ export function ProposalCard({
             </Button>
           </div>
         ) : (
-          <p className="flex items-center gap-2 px-1 text-sm text-ink-soft">
-            <Outcome entry={entry} undone={undone} otherScenario={otherScenario} canSave={canSave} />
-          </p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="flex items-center gap-2 px-1 text-sm text-ink-soft">
+              <Outcome entry={entry} undone={undone} otherScenario={otherScenario} canSave={canSave} />
+            </p>
+            {onUndo && (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={onUndo}
+                aria-label="Annuler cette modification"
+                className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-navy transition-colors hover:bg-tint disabled:opacity-50"
+              >
+                <Undo2 className="size-4" aria-hidden />
+                Annuler
+              </button>
+            )}
+          </div>
         )}
       </div>
     </section>

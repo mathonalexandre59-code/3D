@@ -26,6 +26,8 @@ export interface ProgramMetrics {
   byTypology: ByTypology<TypologyMetrics>;
   byFloor: FloorMetrics[];
   commonArea: number | null;
+  /** Prix au m² de surface habitable, saisi par l'utilisateur. */
+  pricePerSqm: number | null;
   /** Surface habitable × prix au m², uniquement si le prix est renseigné. */
   estimatedAmount: number | null;
   budget: number | null;
@@ -63,6 +65,7 @@ export function computeMetrics(program: Program): ProgramMetrics {
       };
     }),
     commonArea,
+    pricePerSqm,
     estimatedAmount: pricePerSqm === null ? null : roundTo2(habitableArea * pricePerSqm),
     budget,
   };

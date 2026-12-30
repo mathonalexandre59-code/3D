@@ -30,9 +30,7 @@ export function TypologyBar({
                 size === "tall" ? 4 : `${i === 0 ? 4 : 0}px ${i === present.length - 1 ? "4px 4px" : "0 0"} ${i === 0 ? 4 : 0}px`,
             }}
           >
-            {size === "tall" && share >= 0.12 && (
-              <span className="px-2 text-xs font-semibold tabular-nums">{formatPercent(share)}</span>
-            )}
+            {size === "tall" && share >= 0.1 && <span className="px-2 text-xs font-semibold">{t}</span>}
             <ChartTooltip>
               {t} : {plural(counts[t], "logement")} ({formatPercent(share)})
             </ChartTooltip>

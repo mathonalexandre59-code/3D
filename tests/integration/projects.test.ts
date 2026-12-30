@@ -43,6 +43,15 @@ function repositoryContract(open: () => Promise<ProjectRepository>) {
     expect((await repository.list()).map((p) => p.id)).toContain(id);
   });
 
+  it("retrouve les démonstrations de l'utilisateur, et elles seules", async () => {
+    const project = await repository.create(horizon());
+    const demo = await repository.create({ ...horizon(), isDemo: true });
+    const demos = await repository.ownDemos();
+    expect(demos).toContain(demo);
+    expect(demos).not.toContain(project);
+    await repository.delete(demo);
+  });
+
   it("retient la dernière ouverture sans changer la date de modification", async () => {
     const id = await repository.create(horizon());
     const before = (await repository.get(id))!;
@@ -296,8 +305,9 @@ function repositoryContract(open: () => Promise<ProjectRepository>) {
 
   it("ne crée la démonstration qu'une fois, même après suppression", async () => {
     const demos = async () => (await repository.list()).filter((p) => p.isDemo);
-    await repository.seedDemo(horizon());
-    await repository.seedDemo(horizon());
+    // Deux pages ouvertes ensemble : chacune voit la démo, créée une seule fois.
+    const seen = await Promise.all([1, 2].map(async () => (await repository.seedDemo(horizon()), (await demos()).length)));
+    expect(seen).toEqual([1, 1]);
     const [demo, ...others] = await demos();
     expect(others).toEqual([]);
     await repository.delete(demo.id);
@@ -470,6 +480,14 @@ describe.skipIf(!hasSupabase)("stockage Supabase", () => {
       expect((await colleague.from("conversations").upsert(forged)).error?.code).toBe("42501");
       await bob.from("conversations").delete().eq("project_id", projectId);
       expect(await a.getConversation(projectId)).toEqual(talk("Message d'Alice"));
+    });
+
+    it("ne propose jamais de remettre à zéro la démonstration d'un collègue", async () => {
+      const [a, c] = [alice, await newColleague(alice, "editor")].map((client) => new SupabaseProjectRepository(client));
+      const demo = await a.create({ ...horizon(), isDemo: true });
+      expect((await c.get(demo))?.isDemo).toBe(true);
+      expect(await c.ownDemos()).toEqual([]);
+      expect(await a.ownDemos()).toContain(demo);
     });
 
     it("refuse une conversation démesurée", async () => {

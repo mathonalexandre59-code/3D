@@ -55,6 +55,14 @@ const lockTotal = z.object({
   totalUnits: z.number().int().min(1).max(LIMITS.maxUnits).nullable(),
 });
 
+/** Donnée saisie par l'utilisateur, jamais estimée : l'application ne propose aucun prix. */
+const setFigure = z.object({
+  action: z.literal("set_project_figure"),
+  figure: z.enum(["price_per_sqm", "budget", "common_area"]),
+  /** En euros, ou en m² pour les parties communes. `null` pour l'effacer. */
+  value: z.number().positive().max(LIMITS.maxBudget).nullable(),
+});
+
 export const operationSchema = z.union([
   updateDistribution,
   setArea,
@@ -62,6 +70,7 @@ export const operationSchema = z.union([
   redistribute,
   setFloorCount,
   lockTotal,
+  setFigure,
 ]);
 
 export const changeRequestSchema = z.object({

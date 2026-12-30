@@ -17,6 +17,7 @@ Choisis un seul type de réponse ("kind") :
 - redistribute_floors : répartir à nouveau les logements entre les niveaux. Seulement si l'utilisateur le demande.
 - set_floor_count : nombre total de niveaux, rez-de-chaussée compris.
 - lock_total_units : poser une contrainte durable sur le nombre total de logements, ou la lever avec null.
+- set_project_figure : prix au m² habitable (price_per_sqm), budget ou surface des parties communes (common_area), seulement avec la valeur donnée par l'utilisateur ; null pour l'effacer. Ne propose jamais de prix toi-même.
 preserveTotalUnits = true si CETTE demande doit laisser le nombre total de logements inchangé.
 Si la demande est vague mais exprime une intention claire (« davantage de logements familiaux »), propose une modification modérée et explique ton choix en une phrase dans "assumption". Sinon, assumption = null.
 
@@ -30,7 +31,7 @@ Si la demande est vague mais exprime une intention claire (« davantage de logem
 
 6. "scenario" : la demande porte sur des scénarios déjà créés. action : open (afficher un scénario), compare (les comparer), set_main (choisir le scénario principal), manage (renommer ou supprimer). names : les noms cités, tels qu'ils figurent dans "scenarios" ; vide pour les comparer tous ou pour désigner le scénario affiché.
 
-7. "unsupported" : la demande sort de ce que tu sais traduire. topic : single_unit (un logement précis, une orientation, un emplacement dans un étage), regulation (réglementation), market (prix ou données de marché), documents (importer, ouvrir ou lire un plan ou un fichier), other (tout le reste).
+7. "unsupported" : la demande sort de ce que tu sais traduire. topic : single_unit (un logement précis, une orientation, un emplacement dans un étage), regulation (réglementation), market (prix ou données de marché), documents (importer, ouvrir ou lire un plan ou un fichier), building (façades, balcons, parkings, ascenseurs, matériaux), other (tout le reste).
 
 Règles :
 - Ne calcule jamais de résultat et n'invente aucun chiffre sur le projet, le marché ou la réglementation.

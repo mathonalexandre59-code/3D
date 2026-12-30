@@ -1,0 +1,89 @@
+# Présenter l'application
+
+Un déroulé de huit minutes environ, à dire et à montrer. Chaque phrase de ce guide est vérifiée par un test
+automatique (`tests/e2e/demonstration.spec.ts`) : écrivez-les telles quelles.
+
+## La veille
+
+1. **Réveillez la base.** Ouvrez l'adresse de votre application et connectez-vous. Avec l'offre gratuite, Supabase
+   se met en pause après une semaine sans activité. Si la connexion échoue, ouvrez <https://supabase.com/dashboard>,
+   choisissez votre projet, puis relancez-le (**Restore** ou **Resume**). Cela peut prendre quelques minutes.
+2. **Remettez la démonstration à zéro** : page **Paramètres**, bouton **Remettre la Résidence Horizon à zéro**.
+   Le projet repart de 40 logements, sans conversation. Vos autres projets ne sont pas touchés.
+3. **Faites tout le parcours une fois**, sur l'ordinateur et l'écran du rendez-vous. Puis remettez à zéro à nouveau.
+4. Si vous comptez montrer un plan, préparez un PDF sans information confidentielle et essayez de l'importer.
+
+Utilisez un ordinateur et une version récente de Chrome ou d'Edge. `F11` met le navigateur en plein écran.
+
+## Le déroulé
+
+### 1. Le problème (30 secondes)
+
+> « Quand on change la répartition d'un programme, il faut reprendre le tableau, les surfaces et la maquette.
+> Ici, on écrit la modification, et tout suit. »
+
+### 2. La Résidence Horizon (1 minute)
+
+Ouvrez le projet. Faites tourner la maquette avec la souris, cliquez sur un logement, puis sur **R+1** à droite.
+Revenez avec **Bâtiment**.
+
+> « C'est un projet fictif. Chaque logement de la maquette vient du programme : son type, sa surface, son étage. »
+
+### 3. La phrase (2 minutes) — le cœur de la démonstration
+
+Écrivez :
+
+```text
+Remplace cinq T2 par cinq T3, conserve le nombre total de logements et répartis les logements de manière cohérente sur les trois étages.
+```
+
+- Montrez la carte : 10 → 5 T2, 20 → 25 T3, toujours 40 logements, 2 590 → 2 680 m².
+- Au-dessus de la maquette, passez de **Proposition** à **Actuel** et inversement.
+- Cliquez sur **Accepter**. Les chiffres et la maquette sont à jour.
+
+> « Rien n'a changé avant mon accord. Et ce n'est pas une IA qui calcule : c'est un moteur vérifiable,
+> qui donne toujours le même résultat. »
+
+### 4. Le prix (1 minute)
+
+Écrivez `Le prix est de 3 000 € par m²`, puis **Accepter** : le montant estimatif est de 8 040 000 €.
+Écrivez ensuite `Réduis la surface des T2 à 45 m²` : la carte annonce 8 010 000 €. Acceptez.
+
+> « Ce prix est une hypothèse que je donne moi-même. L'application n'en invente jamais. »
+
+### 5. Les variantes (2 minutes)
+
+Écrivez `Propose-moi trois variantes`, puis cliquez sur **Créer les 3 scénarios**. Le tableau compare les
+logements, les surfaces et les montants. Montrez qu'on peut choisir le scénario principal, puis cliquez sur
+**Voir la maquette**.
+
+### 6. Le retour en arrière (30 secondes)
+
+Écrivez `Reviens à la version 1`, puis **Accepter**. Ouvrez l'onglet **Historique** : chaque étape est conservée,
+avec la phrase qui l'a demandée.
+
+### 7. La conclusion (30 secondes)
+
+En bas à droite de la maquette, cliquez sur **Agrandir la maquette**. `Échap` rend les panneaux.
+
+> « La question que je vous pose : sur lequel de vos programmes aimeriez-vous l'essayer ? »
+
+## Les questions probables
+
+| Question | Réponse honnête |
+|---|---|
+| Est-ce de l'IA ? | Aujourd'hui, les demandes courantes sont comprises par des règles, sans IA. OpenAI est prévu pour les phrases plus libres ; le module est écrit, mais pas encore essayé en réel. Dans tous les cas, l'IA n'interprète que la phrase : le moteur calcule. |
+| Lit-elle nos plans ? | Non. Elle les conserve et les affiche à côté des chiffres. Elle n'en déduit aucune surface. |
+| La maquette est-elle le vrai projet ? | Non, c'est une volumétrie indicative, générée à partir du programme. Elle ne remplace pas le travail de l'architecte. |
+| Vérifie-t-elle le PLU, l'accessibilité, l'incendie ? | Non. Les contrôles portent sur la cohérence des données saisies. Aucune règle réglementaire n'est codée. |
+| Connaît-elle les prix du marché ? | Pas encore, et elle le dit si on le lui demande. L'analyse de marché viendra avec des sources datées. |
+| Où sont nos données ? | Dans une base hébergée en Irlande. Chaque organisation ne voit que ses projets ; cette séparation est testée à chaque modification du code. |
+| Peut-on l'utiliser demain ? | Pour un essai avec un projet fictif, oui. Avant un pilote sur des données réelles, il reste les invitations, le mot de passe oublié, les sauvegardes et le cadrage RGPD. |
+
+## Si quelque chose se passe mal
+
+- **Une phrase n'est pas comprise** : l'assistant le dit et propose des exemples cliquables. Cliquez sur l'un d'eux.
+- **Une mauvaise modification est acceptée** : cliquez sur **Annuler**, sur la carte ou en haut à droite.
+- **La maquette ne s'affiche pas** : l'ordinateur bloque la 3D. Un schéma la remplace, et les chiffres continuent
+  de fonctionner. Changez de navigateur ou d'ordinateur.
+- **Internet ne marche pas** : l'application a besoin du réseau. Gardez quelques captures d'écran sous la main.

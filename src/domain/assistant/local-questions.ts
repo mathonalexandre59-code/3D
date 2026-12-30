@@ -4,15 +4,23 @@ import type { Interpretation, Query, UnsupportedTopic } from "./interpretation";
 /** Sujets reconnus mais pas encore traités : l'application le dit, sans appeler l'IA. */
 const UNSUPPORTED: [RegExp, UnsupportedTopic][] = [
   [/\b(?:reglement[a-z]*|normes?|pmr|plu|re ?2020|incendie|accessibilite)\b/, "regulation"],
-  [/\b(?:loyers?|prix du marche|marche (?:immobilier|locatif)|concurren[a-z]*)\b/, "market"],
+  [/\b(?:loyers?|prix du marche|marche (?:immobilier|locatif|local)|concurren[a-z]*|prix (?:de l |d un |du )?immobilier)\b/, "market"],
+  [
+    /^(?:quel(?:le)?s? (?:programme|programmation|typologies?|repartition|logements)\b.*\b(?:pertinente?s?|adaptee?s?|ideale?s?|recherchee?s?|demandee?s?|construire)|(?:que|quoi)(?: faut[ -]il| (?:dois|devrais)[ -]je)? construire)\b/,
+    "market",
+  ],
   [/\b(?:pdf|ifc|dxf|dwg|bim)\b/, "documents"],
   // « Sur le plan financier » ne parle pas d'un dessin.
   [/\bplans?\b(?! (?:financi|economi|techni|soci|humain|energ|environn|thermi)[a-z]*)/, "documents"],
   [/\blogements [a-z]\d{3,4}\b/, "single_unit"],
+  [
+    /\b(?:parkings?|stationnements?|garages?|caves?|ascenseurs?|piscines?|facades?|toitures?|toits?|balcons?|terrasses?|jardins?|loggias?|couleurs?|panneaux solaires)\b/,
+    "building",
+  ],
 ];
 
 const QUESTION =
-  /^(?:combien|quel|quels|quelles?|qu |que |est ce|y a t il|donne|affiche|montre|resume|recapitule|rappelle|presente|decris|(?:la |le |les )?(?:surface|repartition|nombre|points?|resume|synthese))|\?$/;
+  /^(?:combien|quel|quels|quelles?|qu |que |est ce|y a t il|donne|affiche|montre|resume|recapitule|rappelle|presente|decris|fai(?:s|tes)(?:[ -](?:moi|nous))? (?:un |une |le |la )(?:point|resume|synthese|recapitulatif)|(?:la |le |les )?(?:surface|repartition|nombre|points?|resume|synthese))|\?$/;
 
 /**
  * Demande de conseil, hypothèse, modification, ou donnée que le programme ne contient
@@ -25,12 +33,12 @@ const NOT_A_LOOKUP =
 const TOPICS: [RegExp, Query["topic"]][] = [
   [/vigilance|incoheren|coheren|alerte|anomalie/, "warnings"],
   [/\bcommun(?:s|es)?\b/, "economics"],
-  [/par niveaux|chaque niveaux|repartition|combien (?:de|d) niveaux|nombre de niveaux/, "floors"],
+  [/par niveaux|chaque niveaux|quel niveaux .*\b(?:plus|moins)\b|repartition|combien (?:de|d) niveaux|nombre de niveaux/, "floors"],
   [/(?:surface|superficie|taille).*moyen/, "average_area"],
   [/surface|superficie/, "habitable_area"],
   [/prix|cout|budget|montant/, "economics"],
   [/(?:combien|nombre).*(?:logements|t[1-5])/, "unit_count"],
-  [/resum|synthese|recapitul|presente|decris/, "summary"],
+  [/resum|synthese|recapitul|presente|decris|faites? .*point|fais .*point/, "summary"],
 ];
 
 /** Reconnaît une question sur le programme. La réponse est calculée par le moteur. */

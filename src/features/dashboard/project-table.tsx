@@ -2,6 +2,7 @@ import Link from "next/link";
 import { TypologyBar } from "@/components/charts/typology-bar";
 import { Swatch } from "@/components/charts/swatch";
 import { formatDateTime } from "@/components/format-date";
+import { LinkPending } from "@/components/ui/link-pending";
 import { TYPOLOGIES, byTypology, computeMetrics, formatRoundArea } from "@/domain/program";
 import type { Project } from "@/domain/projects";
 import { DeleteProjectButton } from "./delete-project-button";
@@ -43,6 +44,7 @@ export function ProjectTable({ projects, canDelete }: { projects: Project[]; can
                     {/* Le lien s'étend à toute la ligne. */}
                     <Link href={`/projets/${project.id}`} className="block truncate font-semibold after:absolute after:inset-0">
                       {project.name}
+                      <LinkPending />
                     </Link>
                     <span className="block truncate text-ink-muted">
                       {project.city}

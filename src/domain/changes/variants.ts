@@ -1,4 +1,4 @@
-import { TYPOLOGIES, byTypology, computeMetrics, type Program, type Typology } from "../program";
+import { TYPOLOGIES, byTypology, computeMetrics, type Program, type ProgramMetrics, type Typology } from "../program";
 import { applyChange } from "./apply";
 import type { ChangeRequest } from "./schema";
 
@@ -70,4 +70,27 @@ export function proposeVariants(program: Program, count: number, existing: reado
     ideas.push({ title, request });
   }
   return ideas;
+}
+
+/**
+ * Variantes orientées vers une typologie : « trois variantes avec plus de T4 ». Même principe,
+ * à nombre de logements égal ; elles diffèrent par ce qui est remplacé, puis par l'ampleur.
+ */
+export function proposeVariantsToward(metrics: ProgramMetrics, target: Typology, count: number): VariantIdea[] {
+  const have = (t: Typology) => metrics.byTypology[t].count;
+  const sources = TYPOLOGIES.filter((t) => t !== target && have(t) > 0).sort((a, b) => have(b) - have(a));
+  const step = Math.max(1, Math.round(metrics.totalUnits / 8));
+  const ideas = new Map<string, VariantIdea>();
+  for (const size of [step, step * 2, step * 3, Math.ceil(step / 2)]) {
+    for (const from of sources) {
+      const n = Math.min(size, Math.ceil(have(from) / 2));
+      const title = `${n} ${from} ${n > 1 ? "deviennent des" : "devient un"} ${target}`;
+      const changes = byTypology((t) => (t === target ? n : t === from ? -n : 0));
+      ideas.set(title, {
+        title,
+        request: { operations: [{ action: "update_typology_distribution", changes }], preserveTotalUnits: true },
+      });
+    }
+  }
+  return [...ideas.values()].slice(0, count);
 }

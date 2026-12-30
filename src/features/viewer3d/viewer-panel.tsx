@@ -1,7 +1,7 @@
 "use client";
 
 import { clsx } from "clsx";
-import { Building2, Eye, EyeOff, Minus, PanelTop, Plus, Rotate3d, X } from "lucide-react";
+import { Building2, Eye, EyeOff, Maximize2, Minimize2, Minus, PanelTop, Plus, Rotate3d, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import { Component, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { ProgramElevation } from "@/components/charts/program-elevation";
@@ -52,6 +52,9 @@ export interface ViewerPanelProps {
   onSelectFloor: (floor: number | null) => void;
   onToggleFloor: (floor: number) => void;
   onSelectUnit: (unitId: string | null) => void;
+  /** Vrai quand les panneaux latéraux sont masqués. */
+  expanded: boolean;
+  onToggleExpanded: () => void;
 }
 
 export function ViewerPanel(props: ViewerPanelProps) {
@@ -74,7 +77,7 @@ export function ViewerPanel(props: ViewerPanelProps) {
   );
 
   return (
-    <div className="relative h-full overflow-hidden bg-[#eef2f6]">
+    <div className="relative h-full overflow-hidden bg-linear-to-b from-[#dfe8f2] to-[#f6f8fb]">
       {webgl === null ? (
         <Loading />
       ) : webgl ? (
@@ -130,6 +133,15 @@ export function ViewerPanel(props: ViewerPanelProps) {
             {VIEWS.map(({ view, label, icon }) => (
               <ToolButton key={view} label={label} icon={icon} onClick={() => viewer.current?.show(view)} />
             ))}
+            {/* Sur petit écran, la maquette occupe déjà toute la largeur. */}
+            <span className="hidden lg:flex">
+              <span className="mx-1 my-1.5 w-px bg-line" />
+              <ToolButton
+                label={props.expanded ? "Réduire la maquette (Échap)" : "Agrandir la maquette"}
+                icon={props.expanded ? Minimize2 : Maximize2}
+                onClick={props.onToggleExpanded}
+              />
+            </span>
           </div>
         </div>
       )}

@@ -27,6 +27,8 @@ export interface ProjectRepository extends ScenarioStore {
   markOpened(id: string): Promise<void>;
   /** Crée le projet de démonstration s'il ne l'a jamais été. */
   seedDemo(demo: NewProject): Promise<void>;
+  /** Les projets de démonstration créés par l'utilisateur, jamais ceux de ses collègues. */
+  ownDemos(): Promise<string[]>;
 }
 
 /** L'enregistrement est impossible dans le mode de stockage actuel. */

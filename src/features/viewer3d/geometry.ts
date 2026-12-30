@@ -3,6 +3,7 @@ import {
   type BuildingLayout,
   type Cage,
   type PlacedUnit,
+  type Rect,
 } from "@/domain/building";
 
 /** Boîte 3D : centre et dimensions, en mètres. `y` est la hauteur. */
@@ -18,9 +19,13 @@ export const floorBase = (floor: number) => floor * GEOMETRY.floorHeight;
 /** Éléments d'architecture d'un niveau, regroupés par matériau. */
 export interface FloorDetails {
   slabs: Box[];
+  /** Refends blancs : ils séparent les logements en façade, comme les nez de dalle séparent les niveaux. */
+  fins: Box[];
   frames: Box[];
   glazing: Box[];
+  blinds: Box[];
   railings: Box[];
+  handrails: Box[];
   corridors: Box[];
   residuals: Box[];
   stairs: Box[];
@@ -32,9 +37,12 @@ export interface FloorDetails {
 
 const emptyFloor = (): FloorDetails => ({
   slabs: [],
+  fins: [],
   frames: [],
   glazing: [],
+  blinds: [],
   railings: [],
+  handrails: [],
   corridors: [],
   residuals: [],
   stairs: [],
@@ -44,22 +52,41 @@ const emptyFloor = (): FloorDetails => ({
   doors: [],
 });
 
+/** Débord des dalles et des refends par rapport au mur : c'est lui qui dessine la façade. */
+const RELIEF = 0.12;
+
+/** Le séjour (porte-fenêtre, balcon ou terrasse) est placé côté extérieur du bâtiment. */
+function livingRoom(unit: PlacedUnit) {
+  const width = Math.min(unit.width * 0.46, 4.4);
+  const outward = unit.x < 0 ? -1 : 1;
+  return { width, outward, x: unit.x + outward * (unit.width / 2 - width / 2 - 0.25) };
+}
+
+/** Un choix varié mais toujours identique pour un même endroit : la maquette ne change pas toute seule. */
+const varies = (...values: number[]) => {
+  const n = Math.sin(values.reduce((sum, v, i) => sum + v * (12.9898 + i * 65.233), 0)) * 43758.5453;
+  return n - Math.floor(n);
+};
+
 /** Ouvertures et balcon d'un logement, sur la façade située du côté `direction` (+1 avant, −1 arrière). */
 function addFacade(out: FloorDetails, unit: PlacedUnit, direction: 1 | -1, withBalcony: boolean) {
   const base = floorBase(unit.floor) + SLAB;
   const face = unit.z + (direction * unit.depth) / 2;
   const opening = (x: number, bottom: number, width: number, height: number) => {
     const y = base + bottom + height / 2;
-    out.frames.push({ position: [x, y, face + direction * 0.03], size: [width + 0.16, height + 0.16, 0.1] });
+    out.frames.push({ position: [x, y, face + direction * 0.03], size: [width + 0.18, height + 0.18, 0.12] });
     out.glazing.push({ position: [x, y, face + direction * 0.06], size: [width, height, 0.1] });
     // Montant central de la fenêtre.
     out.frames.push({ position: [x, y, face + direction * 0.08], size: [0.07, height, 0.1] });
+    // Quelques stores plus ou moins baissés : une façade habitée n'est jamais uniforme.
+    const closed = varies(x, unit.floor, direction);
+    if (closed > 0.55) {
+      const drop = height * (closed > 0.85 ? 0.62 : 0.3);
+      out.blinds.push({ position: [x, base + bottom + height - drop / 2, face + direction * 0.075], size: [width, drop, 0.09] });
+    }
   };
 
-  // Le séjour (porte-fenêtre et balcon) est placé côté extérieur du bâtiment.
-  const living = Math.min(unit.width * 0.46, 4.4);
-  const outward = unit.x < 0 ? -1 : 1;
-  const livingX = unit.x + outward * (unit.width / 2 - living / 2 - 0.25);
+  const { width: living, outward, x: livingX } = livingRoom(unit);
   opening(livingX, 0.06, Math.max(living - 1.1, 0.9), 2.15);
 
   const rest = unit.width - living - 0.5;
@@ -69,23 +96,34 @@ function addFacade(out: FloorDetails, unit: PlacedUnit, direction: 1 | -1, withB
     opening(restStart + (outward * rest * (i + 0.5)) / windows, 0.85, 1.15, 1.36);
   }
 
-  if (!withBalcony) return;
-  if (unit.floor === 0 || unit.typology === "T1") {
-    // Simple garde-corps devant la porte-fenêtre dans les étages.
-    if (unit.floor > 0) {
-      out.railings.push({ position: [livingX, base + 0.52, face + direction * 0.2], size: [living - 0.8, 0.95, 0.05] });
-    }
+  for (const side of [-1, 1]) {
+    out.fins.push({
+      position: [unit.x + (side * unit.width) / 2, base + WALL_HEIGHT / 2, face + (direction * RELIEF) / 2],
+      size: [0.2, WALL_HEIGHT, RELIEF],
+    });
+  }
+
+  if (!withBalcony || unit.floor === 0) return;
+  const height = 1;
+  if (unit.typology === "T1") {
+    // Simple garde-corps devant la porte-fenêtre.
+    out.railings.push({ position: [livingX, base + 0.52, face + direction * 0.2], size: [living - 0.8, 0.95, 0.05] });
+    out.handrails.push({ position: [livingX, base + height, face + direction * 0.2], size: [living - 0.7, 0.06, 0.08] });
     return;
   }
   const depth = 1.45;
   const z = face + (direction * depth) / 2;
-  const height = 1;
-  out.slabs.push({ position: [livingX, base - 0.09, z], size: [living, 0.18, depth] });
+  out.slabs.push({ position: [livingX, base - 0.11, z], size: [living, 0.22, depth] });
+  const front = face + direction * (depth - 0.04);
   out.railings.push(
-    { position: [livingX, base + height / 2, face + direction * (depth - 0.04)], size: [living, height, 0.05] },
+    { position: [livingX, base + height / 2, front], size: [living, height, 0.05] },
     { position: [livingX - living / 2 + 0.03, base + height / 2, z], size: [0.05, height, depth] },
     { position: [livingX + living / 2 - 0.03, base + height / 2, z], size: [0.05, height, depth] },
   );
+  out.handrails.push({ position: [livingX, base + height, front], size: [living + 0.04, 0.06, 0.09] });
+  for (const side of [-1, 1]) {
+    out.handrails.push({ position: [livingX + side * (living / 2 - 0.03), base + height, z], size: [0.09, 0.06, depth] });
+  }
 }
 
 function addGable(out: FloorDetails, unit: PlacedUnit, direction: 1 | -1) {
@@ -157,7 +195,7 @@ export function floorDetails(layout: BuildingLayout, floor: number): FloorDetail
     const { footprint } = cage;
     out.slabs.push({
       position: [footprint.x, base + SLAB / 2, footprint.z],
-      size: [footprint.width + 0.02, SLAB, footprint.depth + 0.24],
+      size: [footprint.width + 2 * RELIEF, SLAB, footprint.depth + 2 * RELIEF],
     });
     addCore(out, cage, floor);
   }
@@ -181,46 +219,130 @@ export function floorDetails(layout: BuildingLayout, floor: number): FloorDetail
   return out;
 }
 
-/** Toiture-terrasse d'une cage : dalle, acrotères et édicule de l'escalier. */
-export function roofBoxes({ footprint, core, levels }: Cage): { light: Box[]; dark: Box[] } {
+/** Toiture-terrasse d'une cage : étanchéité, acrotères, édicule de l'escalier et sorties techniques. */
+export function roofBoxes({ footprint, core, levels }: Cage): { light: Box[]; surface: Box[]; dark: Box[] } {
   const base = floorBase(levels);
-  const [width, depth] = [footprint.width, footprint.depth + 0.24];
-  const parapet = 0.55;
+  const [width, depth] = [footprint.width + 2 * RELIEF, footprint.depth + 2 * RELIEF];
+  const parapet = 0.6;
+  const thickness = 0.3;
   const edge = (x: number, z: number, w: number, d: number): Box => ({
     position: [footprint.x + x, base + parapet / 2, footprint.z + z],
     size: [w, parapet, d],
   });
   return {
+    surface: [{ position: [footprint.x, base + 0.08, footprint.z], size: [width - 0.1, 0.16, depth - 0.1] }],
     light: [
-      { position: [footprint.x, base + 0.06, footprint.z], size: [width, 0.12, depth] },
-      edge(0, depth / 2 - 0.12, width, 0.24),
-      edge(0, -depth / 2 + 0.12, width, 0.24),
-      edge(-width / 2 + 0.12, 0, 0.24, depth),
-      edge(width / 2 - 0.12, 0, 0.24, depth),
-      { position: [core.x, base + 0.85, core.z + 0.5], size: [core.width - 0.6, 1.7, core.depth - 2] },
+      edge(0, depth / 2 - thickness / 2, width, thickness),
+      edge(0, -depth / 2 + thickness / 2, width, thickness),
+      edge(-width / 2 + thickness / 2, 0, thickness, depth),
+      edge(width / 2 - thickness / 2, 0, thickness, depth),
+      { position: [core.x, base + 1, core.z + 0.4], size: [core.width - 0.8, 2, core.depth - 2.2] },
     ],
     dark: [
-      { position: [footprint.x - width * 0.3, base + 0.5, footprint.z - depth * 0.2], size: [1.5, 0.75, 1.1] },
-      { position: [footprint.x + width * 0.32, base + 0.5, footprint.z - depth * 0.1], size: [1.1, 0.75, 1.1] },
+      { position: [core.x, base + 2.05, core.z + 0.4], size: [core.width - 0.5, 0.12, core.depth - 1.9] },
+      { position: [footprint.x - width * 0.32, base + 0.5, footprint.z - depth * 0.18], size: [1.7, 0.7, 1.1] },
+      { position: [footprint.x - width * 0.22, base + 0.42, footprint.z - depth * 0.18], size: [0.9, 0.55, 0.9] },
+      { position: [footprint.x + width * 0.33, base + 0.5, footprint.z - depth * 0.12], size: [1.2, 0.7, 1.1] },
     ],
   };
 }
 
-/** Quelques arbres pour donner l'échelle, toujours placés aux mêmes endroits. */
-export function treePositions({ size, cages }: BuildingLayout): { x: number; z: number; scale: number }[] {
+export interface Tree {
+  x: number;
+  z: number;
+  scale: number;
+  /** Teinte et forme, entre 0 et 1. */
+  variety: number;
+}
+
+/** Le socle de la maquette et son décor. Neutre : il ne représente aucun terrain réel. */
+export interface Site {
+  /** Le plateau, en vue de dessus. */
+  plate: Rect;
+  paving: Box[];
+  street: Box;
+  dashes: Box[];
+  hedges: Box[];
+  trees: Tree[];
+  /** Silhouettes d'1,70 m, pour donner l'échelle. */
+  people: { x: number; z: number }[];
+}
+
+const GARDEN_DEPTH = 3.4;
+
+export function siteOf({ size, cages, units }: BuildingLayout): Site {
   const front = Math.max(...cages.map((c) => c.footprint.z + c.footprint.depth / 2));
   const back = Math.min(...cages.map((c) => c.footprint.z - c.footprint.depth / 2));
-  const trees: { x: number; z: number; scale: number }[] = [];
-  const spacing = 8.5;
-  const count = Math.ceil(size.width / spacing);
-  for (let i = 0; i <= count; i++) {
-    const x = -size.width / 2 + (i * size.width) / count;
-    const wobble = Math.sin(i * 12.9898) * 1.3;
-    const blocksEntrance = cages.some((c) => Math.abs(c.core.x - x) < 5);
-    if (!blocksEntrance && i % 2 === 0) trees.push({ x: x + wobble, z: front + 8, scale: 0.72 + (i % 3) * 0.08 });
-    trees.push({ x: x - wobble, z: back - 7 - (i % 2) * 2.5, scale: 1.05 + (i % 3) * 0.14 });
+  const half = size.width / 2;
+  const sidewalk = front + 8.5;
+  const [left, right] = [-half - 7, half + 7];
+  const [near, far] = [sidewalk + 7.6, back - 11];
+  const width = right - left;
+  const plate: Rect = { x: 0, z: (near + far) / 2, width, depth: near - far };
+
+  const paving: Box[] = [
+    { position: [0, 0.03, sidewalk], size: [width - 1.2, 0.06, 2.2] },
+    ...cages.map(({ core }): Box => {
+      const start = core.z + core.depth / 2;
+      return { position: [core.x, 0.03, (start + sidewalk - 1.1) / 2], size: [2.4, 0.06, sidewalk - 1.1 - start] };
+    }),
+  ];
+  const hedges: Box[] = [];
+  const hedge = (x: number, z: number, w: number, d: number) => hedges.push({ position: [x, 0.45, z], size: [w, 0.9, d] });
+  for (const unit of units) {
+    if (unit.floor !== 0) continue;
+    // Jardin privatif des logements du rez-de-chaussée : une terrasse, et une haie sur trois côtés.
+    const direction = unit.side === "front" ? 1 : -1;
+    const face = unit.z + (direction * unit.depth) / 2;
+    const living = livingRoom(unit);
+    paving.push({ position: [living.x, 0.04, face + direction * 1.1], size: [living.width, 0.08, 2.1] });
+    hedge(unit.x, face + direction * GARDEN_DEPTH, unit.width - 0.5, 0.5);
+    for (const side of [-1, 1]) {
+      hedge(unit.x + side * (unit.width / 2 - 0.45), face + (direction * GARDEN_DEPTH) / 2, 0.4, GARDEN_DEPTH - 0.4);
+    }
   }
-  return trees;
+
+  const street: Box = { position: [0, 0.015, sidewalk + 4.1], size: [width - 1.2, 0.03, 5.6] };
+  const dashes = Array.from({ length: Math.floor((width - 6) / 5) }, (_, i): Box => ({
+    position: [left + 5.5 + i * 5, 0.04, street.position[2]],
+    size: [2.2, 0.02, 0.16],
+  }));
+
+  const trees: Tree[] = [];
+  const isPath = (x: number, room: number) => cages.some((c) => Math.abs(c.core.x - x) < room);
+  const plant = (x: number, z: number, scale: number) =>
+    trees.push({ x, z, scale: scale * (0.86 + varies(x, z) * 0.3), variety: varies(z, x) });
+  const spacing = 9.5;
+  const count = Math.max(2, Math.round((width - 8) / spacing));
+  for (let i = 0; i <= count; i++) {
+    const x = left + 4 + (i * (width - 8)) / count;
+    const shift = (varies(i, 1) - 0.5) * 3;
+    if (!isPath(x, 3.4)) plant(x, sidewalk - 2.6, 0.62);
+    plant(x + shift, far + 3.2 + varies(i, 2) * 2.4, 1);
+  }
+  for (const side of [-1, 1]) plant(side * (half + 4), back + 1.5 - side, 0.9);
+
+  return {
+    plate,
+    paving,
+    street,
+    dashes,
+    hedges,
+    trees,
+    people: [
+      ...cages.flatMap(({ core }, i) => [
+        { x: core.x + 0.5, z: core.z + core.depth / 2 + 4.4 },
+        ...(i % 2 === 0 ? [{ x: core.x - 0.45, z: core.z + core.depth / 2 + 4.7 }] : []),
+      ]),
+      ...(width > 50
+        ? [
+            { x: left + width * 0.3, z: sidewalk + 0.3 },
+            { x: left + width * 0.62, z: sidewalk - 0.4 },
+            { x: left + width * 0.62 + 1.2, z: sidewalk - 0.2 },
+          ]
+        : []),
+    ],
+  };
 }
 
 /**

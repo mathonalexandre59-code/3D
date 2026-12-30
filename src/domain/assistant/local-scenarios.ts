@@ -1,4 +1,4 @@
-import type { ChangeRequest, Operation } from "../changes";
+import { proposeVariantsToward, type ChangeRequest, type Operation } from "../changes";
 import { byTypology, type ProgramMetrics, type Typology } from "../program";
 import { nextScenarioNames, sameName } from "../projects";
 import type { Interpretation, ScenarioCommand } from "./interpretation";
@@ -35,6 +35,10 @@ export function findScenario<S extends KnownScenario>(scenarios: readonly S[], n
 
 const PROPOSE = phrase(
   `(?:(?<verb>propos|gener|imagin|sugg?er|donn|trouv|elabor|etabli|cree|prepar|ajout|fai)[a-z]*(?:[ -](?:moi|nous))? )?(?:(?<count>\\d+|une?|des|d|plusieurs|quelques) )?(?:de )?${NEW}(?<noun>${NOUN})(?: differente?s?| alternatives?| possibles?)?(?: de (?:programmation|programmes?|repartition|typologies?|mix))?(?: (?:pour|sur) (?:ce|cette|le|la) (?:projet|programme|residence))?`,
+);
+/** « Propose trois variantes avec plus de T4 », « … avec davantage de logements familiaux » */
+const PROPOSE_TOWARD = phrase(
+  `(?<verb>propos|gener|imagin|sugg?er|donn|trouv|cree|prepar|fai)[a-z]*(?:[ -](?:moi|nous))? (?:(?<count>\\d+|une?|des|plusieurs|quelques) )?${NEW}(?<noun>${NOUN}) (?:avec|ayant|comportant|qui (?:ont|a)) (?:plus|davantage) de (?:t(?<type>[1-5])|(?<large>familles|grands logements|logements (?:familiaux|plus grands)|grands logements familiaux)|(?<small>petits logements|logements plus petits))`,
 );
 const DUPLICATE = phrase(`(?:dupli|copi|clon)[a-z]* ${THE}(?:${NOUN}|programme)(?: actuel(?:le)?| affichee?| en cours)?`);
 /** « Crée un scénario avec 8 T2 et 22 T3 », « … où l'on remplace 5 T2 par 5 T3 ». */
@@ -93,6 +97,15 @@ export function interpretScenario(
     // « Crée un scénario » : une copie à modifier. « Propose une variante » : au moteur de chercher.
     const isCopy = !isPlural && (!verb || /^(?:cree|prepar|ajout|fai)/.test(verb));
     return isCopy ? variants(1, [{ title: null, request: null }]) : variants(number, []);
+  }
+  const toward = PROPOSE_TOWARD.exec(sentence)?.groups;
+  // « Crée un scénario avec plus de T4 » attend un nombre précis : la suite le demande.
+  if (toward && (toward.noun.endsWith("s") || !/^(?:cree|prepar|fai)/.test(toward.verb))) {
+    const number = /^\d+$/.test(toward.count ?? "") ? Number(toward.count) : toward.noun.endsWith("s") ? 3 : 1;
+    if (number > 4) return clarify("Je propose jusqu'à 4 variantes à la fois.", ["Propose-moi 4 variantes"]);
+    const target = toward.type ? (`T${toward.type}` as Typology) : toward.large ? "T4" : "T2";
+    const ideas = proposeVariantsToward(metrics, target, Math.max(1, number));
+    return ideas.length > 0 ? variants(ideas.length, ideas) : null;
   }
   const described = CREATE_WITH.exec(sentence)?.groups ?? IN_NEW.exec(sentence)?.groups;
   if (described) {

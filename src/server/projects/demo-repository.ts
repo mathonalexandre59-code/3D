@@ -45,4 +45,7 @@ export class DemoProjectRepository implements ProjectRepository {
   async saveConversation() {}
   async markOpened() {}
   async seedDemo() {}
+  async ownDemos() {
+    return [];
+  }
 }

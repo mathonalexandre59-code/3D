@@ -28,6 +28,7 @@ export const UNSUPPORTED_TOPICS = [
   "regulation",
   "market",
   "documents",
+  "building",
   "other",
 ] as const;
 export type UnsupportedTopic = (typeof UNSUPPORTED_TOPICS)[number];

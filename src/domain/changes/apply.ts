@@ -6,6 +6,7 @@ import {
   computeMetrics,
   distributeByFloor,
   formatArea,
+  formatEuros,
   formatNumber,
   plural,
   programSchema,
@@ -33,6 +34,12 @@ export type ChangeResult =
       notes: string[];
     }
   | { ok: false; code: ProblemCode; message: string };
+
+const FIGURES = {
+  price_per_sqm: { field: "pricePerSqm", max: LIMITS.maxPricePerSqm, format: formatEuros },
+  budget: { field: "budget", max: LIMITS.maxBudget, format: formatEuros },
+  common_area: { field: "commonArea", max: LIMITS.maxCommonArea, format: formatArea },
+} as const;
 
 const sum = (counts: ByTypology<number>) => TYPOLOGIES.reduce((n, t) => n + counts[t], 0);
 const refuse = (code: ProblemCode, message: string): ChangeResult => ({ ok: false, code, message });
@@ -230,7 +237,16 @@ export function applyChange(
   const units = rebuildUnits(program.units, target, (t) => areas[t], createId).map((unit) =>
     imposed.has(unit.typology) ? { ...unit, area: areas[unit.typology] } : unit,
   );
-  const next = programSchema.parse({ ...program, floorCount, units, lockedTotalUnits });
+
+  // 5. Prix, budget et parties communes : repris tels que l'utilisateur les donne.
+  const figures = { pricePerSqm: program.pricePerSqm, budget: program.budget, commonArea: program.commonArea };
+  for (const { figure, value } of find(request, "set_project_figure")) {
+    const { field, max, format } = FIGURES[figure];
+    if (value !== null && value > max) return refuse("limit", `${format(value)} : cette valeur est trop élevée.`);
+    figures[field] = value;
+  }
+
+  const next = programSchema.parse({ ...program, ...figures, floorCount, units, lockedTotalUnits });
 
   if (isSameProgram(program, next)) {
     return refuse(
@@ -243,12 +259,15 @@ export function applyChange(
   return { ok: true, program: next, notes };
 }
 
-/** Compare le contenu (types, surfaces, étages, contrainte), sans tenir compte des identifiants. */
+/** Compare le contenu (types, surfaces, étages, contrainte, montants), sans tenir compte des identifiants. */
 export function isSameProgram(a: Program, b: Program): boolean {
   const signature = (p: Program) =>
     JSON.stringify([
       p.floorCount,
       p.lockedTotalUnits,
+      p.pricePerSqm,
+      p.budget,
+      p.commonArea,
       p.units.map((u) => `${u.floor}|${u.typology}|${u.area}`).sort(),
     ]);
   return signature(a) === signature(b);

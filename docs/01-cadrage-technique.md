@@ -199,7 +199,7 @@ dépendent surtout de vos retours et de l'ouverture des comptes.
 | **3. Synchronisation** ✅ | Aperçu 3D avant validation, logements modifiés mis en évidence, historique, annulation, conversation conservée | « Remplace cinq T2 par cinq T3 » donne 5 / 25 / 10, et s'annule |
 | **4. Scénarios** ✅ | Variantes, comparaison, scénario principal | Trois variantes se comparent côte à côte |
 | **4 bis. Documents** ✅ | Import et consultation de PDF et d'images | Un plan importé se relit depuis le projet |
-| **5. Démonstration** | Finitions, essais complets, parcours commercial | La présentation se déroule sans accroc |
+| **5. Démonstration** ✅ | Maquette et design soignés, prix et budget par la conversation, essais complets, [déroulé de présentation](03-demonstration.md) | La présentation se déroule sans accroc |
 
 Avant un pilote : réinitialisation du mot de passe, invitation de collègues, envoi d'e-mails
 professionnel, sauvegardes de la base **et des fichiers**, politique de confidentialité (RGPD).
@@ -239,14 +239,19 @@ personne, et le plafond bloquant à régler chez OpenAI (voir le guide d'install
 | Tableau de bord, création de projet, comptes, isolation entre clients | Interprétation par OpenAI : aucun appel réel n'a été fait | Lecture automatique des plans, formats DXF, DWG et IFC |
 | Calculs, répartition par niveau, contrôles, maquette 3D | | Analyse de marché |
 | Conversation : demandes courantes et questions, sans IA. Elle est conservée | | Invitations, mot de passe oublié |
+| Prix, budget et parties communes donnés par l'utilisateur, montant estimatif | | |
+| Démonstration remise à zéro en un clic, maquette en grand pour une projection | | |
 | Proposition montrée dans la maquette et les chiffres ; accepter, modifier, refuser | | |
 | Historique : annuler, rétablir, consulter, comparer, revenir | | |
 | Scénarios : proposer des variantes, créer, comparer, choisir le principal, renommer, supprimer | | |
 | Plans PDF et images : importer, consulter, renommer, télécharger, supprimer | | |
 
-Le champ « Brief » est enregistré, mais il n'est pas encore analysé. Le prix au m² et le budget se
-renseignent à la création du projet et ne se modifient pas ensuite : sans eux, les scénarios ne se
-comparent pas sur les montants.
+Le champ « Brief » est enregistré, mais il n'est pas encore analysé. Le prix au m², le budget et les parties
+communes sont toujours donnés par l'utilisateur, à la création ou dans la conversation (« Le prix est de
+3 000 € par m² ») : l'application n'en propose jamais. Sans eux, les scénarios ne se comparent pas sur les montants.
+
+Dans la maquette, seul le bâtiment vient du programme. La rue, les arbres, les haies et les passants sont un décor,
+toujours le même pour un même programme : ils ne représentent aucun terrain réel.
 
 L'application est en ligne sur Vercel et reliée à un projet Supabase hébergé, tous deux en Irlande. La base y
 est installée, identique à celle des tests ; la page de connexion le contrôle. Les tests utilisent PostgreSQL et les services d'authentification,

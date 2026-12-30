@@ -219,13 +219,20 @@ export class LocalProjectRepository implements ProjectRepository {
   }
 
   async seedDemo(demo: NewProject) {
-    await mkdir(this.directory, { recursive: true });
     const marker = path.join(this.directory, "demo-created");
-    // « wx » échoue si le fichier existe déjà : la démo n'est créée qu'une fois.
-    const first = await writeFile(marker, "", { flag: "wx" }).then(
-      () => true,
-      () => false,
-    );
-    if (first) await this.create({ ...demo, isDemo: true });
+    // L'un après l'autre : une seconde page attend que la démo soit vraiment enregistrée.
+    await inOrder(marker, async () => {
+      await mkdir(this.directory, { recursive: true });
+      // « wx » échoue si le fichier existe déjà : la démo n'est créée qu'une fois.
+      const first = await writeFile(marker, "", { flag: "wx" }).then(
+        () => true,
+        () => false,
+      );
+      if (first) await this.create({ ...demo, isDemo: true });
+    });
+  }
+
+  async ownDemos() {
+    return (await this.list()).filter((p) => p.isDemo).map((p) => p.id);
   }
 }

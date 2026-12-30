@@ -36,7 +36,7 @@ async function ask(text: string, status: Partial<UsageStatus> = {}, baseUrl = op
 
 describe("appel à OpenAI (faux serveur)", () => {
   it("renvoie une instruction structurée et compte le coût", async () => {
-    const { result, recorded } = await ask("Remplace la moitié des T2 par des T3");
+    const { result, recorded } = await ask("Rends le programme un peu plus familial");
     expect(result).toMatchObject({
       ok: true,
       interpretation: { kind: "change", request: { operations: [{ changes: { T2: -5, T3: 5 } }] } },
@@ -54,7 +54,7 @@ describe("appel à OpenAI (faux serveur)", () => {
   });
 
   it("n'envoie que l'état chiffré du programme, sans conservation chez OpenAI", async () => {
-    await ask("Remplace la moitié des T2 par des T3");
+    await ask("Rends le programme un peu plus familial");
     const [{ url, authorization, body }] = openAi.requests;
     expect(url).toBe("/v1/responses");
     expect(authorization).toBe("Bearer clé-de-test");
@@ -91,7 +91,7 @@ describe("appel à OpenAI (faux serveur)", () => {
     ["rate", { recentCalls: 10 }],
     ["forbidden", { allowed: false }],
   ] as const)("n'appelle pas OpenAI quand la limite « %s » est atteinte", async (reason, status) => {
-    expect((await ask("Remplace la moitié des T2 par des T3", status)).result).toEqual({ ok: false, reason });
+    expect((await ask("Rends le programme un peu plus familial", status)).result).toEqual({ ok: false, reason });
     expect(openAi.requests).toEqual([]);
   });
 });

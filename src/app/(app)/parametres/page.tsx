@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Button } from "@/components/ui/button";
 import { formatDollars, plural } from "@/domain/program";
-import { RecreateDemoButton } from "@/features/dashboard/recreate-demo-button";
+import { ResetDemoButton } from "@/features/dashboard/reset-demo-button";
 import { aiConfig } from "@/server/ai/config";
 import { usageStore } from "@/server/ai/usage";
 import { signOut } from "@/server/auth/actions";
@@ -72,8 +72,11 @@ export default async function SettingsPage() {
       </Section>
       {mode !== "demo" && (
         <Section title="Projet de démonstration">
-          <p>Ajoute une nouvelle copie de la Résidence Horizon à vos projets.</p>
-          <RecreateDemoButton />
+          <p>
+            Avant une présentation, repartez d&apos;une Résidence Horizon neuve : 40 logements, aucune conversation.
+            Vos autres projets ne sont pas touchés.
+          </p>
+          <ResetDemoButton />
         </Section>
       )}
       <Section title="Version">

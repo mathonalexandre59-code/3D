@@ -29,7 +29,9 @@ export function normalize(text: string): string {
     .replace(/[’'`«»"“”()]/g, " ")
     .replace(/\s+/g, " ")
     .replace(/\bm ?2\b|\bmetres? carres?\b/g, "m2")
-    .replace(/(\d)m2/g, "$1 m2");
+    .replace(/(\d)m2/g, "$1 m2")
+    // « 8 000 000 » est un seul nombre.
+    .replace(/\b\d{1,3}(?: \d{3})+\b/g, (digits) => digits.replaceAll(" ", ""));
   for (const [word, digits] of NUMBER_WORDS) s = s.replace(word, digits);
   // Le 2e étage est le niveau R+2 ; « 2e niveau » reste ambigu et n'est pas traduit.
   ORDINALS.forEach((word, i) => (s = s.replace(new RegExp(`\\b${word} etage\\b`, "g"), `r+${i + 1}`)));

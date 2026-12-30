@@ -15,6 +15,7 @@ import {
   formatArea,
   formatEuros,
   formatNumber,
+  formatPercent,
   formatRoundArea,
   plural,
   type ProgramMetrics,
@@ -122,6 +123,7 @@ function Summary({ metrics, lockedTotalUnits, warnings, activeFloor, onSelectFlo
             <tr>
               <th scope="col" className="py-1.5 text-left font-medium">Type</th>
               <th scope="col" className="py-1.5 text-right font-medium">Nombre</th>
+              <th scope="col" className="py-1.5 text-right font-medium">Part</th>
               <th scope="col" className="py-1.5 text-right font-medium">Surface moyenne</th>
             </tr>
           </thead>
@@ -137,6 +139,7 @@ function Summary({ metrics, lockedTotalUnits, warnings, activeFloor, onSelectFlo
                     </span>
                   </th>
                   <td className="text-right">{count}</td>
+                  <td className="text-right">{formatPercent(count / metrics.totalUnits)}</td>
                   <td className="text-right">{averageArea === null ? "–" : formatArea(averageArea)}</td>
                 </tr>
               );
@@ -200,6 +203,7 @@ function Summary({ metrics, lockedTotalUnits, warnings, activeFloor, onSelectFlo
           {[
             ...(lockedTotalUnits === null ? [] : [["Total à conserver", plural(lockedTotalUnits, "logement")]]),
             ["Parties communes", metrics.commonArea === null ? null : formatRoundArea(metrics.commonArea)],
+            ["Prix au m² habitable", metrics.pricePerSqm === null ? null : formatEuros(metrics.pricePerSqm)],
             ["Montant estimatif", metrics.estimatedAmount === null ? null : formatEuros(metrics.estimatedAmount)],
             ["Budget prévisionnel", metrics.budget === null ? null : formatEuros(metrics.budget)],
           ].map(([label, value]) => (
@@ -209,6 +213,11 @@ function Summary({ metrics, lockedTotalUnits, warnings, activeFloor, onSelectFlo
             </div>
           ))}
         </dl>
+        {[metrics.commonArea, metrics.pricePerSqm, metrics.budget].includes(null) && (
+          <p className="mt-3 text-xs text-ink-muted">
+            Donnez vos propres valeurs à l&apos;assistant, par exemple « Le budget est de 8 millions d&apos;euros ».
+          </p>
+        )}
       </Section>
 
       <Section title="Contrôles de cohérence">

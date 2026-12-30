@@ -8,6 +8,7 @@
 - Les règles gratuites (`src/domain/assistant`) d'abord, OpenAI ensuite. Une phrase comprise à moitié n'est jamais exécutée. Chaque appel facturé est enregistré dans `ai_usage`.
 - Une modification ajoute une ligne à `program_revisions` ; on ne réécrit jamais une version. Annuler ou rétablir ne fait que changer la version courante (`src/domain/projects/history.ts`).
 - Toute opération sur un scénario ou une version passe par `scenarioService` (`src/domain/projects/scenario-service.ts`), avec ou sans serveur. Une demande porte toujours sur le scénario affiché.
+- Le déroulé de `docs/03-demonstration.md` est rejoué par `tests/e2e/demonstration.spec.ts` : modifier les deux ensemble.
 - Un plan est affiché, jamais analysé : aucune dimension ni surface n'en est déduite. Toute opération passe par `documentService` (`src/server/documents/service.ts`), et le fichier va directement du navigateur au stockage.
 - Toute nouvelle table a ses règles RLS et un test d'isolation dans `tests/integration`.
 - L'application est en ligne : une fois envoyé, un fichier SQL n'est plus jamais modifié. Pour chaque nouveau fichier, compléter `INSTALLATION` (`src/server/installation.ts`), lancer `npm run db:installation` puis, avec l'accord de l'utilisateur, l'appliquer au projet Supabase du site (connecteur Supabase), ou lui demander de l'exécuter.

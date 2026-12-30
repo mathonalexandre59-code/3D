@@ -201,6 +201,26 @@ describe("demandes sur les scénarios, sans IA", () => {
   );
 });
 
+describe("variantes orientées vers une typologie, sans IA", () => {
+  it.each([
+    ["Propose-moi trois variantes avec plus de T4", "T4", 3],
+    ["Propose des variantes avec davantage de logements familiaux", "T4", 3],
+    ["Propose-moi une variante avec plus de T2", "T2", 1],
+  ] as const)("%s", (text, target, count) => {
+    const result = interpretLocally(text, horizon);
+    if (result?.kind !== "variants") throw new Error(JSON.stringify(result));
+    expect(result.items).toHaveLength(count);
+    const programs = result.items.map((item) => apply(horizon, item.request!));
+    for (const program of programs) {
+      expect(program.units).toHaveLength(40);
+      expect(computeMetrics(program).byTypology[target].count).toBeGreaterThan(10);
+      expect(checkProgram(computeMetrics(program))).toEqual([]);
+    }
+    // Toutes différentes les unes des autres.
+    expect(new Set(programs.map((program) => mixOf(program).join())).size).toBe(count);
+  });
+});
+
 describe("réponses sur les scénarios", () => {
   const ask = (text: string, active = a, all: Scenario[] = scenarios) => {
     const result = interpretLocally(text, active.revision.program, all.map((s) => ({ name: s.name, isMain: s.isMain, isActive: s.id === active.id })));

@@ -19,10 +19,10 @@ const answer = (interpretation) => ({
 const failure = (status, code) => ({ httpStatus: status, error: { code, message: "Erreur simulée" } });
 
 const REPLIES = [
-  [/moitié des T2/, () =>
+  [/un peu plus familial/, () =>
     answer({
       kind: "change",
-      assumption: "La moitié des 10 T2, soit 5 logements.",
+      assumption: "5 des 10 T2 deviennent des T3.",
       request: {
         operations: [{ action: "update_typology_distribution", changes: { ...zero, T2: -5, T3: 5 } }],
         preserveTotalUnits: true,

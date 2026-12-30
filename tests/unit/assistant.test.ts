@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { interpretLocally, interpretationSchema, replyTo } from "@/domain/assistant";
+import { exampleRequests, interpretDecision, interpretLocally, interpretationSchema, replyTo } from "@/domain/assistant";
 import { applyChange } from "@/domain/changes";
 import { TYPOLOGIES, byTypology, computeMetrics, type ByTypology } from "@/domain/program";
 import { HORIZON_BRIEF, programFromBrief } from "@/domain/projects";
@@ -147,16 +147,106 @@ describe("questions", () => {
   ])("%s", (text, expected) => expect(answer(text)).toContain(expected));
 });
 
+describe("demandes exprimées par le résultat voulu", () => {
+  it.each([
+    ["Je veux 5 T2, 25 T3 et 10 T4", mix({ T2: -5, T3: 5 })],
+    ["Je voudrais 8 T2, 22 T3 et 10 T4 au total", mix({ T2: -2, T3: 2 })],
+    ["Passe à 12 T2", mix({ T2: 2 })],
+    ["Je veux 6 T2 en tout", mix({ T2: -4 })],
+    ["Je veux 5 T5", mix({ T5: 5 })],
+    ["Il faudrait 25 % de T2, 60 % de T3 et 15 % de T4", mix({ T3: 4, T4: -4 })],
+    // 13,2 + 13,2 + 13,6 logements : le total reste exactement 40.
+    ["Je veux 33 % de T2, 33 % de T3 et 34 % de T4", mix({ T2: 3, T3: -7, T4: 4 })],
+    ["Mets 3 T4 de plus", mix({ T4: 3 })],
+    ["2 T2 de moins et 2 T4 de plus", mix({ T2: -2, T4: 2 })],
+    ["Passe 4 T3 en T4", mix({ T3: -4, T4: 4 })],
+    ["Échange 2 T4 contre 2 T3", mix({ T4: -2, T3: 2 })],
+    ["Double le nombre de T4", mix({ T4: 10 })],
+    ["Remplace la moitié des T2 par des T3", mix({ T2: -5, T3: 5 })],
+    ["Je veux un bâtiment de 4 étages", { action: "set_floor_count", floorCount: 4 }],
+  ])("%s", (text, expected) => expect(operations(text)).toEqual([expected]));
+
+  it.each([
+    // Douze en tout, ou douze de plus ?
+    ["Je veux 12 T2", ["Je veux 12 T2 en tout", "Ajoute 12 T2"]],
+    ["Je veux 10 T2 et 30 T3", ["Je veux 10 T2, 30 T3 et 10 T4", "Je veux 10 T2, 30 T3 et 0 T4"]],
+    ["Je veux 45 logements", ["Ajoute 5 T3", "Ajoute 5 T2", "Ajoute 5 T4"]],
+    ["Retire 12 logements", ["Retire 12 T3"]],
+    ["Je veux 60 % de T3", ["Remplace 4 T2 par 4 T3", "Remplace 4 T4 par 4 T3"]],
+    ["Je ne veux plus de T2", ["Remplace 10 T2 par 10 T3", "Retire 10 T2"]],
+    ["Ajoute 3 T4 au rez-de-chaussée", ["Ajoute 3 T4"]],
+    ["Remplace 5 T2 par 5 T3 au dernier étage", ["Remplace 5 T2 par 5 T3"]],
+    ["Mets les T4 en haut", ["Répartis les logements de manière équilibrée"]],
+    ["Supprime le dernier étage", ["Passe le bâtiment à 2 niveaux", "Retire 3 T2, 7 T3, 3 T4 et passe le bâtiment à 2 niveaux"]],
+    ["Agrandis les T3", ["Augmente la surface des T3 de 3 m²", "Augmente la surface des T3 de 5 m²"]],
+  ])("demande une précision, avec des réponses toutes prêtes : %s", (text, suggestions) => {
+    const result = understand(text);
+    expect(result).toMatchObject({ kind: "clarify", suggestions });
+    // Chaque réponse proposée est elle-même une demande comprise.
+    for (const s of suggestions) expect(understand(s)?.kind).toBe("change");
+  });
+
+  it("refuse des parts qui ne font pas 100 %, et reconnaît ce qui est déjà fait", () => {
+    expect(understand("Je veux 50 % de T2 et 20 % de T3")).toMatchObject({ kind: "clarify", question: expect.stringContaining("70 %") });
+    for (const text of ["Je veux 10 T2, 20 T3 et 10 T4", "Je veux 50 % de T3", "Je veux 40 logements"]) {
+      expect(understand(text)?.kind).toBe("clarify");
+    }
+  });
+});
+
+describe("politesses, aide et décisions", () => {
+  it("répond sans IA, avec des exemples applicables au programme", () => {
+    for (const text of ["Bonjour", "Bonjour !", "Que sais-tu faire ?", "Aide-moi"]) {
+      const result = understand(text);
+      if (result?.kind !== "clarify") throw new Error(text);
+      expect(result.suggestions).toHaveLength(3);
+      for (const s of result.suggestions) expect(["change", "variants"]).toContain(understand(s)?.kind);
+    }
+    expect(understand("Merci beaucoup")?.kind).toBe("clarify");
+  });
+
+  it("propose des exemples qui existent dans le programme, quel qu'il soit", () => {
+    const onlyT5 = programFromBrief({ ...HORIZON_BRIEF, mix: byTypology((t) => (t === "T5" ? 3 : 0)) }, counterId());
+    const examples = exampleRequests(computeMetrics(onlyT5));
+    expect(examples[0]).toBe("Remplace 3 T5 par 3 T4");
+    for (const text of examples) {
+      const result = interpretLocally(text, onlyT5);
+      if (result?.kind === "change") expect(applyChange(onlyT5, result.request).ok).toBe(true);
+      else expect(["variants", "question"]).toContain(result?.kind);
+    }
+  });
+
+  it.each([
+    ["Oui", "accept"],
+    ["Ok, vas-y !", "accept"],
+    ["J'accepte la proposition", "accept"],
+    ["Non merci", "refuse"],
+    ["Refuse", "refuse"],
+    ["Oui mais avec 3 T4", null],
+    ["Non, plutôt 3", null],
+    ["Accepte 3 T4", null],
+  ])("décision « %s »", (text, expected) => expect(interpretDecision(text)).toBe(expected));
+});
+
+describe("demandes hors du périmètre", () => {
+  it.each([
+    ["Ajoute un parking", "building"],
+    ["Ajoute un niveau de parking", "building"],
+    ["Remplace 5 T2 par 5 T3 et fais une piscine", "building"],
+    ["Quel est le prix de l'immobilier à Lyon ?", "market"],
+    ["Quel programme serait le plus pertinent ici ?", "market"],
+    ["Que faut-il construire ?", "market"],
+    ["Le projet est-il conforme PMR ?", "regulation"],
+  ])("%s", (text, topic) => expect(understand(text)).toEqual({ kind: "unsupported", topic }));
+});
+
 /** Plutôt ne rien faire que faire la moitié : ces phrases sont laissées à l'IA. */
 describe("n'exécute jamais une demande comprise à moitié", () => {
   it.each([
     "",
-    "Bonjour",
     "Ne remplace pas 5 T2 par 5 T3",
     "Remplace 5 T2 par 5 T3 côté sud",
     "Remplace 5 T2 par 5 T3 seulement si le budget le permet",
-    "Ajoute 3 T4 au rez-de-chaussée",
-    "Remplace la moitié des T2 par des T3",
     "Remplace les T2 par un T3",
     "Ajoute 3 T4 ou 4 T3",
     "Combien de T4 faut-il ajouter pour atteindre 3 000 m² ?",
@@ -167,14 +257,14 @@ describe("n'exécute jamais une demande comprise à moitié", () => {
     "Conserve le nombre de T2",
     "Remplace 5 T2 et 3 T3 par des T4",
     "Ajoute trois T4 au total",
-    "Ajoute un niveau de parking",
-    "Je ne veux plus de T2",
     "Réduis la surface des T2 à 45 m² au rez-de-chaussée",
     "Passe les T2 à 5",
-    "Supprime le dernier étage",
     "Ajoute 1,5 T3",
-    "Remplace 5 T2 par 5 T3 et fais une piscine",
-    "Refais la façade",
+    "Rends le programme un peu plus familial",
+    "Remplace 5 T2 par 5 T3 et repeins l'entrée",
+    "Je veux 5 T2 et 3 T2",
+    "Agrandis les T3 au rez-de-chaussée",
+    "Je veux 45 logements neufs",
     "Rétablis l'équilibre entre les T2 et les T3",
     "Compare avec d'autres résidences",
   ])("« %s »", (text) => expect(understand(text)).toBeNull());

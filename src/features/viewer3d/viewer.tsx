@@ -29,7 +29,7 @@ export interface ViewerHandle {
 
 /** Direction depuis laquelle on regarde le bâtiment (vecteurs de longueur 1). */
 const DIRECTIONS: Record<CameraView, [number, number, number]> = {
-  perspective: normalize([0.95, 0.56, 1]),
+  perspective: normalize([1.12, 0.52, 1]),
   facade: normalize([0, 0.06, 1]),
   top: normalize([0, 1, 0.02]),
 };
@@ -49,6 +49,7 @@ function CameraRig({
 }: Pick<BuildingModelProps, "layout" | "activeFloor"> & { ref?: Ref<ViewerHandle> }) {
   const controls = useRef<CameraControls>(null);
   const camera = useThree((s) => s.camera) as PerspectiveCamera;
+  const invalidate = useThree((s) => s.invalidate);
   const aspect = useThree((s) => s.size.width / Math.max(s.size.height, 1));
   const view = useRef<CameraView>("perspective");
   const isFirst = useRef(true);
@@ -65,7 +66,7 @@ function CameraRig({
         activeFloor === null ? height : (activeFloor + 1) * GEOMETRY.floorHeight;
       const direction =
         next === "perspective" && activeFloor !== null ? FLOOR_DIRECTION : DIRECTIONS[next];
-      const half: [number, number, number] = [width / 2 + 1.5, visibleHeight / 2 + 1, depth / 2 + 2];
+      const half: [number, number, number] = [width / 2 + 4, visibleHeight / 2 + 1, depth / 2 + 4];
       const distance = fitDistance(half, direction, camera.fov, aspect) * 1.06;
       const target = [0, visibleHeight / 2, 0] as const;
       const smooth =
@@ -78,8 +79,10 @@ function CameraRig({
         ...target,
         smooth,
       );
+      // Sans animation, rien d'autre ne demande une nouvelle image.
+      invalidate();
     },
-    [activeFloor, aspect, camera, depth, height, width],
+    [activeFloor, aspect, camera, depth, height, invalidate, width],
   );
 
   // Recadre au démarrage, quand l'étage étudié change, et quand le bâtiment ou l'écran change
@@ -190,11 +193,11 @@ export default function Viewer({
         role="img"
         aria-label="Maquette 3D du bâtiment. Le tableau « Logements » donne accès aux mêmes informations au clavier."
       >
-        <color attach="background" args={["#eef2f6"]} />
-        <hemisphereLight args={["#ffffff", "#cfd8e3", 1.7]} />
+        <hemisphereLight args={["#fbfdff", "#ccd6d6", 1.75]} />
         <directionalLight
           position={[-reach * 0.55, reach * 1.15, reach * 0.9]}
-          intensity={2.1}
+          color="#fff7ea"
+          intensity={2.15}
           castShadow
           shadow-mapSize={[2048, 2048]}
           shadow-camera-left={-reach}

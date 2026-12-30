@@ -1,11 +1,21 @@
 "use client";
 
 import { useLayoutEffect, useRef, type ReactNode } from "react";
-import { Matrix4, type InstancedMesh } from "three";
+import { BoxGeometry, Color, Float32BufferAttribute, Matrix4, type InstancedMesh } from "three";
 import type { Box } from "./geometry";
 
 const matrix = new Matrix4();
 const ignorePointer = () => null;
+
+const plainBox = new BoxGeometry();
+/** Vitrage : plus clair vers le haut, comme un reflet du ciel. */
+const glassBox = new BoxGeometry();
+{
+  const [top, bottom] = [new Color("#9dbbd6"), new Color("#3f5a77")];
+  const heights = glassBox.getAttribute("position");
+  const colors = Array.from({ length: heights.count }, (_, i) => (heights.getY(i) > 0 ? top : bottom).toArray());
+  glassBox.setAttribute("color", new Float32BufferAttribute(colors.flat(), 3));
+}
 
 /** Dessine des centaines de boîtes de même matériau en une seule opération graphique. */
 export function InstancedBoxes({
@@ -13,12 +23,15 @@ export function InstancedBoxes({
   children,
   castShadow = false,
   receiveShadow = false,
+  glass = false,
 }: {
   boxes: readonly Box[];
   /** Le matériau. */
   children: ReactNode;
   castShadow?: boolean;
   receiveShadow?: boolean;
+  /** Dégradé de vitrage. Le matériau doit accepter les couleurs de sommets (`vertexColors`). */
+  glass?: boolean;
 }) {
   const ref = useRef<InstancedMesh>(null);
 
@@ -39,12 +52,11 @@ export function InstancedBoxes({
       // Changer le nombre de boîtes impose de recréer l'objet graphique.
       key={boxes.length}
       ref={ref}
-      args={[undefined, undefined, boxes.length]}
+      args={[glass ? glassBox : plainBox, undefined, boxes.length]}
       castShadow={castShadow}
       receiveShadow={receiveShadow}
       raycast={ignorePointer}
     >
-      <boxGeometry />
       {children}
     </instancedMesh>
   );

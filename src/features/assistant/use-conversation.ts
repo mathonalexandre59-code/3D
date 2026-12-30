@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  exampleRequests,
+  interpretDecision,
   interpretLocally,
   isDecision,
   reconcileEntries,
@@ -15,18 +17,12 @@ import {
   type Reply,
   type VariantsEntry,
 } from "@/domain/assistant";
+import { computeMetrics } from "@/domain/program";
 import { nextScenarioNames } from "@/domain/projects";
 import { interpretMessage, saveConversation, type InterpretResult } from "@/server/assistant/actions";
 import type { Scenarios } from "../workspace/use-scenarios";
 
 type NewEntry = Entry extends infer E ? (E extends Entry ? Omit<E, "id"> : never) : never;
-
-export const EXAMPLES = [
-  "Remplace 5 T2 par 5 T3",
-  "Réduis la surface des T2 à 45\u00a0m²",
-  "Propose-moi trois variantes",
-  "Quels sont les points de vigilance ?",
-];
 
 const SIMPLE_ONLY = "Je comprends les demandes simples, comme celles-ci :";
 const FAILURES: Record<Extract<InterpretResult, { ok: false }>["reason"], string> = {
@@ -83,6 +79,7 @@ export function useConversation({
   const [savedEntries, setSavedEntries] = useState(entries);
   const [saveFailed, setSaveFailed] = useState(false);
   const busy = thinking || committing;
+  const examples = useMemo(() => exampleRequests(computeMetrics(revision.program)), [revision]);
 
   /** La seule décision que l'on peut encore prendre : elle porte sur la version affichée. */
   const pending =
@@ -133,9 +130,22 @@ export function useConversation({
     }
   };
 
+  /** « J'accepte », « Non merci » : même effet que les boutons de la proposition. */
+  const decide = async (decision: "accept" | "refuse") => {
+    if (!pending) return note("Aucune proposition n'attend votre décision. Que voulez-vous étudier ?", examples);
+    if (decision === "refuse") {
+      refuse(pending);
+      return note("C'est noté : rien n'a changé.");
+    }
+    if (pending.kind === "variants") return note("Cochez les scénarios à garder, puis cliquez sur le bouton « Créer » de la proposition.");
+    if (await accept(pending)) note("C'est fait. La maquette et les chiffres sont à jour ; vous pouvez annuler à tout moment.");
+  };
+
   const send = async (text: string) => {
     add({ kind: "user", text });
     setError(null);
+    const decision = interpretDecision(text);
+    if (decision) return decide(decision);
     setThinking(true);
     try {
       // D'abord les règles gratuites, dans le navigateur. L'IA n'est appelée qu'ensuite.
@@ -148,7 +158,7 @@ export function useConversation({
           : { ok: false, reason: "not_configured" };
       if (!result.ok) {
         const failure = FAILURES[result.reason];
-        return note(failure, failure.endsWith(SIMPLE_ONLY) ? EXAMPLES : []);
+        return note(failure, failure.endsWith(SIMPLE_ONLY) ? examples : []);
       }
       const { interpretation } = result;
       if (pending && interpretation.kind === "history" && interpretation.action === "undo") {
@@ -179,6 +189,11 @@ export function useConversation({
     }
   };
 
+  const fail = (entry: DecisionEntry, message: string) => {
+    setError({ entryId: entry.id, message });
+    return false;
+  };
+
   /** Explique dans la conversation qu'un collègue a changé le programme. */
   const reportConflict = (current: { number: number; summary: string }, retry: string[]) =>
     note(
@@ -186,22 +201,26 @@ export function useConversation({
       retry,
     );
 
-  const accept = async (entry: ProposalEntry) => {
+  /** Renvoie vrai si la modification est appliquée. */
+  const accept = async (entry: ProposalEntry): Promise<boolean> => {
     setError(null);
     const { action } = entry.proposal;
     if (action.type === "main") {
       const result = await state.setMain(action.scenarioId);
-      if (result.status === "error") return setError({ entryId: entry.id, message: result.message });
-      return update(entry, { status: "accepted" });
+      if (result.status === "error") return fail(entry, result.message);
+      update(entry, { status: "accepted" });
+      return true;
     }
     const result = await commit(action, entry.prompt);
-    if (result.status === "error") return setError({ entryId: entry.id, message: result.message });
+    if (result.status === "error") return fail(entry, result.message);
     if (result.status === "saved") {
       const { id, number } = result.revision;
-      return update(entry, { status: "accepted", saved: { id, number } });
+      update(entry, { status: "accepted", saved: { id, number } });
+      return true;
     }
     update(entry, { status: "replaced" });
     reportConflict(result.revision, [entry.prompt]);
+    return false;
   };
 
   /** Garde la proposition dans un nouveau scénario, qui s'affiche. L'actuel ne change pas. */
@@ -236,7 +255,7 @@ export function useConversation({
 
   const isSaved = savedEntries === entries;
   return {
-    entries, pending, thinking, busy, error, isSaved, saveFailed,
+    entries, examples, pending, thinking, busy, error, isSaved, saveFailed,
     send, accept, acceptApart, createVariants, refuse, clear, note, reportConflict,
   };
 }

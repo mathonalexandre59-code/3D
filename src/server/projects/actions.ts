@@ -42,13 +42,15 @@ export async function createProject(input: unknown): Promise<ActionResult & { id
   }
 }
 
+/** Les fichiers d'abord : une fois le projet supprimé, plus rien ne permettrait de les retrouver. */
+async function removeProject(id: string): Promise<boolean> {
+  return (await (await documentStore()).clearProject(id)) && (await projectRepository()).delete(id);
+}
+
 export async function deleteProject(id: string): Promise<ActionResult> {
   await requireSession();
   try {
-    // Les fichiers d'abord : une fois le projet supprimé, plus rien ne permettrait de les retrouver.
-    const cleared = await (await documentStore()).clearProject(String(id));
-    const deleted = cleared && (await (await projectRepository()).delete(String(id)));
-    if (!deleted) return { error: "Ce projet n'existe plus ou vous n'avez pas le droit de le supprimer." };
+    if (!(await removeProject(String(id)))) return { error: "Ce projet n'existe plus ou vous n'avez pas le droit de le supprimer." };
   } catch (error) {
     return failure("suppression impossible", error);
   }
@@ -56,13 +58,22 @@ export async function deleteProject(id: string): Promise<ActionResult> {
   return {};
 }
 
-export async function recreateDemoProject(): Promise<ActionResult> {
+/** Une Résidence Horizon neuve remplace celles de l'utilisateur. Ses autres projets ne sont pas touchés. */
+export async function resetDemoProject(): Promise<ActionResult> {
   await requireSession();
   let id: string;
   try {
-    id = await (await projectRepository()).create(newDemoProject());
+    const repository = await projectRepository();
+    const previous = await repository.ownDemos();
+    // La nouvelle d'abord : un échec ne laisse jamais l'utilisateur sans démonstration.
+    id = await repository.create(newDemoProject());
+    const removed = await Promise.all(previous.map(removeProject));
+    if (removed.includes(false)) {
+      revalidatePath("/");
+      return { error: "Une démonstration neuve est créée, mais une ancienne n'a pas pu être supprimée. Seul un propriétaire de l'organisation peut le faire." };
+    }
   } catch (error) {
-    return failure("création de la démonstration impossible", error);
+    return failure("remise à zéro de la démonstration impossible", error);
   }
   revalidatePath("/");
   redirect(`/projets/${id}`);

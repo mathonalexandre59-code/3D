@@ -3,7 +3,7 @@
 const number = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
 const roundedNumber = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 });
 const oneDecimal = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
-const percent = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 0 });
+const percent = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 1 });
 const euros = new Intl.NumberFormat("fr-FR", {
   style: "currency",
   currency: "EUR",

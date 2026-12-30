@@ -77,7 +77,7 @@ test("modifier le programme par conversation, puis suivre la consommation de l'I
   await expectMix(page, { T2: 5, T3: 25, T4: 10 });
   await expect(page.getByRole("log")).toContainText("Modification rétablie");
 
-  await send(page, "Remplace la moitié des T2 par des T3");
+  await send(page, "Rends le programme un peu plus familial");
   await page.getByRole("button", { name: "Accepter" }).click();
   await expect(page.getByRole("log")).toContainText("version 3 enregistrée");
 
@@ -85,6 +85,35 @@ test("modifier le programme par conversation, puis suivre la consommation de l'I
   await expect(page.getByRole("main")).toContainText("Ce mois-ci : 1 demande à l'IA");
   await page.goto("/");
   await expect(page.getByRole("row", { name: /Résidence Horizon/ })).toContainText("40");
+});
+
+test("remettre la démonstration à zéro avant une présentation", async ({ page }) => {
+  await signUp(page, "Bailleur A");
+  await page.getByRole("link", { name: "Résidence Horizon" }).first().click();
+  await expect(page).toHaveURL(/\/projets\//);
+  const url = page.url();
+  await send(page, "Ajoute 3 T4");
+  await page.getByRole("button", { name: "Accepter" }).click();
+  await expect(page.getByRole("log")).toContainText("version 2 enregistrée");
+  await waitForSave(page);
+  await page.goto("/projets/nouveau");
+  await page.getByLabel("Nom du projet").fill("Projet à garder");
+  await page.getByLabel("Ville").fill("Ville de test");
+  await page.getByLabel("Nombre de T3").fill("9");
+  await page.getByRole("button", { name: "Créer le projet" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Projet à garder" })).toBeVisible();
+
+  await page.goto("/parametres");
+  await page.getByRole("button", { name: "Remettre la Résidence Horizon à zéro" }).click();
+  await page.getByRole("button", { name: "Remettre à zéro", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Résidence Horizon" })).toBeVisible();
+  await expect(page.getByRole("banner")).toContainText("Version 1");
+  await expectMix(page, { T2: 10, T3: 20, T4: 10 });
+  await expect(page.getByRole("log")).toBeEmpty();
+  await page.goto("/");
+  await expect(page.getByRole("row", { name: /Résidence Horizon/ })).toHaveCount(1);
+  await expect(page.getByRole("row", { name: /Projet à garder/ })).toBeVisible();
+  expect((await page.goto(url))!.status()).toBe(404);
 });
 
 test("créer des scénarios et choisir le principal, dans la base réelle", async ({ page }) => {

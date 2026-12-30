@@ -2,7 +2,7 @@
 
 import { clsx } from "clsx";
 import { Box, ChartColumn, MessageSquare } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Entry } from "@/domain/assistant";
 import { layoutBuilding } from "@/domain/building";
 import { describeUnitChanges, unitChanges } from "@/domain/changes";
@@ -91,6 +91,15 @@ export function Workspace({
   const [overlay, setOverlay] = useState<Overlay | null>(documentId ? { type: "document", id: documentId } : null);
   const comparing = overlay?.type === "comparison";
   const [scenarioError, setScenarioError] = useState<string | null>(null);
+
+  /** La maquette occupe tout l'écran, pour une projection. « Échap » rend les panneaux. */
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    if (!expanded) return;
+    const onKeyDown = (event: KeyboardEvent) => event.key === "Escape" && setExpanded(false);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [expanded]);
 
   const documents = useDocuments({ projectId: project.id, initialDocuments, canSave });
   const openDocument = (overlay?.type === "document" && documents.documents.find((d) => d.id === overlay.id)) || null;
@@ -233,6 +242,9 @@ export function Workspace({
   }, [scenarios, active.id, pending, previews]);
 
   const undo = undoTarget(history, revision);
+  const undoLast =
+    undo &&
+    (() => void goTo(undo, `Modification annulée : « ${revision.summary} ». Le programme est revenu à la version ${undo.number}.`));
   const redo = redoTarget(history, revision);
   const changeText = changes && describeUnitChanges(changes);
 
@@ -250,9 +262,7 @@ export function Workspace({
         onOpenScenario={(id) => void openScenario(id)}
         onDuplicate={() => void duplicate()}
         onToggleComparison={(show) => (show ? showComparison() : showModel())}
-        onUndo={(target) =>
-          void goTo(target, `Modification annulée : « ${revision.summary} ». Le programme est revenu à la version ${target.number}.`)
-        }
+        onUndo={() => undoLast?.()}
         onRedo={(target) => void goTo(target, `Modification rétablie : « ${target.summary} » (version ${target.number}).`)}
       />
 
@@ -260,10 +270,10 @@ export function Workspace({
         className={clsx(
           "grid min-h-0 flex-1",
           // La comparaison prend aussi la place des données, qu'elle contient déjà.
-          comparing ? "lg:grid-cols-[20.5rem_1fr]" : "lg:grid-cols-[20.5rem_1fr_21.5rem]",
+          expanded ? "lg:grid-cols-1" : comparing ? "lg:grid-cols-[20.5rem_1fr]" : "lg:grid-cols-[20.5rem_1fr_21.5rem]",
         )}
       >
-        <aside aria-label="Assistant" className={clsx("min-h-0 border-line bg-surface lg:block lg:border-r", tab !== "assistant" && "hidden")}>
+        <aside aria-label="Assistant" className={clsx("min-h-0 border-line bg-surface lg:border-r", expanded ? "lg:hidden" : "lg:block", tab !== "assistant" && "hidden")}>
           <AssistantPanel
             brief={project.brief}
             conversation={conversation}
@@ -272,6 +282,8 @@ export function Workspace({
             activeRevisionIds={activeIds}
             canSave={canSave}
             shownVariantId={showsModel ? (preview?.id ?? null) : null}
+            currentRevisionId={revision.id}
+            onUndo={undoLast}
             onShowProposal={() => showModel({ type: "preview", id: PROPOSAL })}
             onShowVariant={(id) => showModel({ type: "preview", id })}
             onCompare={showComparison}
@@ -333,13 +345,15 @@ export function Workspace({
                 onSelectFloor={selectFloor}
                 onToggleFloor={toggleFloor}
                 onSelectUnit={setSelectedUnitId}
+                expanded={expanded}
+                onToggleExpanded={() => setExpanded(!expanded)}
               />
             </div>
           </div>
         </main>
         <aside
           aria-label="Données du projet"
-          className={clsx("min-h-0 border-line bg-surface lg:border-l", comparing ? "lg:hidden" : "lg:block", tab !== "data" && "hidden")}
+          className={clsx("min-h-0 border-line bg-surface lg:border-l", comparing || expanded ? "lg:hidden" : "lg:block", tab !== "data" && "hidden")}
         >
           <DataPanel
             layout={layout}

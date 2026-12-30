@@ -52,6 +52,30 @@ test("la maquette 3D s'affiche et réagit au clic", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test("les vues changent le point de vue, même sans animation", async ({ page }) => {
+  await openHorizon(page);
+  await page.getByRole("button", { name: "Étudier le niveau R+1" }).click();
+  const label = page.getByRole("main").getByText(/^T[1-5]\d+ m²$/).first();
+  let last = await label.boundingBox();
+  for (const name of ["Vue de dessus", "Vue de face", "Recentrer la maquette"]) {
+    await page.getByRole("button", { name }).click();
+    await expect.poll(async () => JSON.stringify(await label.boundingBox())).not.toBe(JSON.stringify(last));
+    last = await label.boundingBox();
+  }
+});
+
+test("la maquette s'agrandit pour une présentation", async ({ page }) => {
+  await openHorizon(page);
+  const assistant = page.getByRole("complementary", { name: "Assistant" });
+  await page.getByRole("button", { name: "Agrandir la maquette" }).click();
+  await expect(assistant).toBeHidden();
+  await expect(dataPanel(page)).toBeHidden();
+  await expect.poll(async () => (await page.locator("canvas").boundingBox())?.width).toBe(1440);
+  await page.keyboard.press("Escape");
+  await expect(assistant).toBeVisible();
+  await expect(dataPanel(page)).toBeVisible();
+});
+
 test("les niveaux se masquent et s'isolent", async ({ page }) => {
   await openHorizon(page);
   const floors = page.getByRole("group", { name: "Niveaux" });
@@ -288,6 +312,31 @@ test.describe("assistant", () => {
     await expectMix(page, { T2: 10, T3: 20, T4: 11 });
   });
 
+  test("tout se décide aussi par écrit, et s'annule depuis la carte", async ({ page }) => {
+    await createHorizonCopy(page);
+    const card = page.getByRole("region", { name: "Proposition de modification" });
+    await send(page, "Ajoute 3 T4");
+    await expect(card).toContainText("3 T4 en plus");
+    await send(page, "Oui, j'accepte");
+    await expect(page.getByRole("banner")).toContainText("Version 2");
+    await expectMix(page, { T2: 10, T3: 20, T4: 13 });
+    await card.getByRole("button", { name: "Annuler cette modification" }).click();
+    await expect(page.getByRole("banner")).toContainText("Version 1");
+    await expect(card).toContainText("puis annulée");
+    await expect(card.getByRole("button")).toHaveCount(0);
+    await expectMix(page, { T2: 10, T3: 20, T4: 10 });
+  });
+
+  test("un prix donné par l'utilisateur chiffre le programme", async ({ page }) => {
+    await createHorizonCopy(page);
+    await expect(dataPanel(page)).toContainText("Montant estimatifNon renseigné");
+    await send(page, "Le prix est de 3 200 € par m²");
+    await page.getByRole("button", { name: "Accepter" }).click();
+    await expect(page.getByRole("banner")).toContainText("Version 2");
+    // 2 590 m² × 3 200 €
+    await expect(dataPanel(page)).toContainText(/Montant estimatif8\s288\s000\s€/);
+  });
+
   test("les questions et les demandes impossibles reçoivent une explication", async ({ page }) => {
     await createHorizonCopy(page);
     const log = page.getByRole("log", { name: "Conversation" });
@@ -303,8 +352,8 @@ test.describe("assistant", () => {
   test("l'IA prend le relais quand les règles ne suffisent pas", async ({ page }) => {
     await createHorizonCopy(page);
     const log = page.getByRole("log", { name: "Conversation" });
-    await send(page, "Remplace la moitié des T2 par des T3");
-    await expect(log.getByRole("region")).toContainText("La moitié des 10 T2");
+    await send(page, "Rends le programme un peu plus familial");
+    await expect(log.getByRole("region")).toContainText("5 des 10 T2 deviennent des T3");
     await expect(log).toContainText("Demande interprétée par l'IA");
     await log.getByRole("button", { name: "Accepter" }).click();
     await expectMix(page, { T2: 5, T3: 25, T4: 10 });

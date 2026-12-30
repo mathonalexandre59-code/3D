@@ -61,12 +61,13 @@ export function answerQuery(query: Query, program: Program): string {
       ].join("\n");
     case "economics": {
       const known = [
+        metrics.pricePerSqm !== null && `prix de ${formatEuros(metrics.pricePerSqm)} par m² habitable`,
         metrics.estimatedAmount !== null && `montant estimatif de ${formatEuros(metrics.estimatedAmount)}`,
         metrics.budget !== null && `budget prévisionnel de ${formatEuros(metrics.budget)}`,
         metrics.commonArea !== null && `${formatArea(metrics.commonArea)} de parties communes`,
       ].filter((v) => v !== false);
       return known.length === 0
-        ? "Ni prix au m², ni budget, ni parties communes ne sont renseignés pour ce projet. Je ne peux donc pas donner d'estimation."
+        ? "Ni prix au m², ni budget, ni parties communes ne sont renseignés pour ce projet. Je n'invente pas de prix : donnez-moi le vôtre, par exemple « Le prix est de 3 200 € par m² », et je calcule le montant."
         : `Données renseignées : ${known.join(", ")}.`;
     }
     case "warnings": {
@@ -89,7 +90,10 @@ export function answerQuery(query: Query, program: Program): string {
 export const UNSUPPORTED_ANSWERS: Record<UnsupportedTopic, string> = {
   single_unit: "Je modifie le programme par typologie, pas encore un appartement précis.",
   regulation: "Je ne vérifie pas la réglementation. Cette question relève d'un architecte ou d'un bureau de contrôle.",
-  market: "Je n'ai pas de données de marché. Je préfère ne pas donner de chiffres que je ne peux pas justifier.",
+  market:
+    "Je n'ai pas encore de données de marché, et je préfère ne pas donner un avis que je ne peux pas justifier. L'analyse du marché local, avec des sources datées, est prévue dans une prochaine étape. En attendant, je peux préparer des variantes à comparer.",
+  building:
+    "Je ne modifie pas encore les façades, balcons, parkings ou ascenseurs : la maquette montre une volumétrie indicative, générée à partir du programme. Je sais changer les typologies, les surfaces et le nombre de niveaux. Rien n'a été modifié.",
   documents:
     "Je ne sais pas lire un plan : je n'en tire ni surface, ni nombre de logements. Vous pouvez importer vos plans (PDF ou images) et les consulter dans l'onglet « Plans », à côté des données. Donnez-moi les chiffres que vous y relevez, et je les applique au programme.",
   other: "Je ne peux pas traiter cette demande. Je sais modifier les typologies, les surfaces et les niveaux, et répondre aux questions sur le programme.",

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ProgramElevation } from "@/components/charts/program-elevation";
 import { formatDateTime } from "@/components/format-date";
+import { LinkPending } from "@/components/ui/link-pending";
 import { plural } from "@/domain/program";
 import type { Project } from "@/domain/projects";
 
@@ -23,7 +24,7 @@ export function RecentProjects({ projects }: { projects: Project[] }) {
             <li key={project.id}>
               <Link
                 href={`/projets/${project.id}`}
-                className="group block h-full overflow-hidden rounded-xl border border-line bg-surface transition-shadow hover:shadow-float"
+                className="group relative block h-full overflow-hidden rounded-xl border border-line bg-surface transition-shadow hover:shadow-float"
               >
                 <div className="bg-linear-to-b from-[#eaf0f7] to-[#f7f9fb] px-6 pt-5">
                   <ProgramElevation program={program} />
@@ -35,6 +36,7 @@ export function RecentProjects({ projects }: { projects: Project[] }) {
                   </p>
                   <p className="mt-2 text-xs text-ink-muted">Ouvert le {formatDateTime(project.lastOpenedAt!)}</p>
                 </div>
+                <LinkPending />
               </Link>
             </li>
           );

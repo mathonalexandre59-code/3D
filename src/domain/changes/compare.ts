@@ -4,6 +4,7 @@ import {
   computeMetrics,
   floorLabel,
   formatArea,
+  formatEuros,
   plural,
   type Program,
   type ProgramMetrics,
@@ -47,6 +48,7 @@ export function compareAll(programs: readonly Program[]): ComparedValue[] {
       row(`floor-${i}`, `Logements ${floorLabel(i)}`, "count", (m) => m.byFloor[i]?.unitCount ?? null),
     ),
     row("common", "Parties communes", "area", (m) => m.commonArea),
+    row("price", "Prix au m² habitable", "euro", (m) => m.pricePerSqm),
     row("amount", "Montant estimatif", "euro", (m) => m.estimatedAmount),
     row("budget", "Budget prévisionnel", "euro", (m) => m.budget),
   ];
@@ -118,6 +120,14 @@ export function describeChange(before: Program, after: Program): string {
     }
   }
   if (a.floorCount !== b.floorCount) parts.push(`${plural(b.floorCount, "niveau", "niveaux")} au lieu de ${a.floorCount}`);
+  const figures = [
+    ["prix au m²", before.pricePerSqm, after.pricePerSqm, formatEuros],
+    ["budget", before.budget, after.budget, formatEuros],
+    ["parties communes", before.commonArea, after.commonArea, formatArea],
+  ] as const;
+  for (const [label, from, to, format] of figures) {
+    if (from !== to) parts.push(`${label} : ${to === null ? "non renseigné" : format(to)}`);
+  }
   if (before.lockedTotalUnits !== after.lockedTotalUnits) {
     parts.push(
       after.lockedTotalUnits === null

@@ -9,7 +9,6 @@ import { SLAB, WALL_HEIGHT, floorBase, floorDetails, roofBoxes } from "./geometr
 import { InstancedBoxes } from "./instanced-boxes";
 
 const WHITE = "#f6f8fa";
-const GLASS = "#33475f";
 
 /** Couleur éclaircie, pour ce qui passe au second plan : étages inférieurs, logements inchangés. */
 const faded = (color: string) => `#${new Color(color).lerp(new Color("#e8edf3"), 0.72).getHexString()}`;
@@ -100,14 +99,24 @@ const Floor = memo(function Floor({
       <InstancedBoxes boxes={details.slabs} castShadow receiveShadow>
         <meshStandardMaterial color={WHITE} roughness={0.95} />
       </InstancedBoxes>
+      <InstancedBoxes boxes={details.fins} castShadow receiveShadow>
+        <meshStandardMaterial color={WHITE} roughness={0.95} />
+      </InstancedBoxes>
       <InstancedBoxes boxes={details.frames}>
         <meshStandardMaterial color={WHITE} roughness={0.8} />
       </InstancedBoxes>
-      <InstancedBoxes boxes={details.glazing}>
-        <meshStandardMaterial color={muted ? "#a9b6c6" : GLASS} roughness={0.25} metalness={0.1} />
+      <InstancedBoxes boxes={details.glazing} glass receiveShadow>
+        {/* Étage au second plan : une teinte claire recouvre le dégradé. */}
+        <meshStandardMaterial key={String(muted)} vertexColors={!muted} color={muted ? "#b4c0ce" : "#ffffff"} roughness={0.3} />
+      </InstancedBoxes>
+      <InstancedBoxes boxes={details.blinds}>
+        <meshStandardMaterial color={muted ? "#dfe5ec" : "#eef1f4"} roughness={0.9} />
       </InstancedBoxes>
       <InstancedBoxes boxes={details.railings}>
-        <meshStandardMaterial color="#dfe9f3" transparent opacity={0.55} roughness={0.2} depthWrite={false} />
+        <meshStandardMaterial color="#e3edf6" transparent opacity={0.42} roughness={0.2} depthWrite={false} />
+      </InstancedBoxes>
+      <InstancedBoxes boxes={details.handrails}>
+        <meshStandardMaterial color="#7d8da2" roughness={0.6} />
       </InstancedBoxes>
       <InstancedBoxes boxes={details.corridors} receiveShadow castShadow>
         <meshStandardMaterial color="#e6ebf1" roughness={0.95} />
@@ -135,14 +144,17 @@ const Floor = memo(function Floor({
 });
 
 function Roof({ cage }: { cage: Cage }) {
-  const { light, dark } = useMemo(() => roofBoxes(cage), [cage]);
+  const { light, surface, dark } = useMemo(() => roofBoxes(cage), [cage]);
   return (
     <>
       <InstancedBoxes boxes={light} castShadow receiveShadow>
         <meshStandardMaterial color={WHITE} roughness={0.95} />
       </InstancedBoxes>
-      <InstancedBoxes boxes={dark} castShadow>
-        <meshStandardMaterial color="#aab6c5" roughness={0.8} />
+      <InstancedBoxes boxes={surface} receiveShadow>
+        <meshStandardMaterial color="#d3dae3" roughness={1} />
+      </InstancedBoxes>
+      <InstancedBoxes boxes={dark} castShadow receiveShadow>
+        <meshStandardMaterial color="#a3b0c0" roughness={0.8} />
       </InstancedBoxes>
     </>
   );

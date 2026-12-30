@@ -6,7 +6,7 @@ import { MAX_SCENARIOS, type Scenario } from "@/domain/projects";
 import { ComparisonRows } from "./comparison-table";
 import { ProposalCard } from "./proposal-card";
 import { VariantsCard } from "./variants-card";
-import { EXAMPLES, type Conversation } from "./use-conversation";
+import type { Conversation } from "./use-conversation";
 
 function Suggestions({ items, disabled, onChoose }: { items: string[]; disabled: boolean; onChoose: (text: string) => void }) {
   return (
@@ -37,6 +37,8 @@ export function AssistantPanel({
   activeRevisionIds,
   canSave,
   shownVariantId,
+  currentRevisionId,
+  onUndo,
   onShowProposal,
   onShowVariant,
   onCompare,
@@ -50,11 +52,14 @@ export function AssistantPanel({
   canSave: boolean;
   /** La variante proposée visible dans la maquette. */
   shownVariantId: string | null;
+  currentRevisionId: string;
+  /** Annule la dernière modification, s'il y en a une. */
+  onUndo: (() => void) | null;
   onShowProposal: () => void;
   onShowVariant: (id: string) => void;
   onCompare: () => void;
 }) {
-  const { entries, pending, thinking, busy, error, isSaved, saveFailed, send, accept, acceptApart, createVariants, refuse, clear } =
+  const { entries, examples, pending, thinking, busy, error, isSaved, saveFailed, send, accept, acceptApart, createVariants, refuse, clear } =
     conversation;
   const [clearing, setClearing] = useState(false);
   const [text, setText] = useState("");
@@ -130,7 +135,7 @@ export function AssistantPanel({
           Décrivez la modification que vous voulez faire. Je prépare une proposition chiffrée, et rien ne change
           avant votre accord.
         </p>
-        {entries.length === 0 && <Suggestions items={EXAMPLES} disabled={busy} onChoose={submit} />}
+        {entries.length === 0 && <Suggestions items={examples} disabled={busy} onChoose={submit} />}
 
         <div ref={log} role="log" aria-label="Conversation" data-saved={isSaved} className="mt-5 space-y-4 *:scroll-my-4">
           {entries.map((entry) => {
@@ -197,6 +202,11 @@ export function AssistantPanel({
                     onAcceptApart={
                       entry.proposal.action.type === "change" && scenarios.length < MAX_SCENARIOS
                         ? () => void acceptApart(entry)
+                        : undefined
+                    }
+                    onUndo={
+                      onUndo && entry.saved?.id === currentRevisionId && entry.proposal.action.type === "change"
+                        ? onUndo
                         : undefined
                     }
                     onRefuse={() => refuse(entry)}

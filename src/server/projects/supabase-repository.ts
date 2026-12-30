@@ -277,4 +277,16 @@ export class SupabaseProjectRepository implements ProjectRepository {
     });
     if (error) throw error;
   }
+
+  async ownDemos() {
+    const { data: user, error: userError } = await this.client.auth.getUser();
+    if (userError) throw userError;
+    const { data, error } = await this.client
+      .from("projects")
+      .select("id")
+      .eq("is_demo", true)
+      .eq("created_by", user.user.id);
+    if (error) throw error;
+    return data.map(({ id }) => z.uuid().parse(id));
+  }
 }

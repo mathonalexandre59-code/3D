@@ -43,6 +43,15 @@ function unexpected(file: string, status: number, code: string) {
 
 let complete = false;
 
+/**
+ * Le projet Supabase que le site utilise vraiment : on en a facilement plusieurs, et installer la base
+ * dans un autre ne sert à rien. Son identifiant n'est pas secret, il figure dans l'adresse des fichiers.
+ */
+export function linkedProject(url: string): { id: string; sqlEditor: string } | null {
+  const id = /^https:\/\/([a-z0-9]+)\.supabase\.co\/?$/.exec(url)?.[1];
+  return id ? { id, sqlEditor: `https://supabase.com/dashboard/project/${id}/sql/new` } : null;
+}
+
 /** Tous les fichiers réunis, pour une base vide. */
 const COMPLETE_SCRIPT = "installation.sql";
 

@@ -3,8 +3,8 @@ import { redirect } from "next/navigation";
 import { Logo } from "@/components/ui/logo";
 import { Notice } from "@/components/ui/notice";
 import { AuthForm } from "@/features/auth/auth-form";
-import { storageMode } from "@/server/config";
-import { filesToInstall } from "@/server/installation";
+import { storageMode, supabaseConfig } from "@/server/config";
+import { filesToInstall, linkedProject } from "@/server/installation";
 import { createSupabaseClient } from "@/server/supabase";
 
 export const metadata: Metadata = { title: "Connexion" };
@@ -14,6 +14,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/connexion"
   if (storageMode() !== "supabase") redirect("/");
   const { lien } = await searchParams;
   const missing = await filesToInstall(await createSupabaseClient());
+  const project = linkedProject(supabaseConfig()?.url ?? "");
   return (
     <main className="grid min-h-dvh place-items-center px-4 py-10">
       <div className="w-full max-w-sm">
@@ -35,6 +36,14 @@ export default async function LoginPage({ searchParams }: PageProps<"/connexion"
                 <li key={file}>{file}</li>
               ))}
             </ol>
+            {project && (
+              <p className="mt-2 [overflow-wrap:anywhere]">
+                Le site est relié au projet <strong className="font-semibold">{project.id}</strong>.{" "}
+                <a className="font-semibold underline underline-offset-4" href={project.sqlEditor} target="_blank" rel="noreferrer">
+                  Ouvrir son éditeur SQL
+                </a>
+              </p>
+            )}
           </Notice>
         )}
         <AuthForm />

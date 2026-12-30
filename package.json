@@ -8,6 +8,7 @@
     "prebuild": "node scripts/copy-pdfjs.mjs",
     "build": "next build",
     "start": "next start",
+    "db:installation": "node scripts/build-installation.mjs",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run --project unit",

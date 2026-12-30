@@ -43,10 +43,13 @@ function unexpected(file: string, status: number, code: string) {
 
 let complete = false;
 
+/** Tous les fichiers réunis, pour une base vide. */
+const COMPLETE_SCRIPT = "installation.sql";
+
 /** Une base complète le reste : la question n'est plus posée ensuite. */
 export async function filesToInstall(client: SupabaseClient): Promise<string[]> {
   if (complete) return [];
   const missing = await missingFiles(client);
   complete = missing?.length === 0;
-  return missing ?? [];
+  return missing?.length === INSTALLATION.length ? [COMPLETE_SCRIPT] : (missing ?? []);
 }

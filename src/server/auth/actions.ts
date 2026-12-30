@@ -33,6 +33,8 @@ const MESSAGES: Record<string, string> = {
   user_already_exists: "Un compte existe déjà avec cette adresse. Connectez-vous.",
   weak_password: "Ce mot de passe est trop simple. Choisissez-en un plus long.",
   over_email_send_rate_limit: "Trop d'e-mails envoyés. Patientez quelques minutes.",
+  email_address_not_authorized:
+    "Pour l'instant, les e-mails ne partent que vers l'équipe du projet Supabase. Utilisez l'adresse de ce compte.",
   over_request_rate_limit: "Trop de tentatives. Patientez quelques minutes.",
   signup_disabled: "La création de compte est désactivée.",
 };

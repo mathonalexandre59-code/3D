@@ -19,7 +19,10 @@ Les libellés des boutons peuvent changer légèrement : cherchez l'équivalent 
 5. Une fois le déploiement terminé, cliquez sur l'image de l'application pour l'ouvrir.
 
 Vous devez voir la Résidence Horizon et le message « Mode démonstration ». Rien n'est
-enregistré à ce stade : c'est normal.
+enregistré à ce stade : c'est normal. Si Supabase est déjà relié, c'est la page **Connexion** qui s'affiche.
+
+Ensuite, chaque version envoyée sur GitHub met l'application en ligne à jour, sans rien faire. Elle
+s'exécute à Paris (réglage `regions` du fichier `vercel.json`).
 
 ## Étape 2 — Créer la base de données
 
@@ -29,22 +32,21 @@ enregistré à ce stade : c'est normal.
    - **Database Password** : cliquez sur **Generate**, et gardez ce mot de passe dans un endroit sûr.
    - **Region** : une région de l'Union européenne, Paris si elle est proposée.
 3. Attendez la fin de la création.
-4. Dans le menu de gauche, ouvrez **SQL Editor**.
-5. Sur GitHub, ouvrez `supabase/migrations/20261230000001_initial_schema.sql`, cliquez sur l'icône
-   **Copy raw file**, puis collez le contenu dans l'éditeur.
-6. Cliquez sur **Run**. Le message attendu est **Success. No rows returned**.
-7. Videz l'éditeur et recommencez avec les quatre autres fichiers du même dossier, dans cet ordre :
-   1. `20261230100000_assistant.sql`
-   2. `20261230120000_history_and_conversation.sql`
-   3. `20261230160000_scenarios.sql`
-   4. `20261230200000_documents.sql`
+4. Sur GitHub, ouvrez le fichier `supabase/installation.sql` et cliquez sur l'icône **Copy raw file**
+   (deux petits carrés, en haut à droite du texte).
+5. Dans Supabase, ouvrez **SQL Editor** dans le menu de gauche, collez le texte, puis cliquez sur **Run**.
+   Le message attendu est **Success. No rows returned**. Si une fenêtre demande de confirmer, acceptez.
 
-Respectez cet ordre et n'exécutez chaque fichier qu'une seule fois. En cas d'erreur, envoyez-moi le
-message exact.
+Ce fichier ne s'exécute qu'une fois, sur une base vide. En cas d'erreur, rien n'est installé à moitié :
+envoyez-moi le message exact.
 
-Le dernier fichier crée aussi l'espace où sont rangés les plans importés. Pour le vérifier, ouvrez
-**Storage** dans le menu de gauche : un espace nommé `documents` doit apparaître, sans la mention
-**Public**. Ne le rendez jamais public : vos plans deviendraient accessibles à tous.
+Il crée aussi l'espace où sont rangés les plans importés. Pour le vérifier, ouvrez **Storage** dans le menu
+de gauche : un espace nommé `documents` doit apparaître, sans la mention **Public**. Ne le rendez jamais
+public : vos plans deviendraient accessibles à tous.
+
+**Plus tard, après une mise à jour de l'application**, la page de connexion peut indiquer un fichier SQL à
+exécuter. Vous le trouverez dans `supabase/migrations` : copiez-le et exécutez-le de la même façon. Ne
+relancez pas `installation.sql`.
 
 ## Étape 3 — Relier les deux
 
@@ -67,7 +69,8 @@ Le dernier fichier crée aussi l'espace où sont rangés les plans importés. Po
 
 ## Étape 4 — Vérifier
 
-1. Ouvrez l'application : la page **Connexion** doit s'afficher.
+1. Ouvrez l'application : la page **Connexion** doit s'afficher, sans message d'avertissement. Sinon, elle
+   nomme le fichier SQL qui manque.
 2. Cliquez sur **Créer un compte**, avec l'adresse e-mail de votre compte Supabase.
 3. Ouvrez l'e-mail reçu et cliquez sur le lien, dans le même navigateur.
 4. La Résidence Horizon apparaît. Créez un projet, puis rechargez la page : il doit être encore là.

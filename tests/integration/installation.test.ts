@@ -8,6 +8,13 @@ describe.skipIf(!hasSupabase)("contrôle de l'installation", () => {
     expect(await missingFiles(await newUser("Installation"))).toEqual([]);
   });
 
+  it("donne une organisation aux comptes créés avant l'installation", async () => {
+    const client = anonymous();
+    await client.auth.signInWithPassword({ email: "avant-installation@example.com", password: "un-mot-de-passe-de-test" });
+    const { data } = await client.from("memberships").select("role, organizations(name)");
+    expect(data).toEqual([{ role: "owner", organizations: { name: "Pionniers" } }]);
+  });
+
   it("nomme les fichiers oubliés, dans l'ordre", async () => {
     const steps = [
       { file: "a.sql", table: "table_inexistante" },

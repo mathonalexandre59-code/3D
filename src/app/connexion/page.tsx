@@ -27,7 +27,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/connexion"
         {missing.length > 0 && (
           <Notice tone="warning" className="mt-8">
             <p>
-              La base de données n&apos;est pas complète. Dans Supabase, exécutez{" "}
+              La base de données n&apos;est pas prête. Dans Supabase, exécutez{" "}
               {missing.length > 1 ? "ces fichiers, dans cet ordre" : "ce fichier"} :
             </p>
             <ol className="mt-2 space-y-1 font-semibold [overflow-wrap:anywhere]">

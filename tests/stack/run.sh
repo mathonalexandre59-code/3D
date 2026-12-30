@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Démarre le mini-Supabase, applique les migrations, puis exécute la commande donnée.
+# Démarre le mini-Supabase, installe la base, puis exécute la commande donnée.
 # Exemple : tests/stack/run.sh npx vitest run --project integration
 set -euo pipefail
 tries=0
@@ -21,7 +21,11 @@ for address in auth/v1/health storage/v1/status; do
     sleep 0.5
   done
 done
-for file in "$root"/supabase/migrations/*.sql; do sql < "$file"; done
+# Un compte ouvert trop tôt : l'installation doit lui donner son organisation.
+curl -fsS -o /dev/null -H 'Content-Type: application/json' http://127.0.0.1:54399/auth/v1/signup \
+  -d '{"email":"avant-installation@example.com","password":"un-mot-de-passe-de-test","data":{"organization_name":"Pionniers"}}'
+# Le fichier que l'on colle dans Supabase, en une seule fois comme là-bas.
+sql --single-transaction < "$root/supabase/installation.sql"
 # Propre aux tests : rejoindre une organisation avec un rôle donné. L'application n'a
 # pas encore d'invitations, et aucune règle ne permet de s'ajouter soi-même.
 sql <<'SQL'

@@ -10,6 +10,7 @@
 - Toute opération sur un scénario ou une version passe par `scenarioService` (`src/domain/projects/scenario-service.ts`), avec ou sans serveur. Une demande porte toujours sur le scénario affiché.
 - Un plan est affiché, jamais analysé : aucune dimension ni surface n'en est déduite. Toute opération passe par `documentService` (`src/server/documents/service.ts`), et le fichier va directement du navigateur au stockage.
 - Toute nouvelle table a ses règles RLS et un test d'isolation dans `tests/integration`.
+- L'application est en ligne : une fois envoyé, un fichier SQL n'est plus jamais modifié. Pour chaque nouveau fichier, compléter `INSTALLATION` (`src/server/installation.ts`), lancer `npm run db:installation` et demander à l'utilisateur de l'exécuter dans Supabase.
 - Aucune donnée de marché ou règle réglementaire inventée. Une fonction non disponible est annoncée comme telle.
 - Avant de livrer : `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:integration`, `npm run build`, `npm run test:e2e`, `npm run test:e2e:supabase`.
 

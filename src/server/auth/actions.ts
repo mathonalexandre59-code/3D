@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { storageMode } from "../config";
+import { filesToInstall } from "../installation";
 import { newDemoProject, projectRepository } from "../projects";
 import { createSupabaseClient } from "../supabase";
 
@@ -77,6 +78,10 @@ export async function signUp(_: AuthState, form: FormData): Promise<AuthState> {
   if (!input.success) return { email, error: input.error.issues[0].message };
 
   const supabase = await createSupabaseClient();
+  // C'est la base qui crée l'organisation à l'inscription : un compte ouvert trop tôt n'en aurait jamais.
+  if ((await filesToInstall(supabase)).length > 0) {
+    return { email, error: "La base de données n'est pas encore installée. Aucun compte n'a été créé." };
+  }
   const origin = (await headers()).get("origin");
   const { data, error } = await supabase.auth.signUp({
     email: input.data.email,

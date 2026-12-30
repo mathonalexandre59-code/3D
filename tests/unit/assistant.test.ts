@@ -21,10 +21,10 @@ const mix = (changes: Partial<ByTypology<number>>) => ({
 });
 const respond = (text: string) => {
   const result = understand(text);
-  if (!result || result.kind === "history" || result.kind === "variants" || result.kind === "scenario" || result.kind === "interior") {
+  if (!result || ["history", "variants", "scenario", "interior", "market"].includes(result.kind)) {
     throw new Error(`Réponse inattendue à « ${text} »`);
   }
-  return replyTo(result, horizon);
+  return replyTo(result as Parameters<typeof replyTo>[0], horizon);
 };
 const answer = (text: string) => {
   const reply = respond(text);
@@ -233,9 +233,9 @@ describe("demandes hors du périmètre", () => {
     ["Ajoute un parking", "building"],
     ["Ajoute un niveau de parking", "building"],
     ["Remplace 5 T2 par 5 T3 et fais une piscine", "building"],
-    ["Quel est le prix de l'immobilier à Lyon ?", "market"],
-    ["Quel programme serait le plus pertinent ici ?", "market"],
-    ["Que faut-il construire ?", "market"],
+    ["Quels sont les programmes concurrents ?", "market"],
+    ["Combien de demandeurs de logement social à Roubaix ?", "market"],
+    ["Quel est le plafond de loyer ?", "regulation"],
     ["Le projet est-il conforme PMR ?", "regulation"],
   ])("%s", (text, topic) => expect(understand(text)).toEqual({ kind: "unsupported", topic }));
 });

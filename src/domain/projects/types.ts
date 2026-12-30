@@ -32,7 +32,10 @@ export interface Scenario {
 export interface Project {
   id: string;
   name: string;
+  /** Texte libre, tel que l'utilisateur l'a saisi. */
   city: string;
+  /** La commune de référence des données de marché. `null` tant qu'elle n'est pas choisie. */
+  communeCode: string | null;
   brief: string;
   isDemo: boolean;
   createdAt: string;

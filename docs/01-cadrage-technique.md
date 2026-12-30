@@ -69,7 +69,11 @@ supabase/migrations/      Structure de la base de données, versionnée
 tests/                    unit/ · integration/ · e2e/ · stack/ (base de test)
 ```
 
-À venir : `src/domain/market/` pour l'analyse de marché.
+**Données de marché.** `src/domain/market/` compare le programme et la commune ; `src/server/market/` lit les fichiers
+de `data/market`, préparés à l'avance par `scripts/build-market-data.mjs`. Ce choix a trois raisons : aucun coût, aucune
+panne d'un service extérieur, et rien du projet ne sort de l'application. En contrepartie, les données se mettent à jour
+en relançant le script, une à deux fois par an. Les ventes ne sont données qu'en médiane et à partir de dix ventes, pour
+qu'aucune vente précise ne puisse être retrouvée.
 
 ## 4. Modèle de données
 
@@ -272,7 +276,7 @@ personne, et le plafond bloquant à régler chez OpenAI (voir le guide d'install
 | Fonctionne et testé | À confirmer à l'usage | Absent |
 |---|---|---|
 | Tableau de bord, création de projet, comptes, isolation entre clients | | Lecture automatique des plans, formats DXF, DWG et IFC |
-| Calculs, répartition par niveau, contrôles, maquette 3D | | Analyse de marché |
+| Calculs, répartition par niveau, contrôles, maquette 3D | | Données du quartier, programmes concurrents, demande de logement social |
 | Conversation : demandes courantes et questions, sans IA. Elle est conservée | Demandes libres avec OpenAI : connexion réelle vérifiée, quatre phrases essayées seulement | Invitations, mot de passe oublié |
 | Prix, budget et parties communes donnés par l'utilisateur, montant estimatif | | |
 | Démonstration remise à zéro en un clic, maquette en grand pour une projection | | |
@@ -280,6 +284,7 @@ personne, et le plafond bloquant à régler chez OpenAI (voir le guide d'install
 | Historique : annuler, rétablir, consulter, comparer, revenir | | |
 | Scénarios : proposer des variantes, créer, comparer, choisir le principal, renommer, supprimer | | |
 | Intérieur : cloisons, portes, meubles, sols, couleurs ; maquette du logement, visite, étages meublés | | Meubles ou matériaux de marque, finitions chiffrées |
+| Marché de la commune : loyers d'annonce, ventes, parc social, ménages, comparés au programme, avec sources et dates | Pertinence des comparaisons, à juger avec un professionnel | |
 | Plans PDF et images : importer, consulter, renommer, télécharger, supprimer | | |
 
 Le champ « Brief » est enregistré, mais il n'est pas encore analysé. Le prix au m², le budget et les parties

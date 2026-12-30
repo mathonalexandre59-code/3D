@@ -31,6 +31,7 @@ const recordSchema = z.object({
   id: z.uuid(),
   name: z.string(),
   city: z.string(),
+  communeCode: z.string().nullable().default(null),
   brief: z.string(),
   isDemo: z.boolean(),
   createdAt: z.string(),
@@ -71,7 +72,7 @@ function upgrade(value: OldRecord): unknown {
 }
 
 export function newProjectRecord(
-  { name, city, brief, program, isDemo = false }: NewProject,
+  { name, city, communeCode = null, brief, program, isDemo = false }: NewProject,
   createId: () => string = () => crypto.randomUUID(),
   now = new Date().toISOString(),
 ): ProjectRecord {
@@ -80,6 +81,7 @@ export function newProjectRecord(
     id: createId(),
     name,
     city,
+    communeCode,
     brief,
     isDemo,
     createdAt: now,
@@ -153,6 +155,14 @@ export class LocalProjectRepository implements ProjectRepository {
     if (!(await this.get(id))) return false;
     await rm(this.file(id));
     return true;
+  }
+
+  setCommune(id: string, communeCode: string) {
+    return inOrder(this.file(id), async () => {
+      const record = await this.read(id);
+      if (record) await this.save({ ...record, communeCode, updatedAt: new Date().toISOString() });
+      return record !== null;
+    });
   }
 
   /** Les règles des scénarios sont celles de `MemoryScenarioStore` ; ici, on lit et on écrit le fichier. */

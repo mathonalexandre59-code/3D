@@ -91,10 +91,10 @@ export const UNSUPPORTED_ANSWERS: Record<UnsupportedTopic, string> = {
   single_unit: "Je ne choisis pas la place ou l'orientation d'un logement dans l'étage. Pour changer ses cloisons, ses couleurs ou ses meubles, ouvrez-le depuis la maquette ou le tableau des logements, puis redites-moi votre demande.",
   regulation: "Je ne vérifie pas la réglementation. Cette question relève d'un architecte ou d'un bureau de contrôle.",
   market:
-    "Je n'ai pas encore de données de marché, et je préfère ne pas donner un avis que je ne peux pas justifier. L'analyse du marché local, avec des sources datées, est prévue dans une prochaine étape. En attendant, je peux préparer des variantes à comparer.",
+    "Je n'ai pas de données sur ce sujet : programmes concurrents, demandeurs de logement social, prévisions de prix. Je préfère ne rien inventer. Je connais en revanche, pour chaque commune, les loyers d'annonce, les ventes, le parc social et la taille des ménages. Demandez-moi par exemple « Que dit le marché ? ».",
   building:
     "Je ne modifie pas encore les façades, balcons, parkings ou ascenseurs : la maquette montre une volumétrie indicative, générée à partir du programme. Je sais changer les typologies, les surfaces et le nombre de niveaux. Rien n'a été modifié.",
   documents:
     "Je ne sais pas lire un plan : je n'en tire ni surface, ni nombre de logements. Vous pouvez importer vos plans (PDF ou images) et les consulter dans l'onglet « Plans », à côté des données. Donnez-moi les chiffres que vous y relevez, et je les applique au programme.",
-  other: "Je ne peux pas traiter cette demande. Je sais modifier les typologies, les surfaces et les niveaux, et répondre aux questions sur le programme.",
+  other: "Je ne peux pas traiter cette demande. Je sais modifier les typologies, les surfaces et les niveaux, et répondre aux questions sur le programme et sur le marché de la commune.",
 };

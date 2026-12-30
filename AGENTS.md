@@ -13,6 +13,7 @@
 - Un plan importé est affiché, jamais analysé : aucune dimension ni surface n'en est déduite. Toute opération passe par `documentService` (`src/server/documents/service.ts`), et le fichier va directement du navigateur au stockage.
 - Toute nouvelle table a ses règles RLS et un test d'isolation dans `tests/integration`.
 - L'application est en ligne : une fois envoyé, un fichier SQL n'est plus jamais modifié. Pour chaque nouveau fichier, compléter `INSTALLATION` (`src/server/installation.ts`), lancer `npm run db:installation` puis, avec l'accord de l'utilisateur, l'appliquer au projet Supabase du site (connecteur Supabase), ou lui demander de l'exécuter.
+- Données de marché : fichiers publics préparés par `scripts/build-market-data.mjs` dans `data/market`, lus par `src/server/market`, sans appel extérieur pendant l'utilisation. Chaque chiffre affiché cite sa source et sa date (`src/domain/market/sources.ts`, à mettre à jour avec les fichiers). Une donnée absente est annoncée, jamais estimée. Le loyer du parc social est hors charges, celui des annonces charges comprises : ne pas les comparer. L'IA choisit le sujet (`market`), le moteur écrit la réponse.
 - Aucune donnée de marché ou règle réglementaire inventée. Une fonction non disponible est annoncée comme telle.
 - Avant de livrer : `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:integration`, `npm run build`, `npm run test:e2e`, `npm run test:e2e:supabase`.
 

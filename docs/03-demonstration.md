@@ -75,7 +75,15 @@ logements, les surfaces et les montants. Montrez qu'on peut choisir le scénario
 Écrivez `Reviens à la version 1`, puis **Accepter**. Ouvrez l'onglet **Historique** : chaque étape est conservée,
 avec la phrase qui l'a demandée.
 
-### 8. La conclusion (30 secondes)
+### 8. Le marché (1 minute 30)
+
+Écrivez `Quel programme construire ici ?`. L'assistant demande la commune et ouvre l'analyse : tapez `Roubaix`,
+puis choisissez-la dans la liste. Montrez les barres (votre programme face au parc social), puis une ligne « Source »,
+datée et cliquable. Cliquez ensuite sur **Quel programme construire ici ?**.
+
+> « Il ne vous dit pas quoi construire. Il met votre programme en face de données publiques, et il cite chacune. »
+
+### 9. La conclusion (30 secondes)
 
 En bas à droite de la maquette, cliquez sur **Agrandir la maquette**. `Échap` rend les panneaux.
 
@@ -91,7 +99,7 @@ En bas à droite de la maquette, cliquez sur **Agrandir la maquette**. `Échap` 
 | Le plan des logements est-il celui de l'architecte ? | Non. L'application propose un plan de départ pour chaque type, que l'on modifie. Les surfaces des pièces sont indicatives. Les murs extérieurs, les fenêtres et la porte d'entrée viennent de la maquette. |
 | Peut-on mettre nos propres meubles ? | Pas encore : le catalogue contient des meubles courants, sans marque ni prix. |
 | Vérifie-t-elle le PLU, l'accessibilité, l'incendie ? | Non. Les contrôles portent sur la cohérence des données et des plans (une pièce sans porte, un meuble qui bloque un passage). Aucune règle réglementaire n'est codée. |
-| Connaît-elle les prix du marché ? | Pas encore, et elle le dit si on le lui demande. L'analyse de marché viendra avec des sources datées. |
+| Connaît-elle les prix du marché ? | Oui, à l'échelle de la commune : loyers d'annonce, ventes, parc social et taille des ménages, d'après des données publiques citées et datées. Elle ne connaît ni le quartier, ni les programmes concurrents, ni le nombre de demandeurs, et elle le dit. |
 | Où sont nos données ? | Dans une base hébergée en Irlande. Chaque organisation ne voit que ses projets ; cette séparation est testée à chaque modification du code. |
 | Peut-on l'utiliser demain ? | Pour un essai avec un projet fictif, oui. Avant un pilote sur des données réelles, il reste les invitations, le mot de passe oublié, les sauvegardes et le cadrage RGPD. |
 

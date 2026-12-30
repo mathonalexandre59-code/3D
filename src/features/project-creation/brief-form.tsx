@@ -18,6 +18,7 @@ import type { NewDocument } from "@/domain/documents";
 import { createProject } from "@/server/projects/actions";
 import { remoteLibrary } from "../documents/library";
 import { UploadProgress } from "../documents/plan-picker";
+import { CommuneField } from "../market/commune-field";
 import {
   INITIAL_BRIEF,
   previewProgram,
@@ -28,7 +29,7 @@ import {
 } from "./brief-form-state";
 import { TypologyInputs } from "./typology-inputs";
 
-type TextKey = Exclude<keyof BriefFormState, "mix" | "areas">;
+type TextKey = Exclude<keyof BriefFormState, "mix" | "areas" | "communeCode">;
 
 /** Un plan choisi avant la création du projet, à y joindre ensuite. */
 export interface PendingPlan {
@@ -101,8 +102,25 @@ export function BriefForm({ plan = null }: { plan?: PendingPlan | null }) {
           <Field id="name" label="Nom du projet" error={errors.name}>
             {(props) => <TextInput {...props} value={state.name} onChange={setText("name")} autoComplete="off" />}
           </Field>
-          <Field id="city" label="Ville" error={errors.city}>
-            {(props) => <TextInput {...props} value={state.city} onChange={setText("city")} autoComplete="off" />}
+          <Field
+            id="city"
+            label="Ville"
+            error={errors.city}
+            hint={
+              state.communeCode
+                ? "Commune reconnue : les données de marché seront disponibles."
+                : "Choisissez-la dans la liste pour disposer des données de marché."
+            }
+          >
+            {(props) => (
+              <CommuneField
+                {...props}
+                value={state.city}
+                // Un nom modifié à la main ne désigne plus la commune choisie.
+                onType={(city) => setState((s) => ({ ...s, city, communeCode: null }))}
+                onSelect={({ name, code }) => setState((s) => ({ ...s, city: name, communeCode: code }))}
+              />
+            )}
           </Field>
           <div className="@md:col-span-2">
             <Field

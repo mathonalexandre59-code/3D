@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // Lus pendant l'exécution (`src/server/market/files.ts`) : la compilation ne peut pas le deviner.
+  outputFileTracingIncludes: { "/*": ["./data/market/**/*.json"] },
   turbopack: {
     rules: {
       "*.css": {

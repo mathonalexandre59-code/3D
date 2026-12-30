@@ -21,6 +21,8 @@ import {
   type ProgramMetrics,
   type RuleWarning,
 } from "@/domain/program";
+import type { MarketProfile } from "@/domain/market";
+import { MarketSummary } from "../market/market-summary";
 import { DocumentList } from "../documents/document-list";
 import { HistoryList } from "./history-list";
 
@@ -33,6 +35,7 @@ interface DataPanelProps {
   previewNotice: string | null;
   history: ComponentProps<typeof HistoryList>;
   plans: ComponentProps<typeof DocumentList>;
+  market: { profile: MarketProfile | null; onOpen: () => void };
   activeFloor: number | null;
   /** Les logements dont l'intérieur a été modifié et enregistré. */
   arrangedUnitIds: ReadonlySet<string>;
@@ -97,7 +100,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function Summary({ metrics, lockedTotalUnits, warnings, activeFloor, onSelectFloor }: DataPanelProps) {
+function Summary({ metrics, lockedTotalUnits, warnings, market, activeFloor, onSelectFloor }: DataPanelProps) {
   const figures = [
     ["Logements", formatNumber(metrics.totalUnits)],
     ["Niveaux", formatNumber(metrics.floorCount)],
@@ -220,6 +223,10 @@ function Summary({ metrics, lockedTotalUnits, warnings, activeFloor, onSelectFlo
             Donnez vos propres valeurs à l&apos;assistant, par exemple « Le budget est de 8 millions d&apos;euros ».
           </p>
         )}
+      </Section>
+
+      <Section title="Marché local">
+        <MarketSummary {...market} />
       </Section>
 
       <Section title="Contrôles de cohérence">

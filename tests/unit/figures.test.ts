@@ -39,7 +39,7 @@ describe("prix, budget et parties communes", () => {
   it("ne confond pas une question, un prix total ou un prix de marché avec une saisie", () => {
     expect(interpretLocally("Quel est le prix au m² ?", horizon)?.kind).toBe("question");
     expect(interpretLocally("Le prix est de 8 000 000 €", horizon)?.kind).not.toBe("change");
-    expect(interpretLocally("Quel est le prix de l'immobilier à Lyon ?", horizon)).toEqual({ kind: "unsupported", topic: "market" });
+    expect(interpretLocally("Quel est le prix de l'immobilier à Lyon ?", horizon)).toEqual({ kind: "market", topics: ["sales"], place: "Lyon" });
   });
 
   it("calcule le montant, sans toucher aux logements", () => {

@@ -19,8 +19,9 @@ describe.skipIf(!hasSupabase)("contrôle de l'installation", () => {
     const steps = [
       { file: "a.sql", table: "table_inexistante" },
       ...INSTALLATION,
+      { file: "y.sql", table: "projects", column: "colonne_inexistante" },
       { file: "z.sql", call: { name: "fonction_inexistante", args: { p: 1 } } },
     ];
-    expect(await missingFiles(anonymous(), steps)).toEqual(["a.sql", "z.sql"]);
+    expect(await missingFiles(anonymous(), steps)).toEqual(["a.sql", "y.sql", "z.sql"]);
   });
 });

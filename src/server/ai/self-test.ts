@@ -1,5 +1,5 @@
 import "server-only";
-import { applyInteriorSteps, describeOpenUnit, replyTo, type Interpretation, type OpenUnit } from "@/domain/assistant";
+import { applyInteriorSteps, describeOpenUnit, replyTo, replyToMarket, type Interpretation, type OpenUnit } from "@/domain/assistant";
 import { layoutBuilding } from "@/domain/building";
 import { applyChange } from "@/domain/changes";
 import { interiorOf, roomsOf } from "@/domain/interior";
@@ -33,7 +33,7 @@ export function testCases(): { program: ReturnType<typeof programFromBrief>; ope
   const answerTo = (interpretation: Interpretation): string => {
     if (interpretation.kind === "interior") return applyInteriorSteps(interpretation, open).text;
     if (interpretation.kind === "history" || interpretation.kind === "scenario" || interpretation.kind === "variants") return "Demande comprise autrement.";
-    const reply = replyTo(interpretation, program);
+    const reply = interpretation.kind === "market" ? replyToMarket(interpretation, null, program) : replyTo(interpretation, program);
     return reply.kind === "proposal" ? reply.proposal.summary : reply.kind === "message" ? reply.text : "";
   };
   const judge =
@@ -66,9 +66,9 @@ export function testCases(): { program: ReturnType<typeof programFromBrief>; ope
         judge: judge((i) => i.kind === "interior" && applyInteriorSteps(i, open).plan !== null),
       },
       {
-        // La bonne réponse est de ne pas inventer un chiffre.
+        // La bonne réponse renvoie aux données publiques : l'IA n'écrit aucun chiffre.
         text: "À combien pourrait-on louer ces appartements dans le quartier ?",
-        judge: judge((i) => i.kind === "unsupported" && i.topic === "market"),
+        judge: judge((i) => i.kind === "market" && i.topics.includes("rents")),
       },
     ],
   };

@@ -6,7 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  * d'en oublier un. Chaque fichier est reconnu à un élément qu'il crée, interrogé sans aucun droit :
  * une réponse « accès refusé » suffit à prouver qu'il existe, et rien n'est lu ni modifié.
  */
-export const INSTALLATION: { file: string; table?: string; call?: { name: string; args: object } }[] = [
+export const INSTALLATION: { file: string; table?: string; column?: string; call?: { name: string; args: object } }[] = [
   { file: "20261230000001_initial_schema.sql", table: "projects" },
   { file: "20261230100000_assistant.sql", table: "ai_usage" },
   { file: "20261230120000_history_and_conversation.sql", table: "conversations" },
@@ -15,19 +15,20 @@ export const INSTALLATION: { file: string; table?: string; call?: { name: string
     call: { name: "create_scenarios", args: { p_project_id: "00000000-0000-0000-0000-000000000000", p_scenarios: [] } },
   },
   { file: "20261230200000_documents.sql", table: "documents" },
+  { file: "20261231090000_project_commune.sql", table: "projects", column: "commune_code" },
 ];
 
-/** Réponses de Supabase quand une table ou une fonction n'existe pas. */
-const ABSENT = new Set(["PGRST205", "PGRST202", "42P01", "42883"]);
+/** Réponses de Supabase quand une table, une fonction ou une colonne n'existe pas. */
+const ABSENT = new Set(["PGRST205", "PGRST202", "42P01", "42883", "42703"]);
 
 /** Les fichiers à exécuter, dans l'ordre. `null` si la base n'a pas répondu : on ne peut alors rien affirmer. */
 export async function missingFiles(client: SupabaseClient, steps = INSTALLATION): Promise<string[] | null> {
   const results = await Promise.all(
-    steps.map(async ({ file, table, call }) => {
+    steps.map(async ({ file, table, column = "*", call }) => {
       const signal = AbortSignal.timeout(4000);
       const { error, status } = call
         ? await client.rpc(call.name, call.args).abortSignal(signal)
-        : await client.from(table!).select("*").limit(0).abortSignal(signal);
+        : await client.from(table!).select(column).limit(0).abortSignal(signal);
       if (error && ABSENT.has(error.code)) return { file, state: "absent" as const };
       return { file, state: !error || error.code === "42501" ? ("present" as const) : unexpected(file, status, error.code) };
     }),

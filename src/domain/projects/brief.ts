@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { COMMUNE_CODE } from "../market";
 import { LIMITS, TYPOLOGIES, buildProgram, type ByTypology, type Program } from "../program";
 
 const requiredNumber = "Indiquez un nombre.";
@@ -35,6 +36,8 @@ export const projectBriefSchema = z
       .trim()
       .min(1, "Indiquez la ville.")
       .max(120, "Le nom de la ville est trop long (120 caractères maximum)."),
+    /** Le code officiel, si la ville a été choisie dans la liste. */
+    communeCode: z.string().regex(COMMUNE_CODE, "Choisissez la commune dans la liste.").nullable().default(null),
     brief: z.string().trim().max(4000, "Le brief est trop long (4 000 caractères maximum)."),
     floorCount: z
       .number({ error: requiredNumber })

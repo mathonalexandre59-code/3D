@@ -3,13 +3,15 @@
 Copilote de programmation immobilière : un assistant conversationnel, un programme de
 logements et une maquette 3D, synchronisés.
 
-**État : phase 6, on entre dans les logements** — on modifie le programme en écrivant une phrase. La proposition s'affiche dans la
+**État : analyse de marché** — on modifie le programme en écrivant une phrase. La proposition s'affiche dans la
 maquette et dans les chiffres avant validation, puis on accepte ou on refuse. Un projet peut contenir
 plusieurs scénarios, proposés par l'assistant ou créés à la main, que l'on compare côte à côte avant de
 choisir le principal. Chacun a son historique. Les demandes courantes sont comprises sans IA. Des plans
 (PDF ou images) s'importent et se consultent à côté des chiffres ; l'application ne les lit pas.
 On entre aussi dans chaque logement : on déplace les cloisons, on place des portes et des meubles, on choisit les sols et
 les couleurs, puis on visite à hauteur d'œil. Ces plans intérieurs sont indicatifs.
+L'analyse de marché met le programme en face des données publiques de la commune : loyers d'annonce, ventes, parc
+social et taille des ménages, chacune avec sa source et sa date. L'application n'estime jamais une donnée absente.
 L'IA d'OpenAI, facultative, traduit les demandes plus libres, pour le programme comme pour les logements. Le bouton
 « Tester l'IA » des Paramètres vérifie la connexion, la qualité et le coût.
 
@@ -30,6 +32,16 @@ npm run dev
 
 Puis ouvrir <http://localhost:3000>. Aucun compte n'est nécessaire : les projets sont
 enregistrés dans le dossier `.data`.
+
+## Données de marché
+
+Les fichiers de `data/market` sont préparés à partir des publications officielles, sous Licence Ouverte 2.0 :
+[loyers d'annonce](https://www.data.gouv.fr/datasets/carte-des-loyers-indicateurs-de-loyers-dannonce-par-commune-en-2025)
+(estimations ANIL, à partir des données du Groupe SeLoger et de leboncoin),
+[ventes](https://www.data.gouv.fr/datasets/statistiques-dvf) (data.gouv.fr, d'après la DGFiP),
+[parc social](https://www.statistiques.developpement-durable.gouv.fr/54-millions-de-logements-locatifs-sociaux-en-france-au-1er-janvier-2025)
+(SDES, RPLS) et [ménages](https://www.insee.fr/fr/statistiques/9006167) (Insee). Pour les mettre à jour :
+`node scripts/build-market-data.mjs <dossier de travail>`, puis corriger les dates dans `src/domain/market/sources.ts`.
 
 ## Vérifier que tout fonctionne
 

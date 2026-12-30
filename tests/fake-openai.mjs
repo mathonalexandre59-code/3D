@@ -44,7 +44,7 @@ const REPLIES = [
       request: { operations: [{ action: "update_typology_distribution", changes: { ...zero, T2: -6, T4: 6 } }], preserveTotalUnits: true },
     })],
   [/mètres carrés à louer/, () => answer({ kind: "question", queries: [{ topic: "habitable_area", typology: null, floor: null }] })],
-  [/À combien pourrait-on louer/, () => answer({ kind: "unsupported", topic: "market" })],
+  [/À combien pourrait-on louer/, () => answer({ kind: "market", topics: ["rents"], place: null })],
   [/salon plus chaleureux/, () =>
     answer({
       kind: "interior",

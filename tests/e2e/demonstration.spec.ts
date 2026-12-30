@@ -65,9 +65,17 @@ test("la présentation se déroule comme le guide l'annonce", async ({ page }) =
   await expect(banner).toContainText("Version 6");
   await expectMix(page, { T2: 10, T3: 20, T4: 10 });
 
-  // 8. Une question à laquelle l'application ne sait pas répondre
-  await send(page, "Quel est le prix du marché dans ce quartier ?");
-  await expect(log).toContainText("Je n'ai pas encore de données de marché");
+  // 8. Le marché
+  await send(page, "Quel programme construire ici ?");
+  await expect(log).toContainText("j'ai besoin de la commune du projet");
+  const market = page.getByRole("region", { name: "Analyse de marché" });
+  await market.getByLabel("Commune ou code postal").fill("Roubaix");
+  await market.getByRole("option", { name: /^Roubaix/ }).click();
+  await expect(market.getByRole("heading", { name: "Marché local · Roubaix (59)" })).toBeVisible();
+  await expect(market).toContainText("Estimations ANIL");
+  await market.getByRole("button", { name: "Quel programme construire ici ?" }).click();
+  await expect(log).toContainText("Aucune donnée publique ne dit quel programme construire à Roubaix");
+  await expect(log).toContainText("Un écart n'est pas une erreur");
 
   await expect(log).not.toContainText("interprétée par l'IA");
   expect(errors).toEqual([]);

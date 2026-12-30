@@ -19,7 +19,7 @@ const SCENARIO_COLUMNS = `
   revision:program_revisions!scenarios_current_revision_fkey ( id, number, parent_id, summary, prompt, created_at, program )
 `;
 const COLUMNS = `
-  id, name, city, brief, is_demo, created_at, updated_at,
+  id, name, city, commune_code, brief, is_demo, created_at, updated_at,
   project_opens ( opened_at ),
   all_scenarios:scenarios ( id ),
   main_scenario:scenarios!inner ( ${SCENARIO_COLUMNS} )
@@ -74,6 +74,7 @@ const rowSchema = z.object({
   id: z.uuid(),
   name: z.string(),
   city: z.string(),
+  commune_code: z.string().nullable(),
   brief: z.string(),
   is_demo: z.boolean(),
   created_at: z.string(),
@@ -89,6 +90,7 @@ function toProject(row: unknown): Project {
     id: r.id,
     name: r.name,
     city: r.city,
+    communeCode: r.commune_code,
     brief: r.brief,
     isDemo: r.is_demo,
     createdAt: r.created_at,
@@ -128,7 +130,7 @@ export class SupabaseProjectRepository implements ProjectRepository {
     return data ? toProject(data) : null;
   }
 
-  async create({ name, city, brief, program, isDemo = false }: NewProject) {
+  async create({ name, city, communeCode = null, brief, program, isDemo = false }: NewProject) {
     const { data, error } = await this.client.rpc("create_project", {
       p_name: name,
       p_city: city,
@@ -137,7 +139,19 @@ export class SupabaseProjectRepository implements ProjectRepository {
       p_is_demo: isDemo,
     });
     if (error) throw error;
-    return z.uuid().parse(data);
+    const id = z.uuid().parse(data);
+    // Le projet existe déjà : un échec ici ne doit pas inviter à le créer une seconde fois.
+    if (communeCode) {
+      await this.setCommune(id, communeCode).catch((e) => console.error("[projets] commune non enregistrée :", e));
+    }
+    return id;
+  }
+
+  async setCommune(id: string, communeCode: string) {
+    if (!z.uuid().safeParse(id).success) return false;
+    const { data, error } = await this.client.from("projects").update({ commune_code: communeCode }).eq("id", id).select("id");
+    if (error) throw error;
+    return data.length === 1;
   }
 
   async delete(id: string) {

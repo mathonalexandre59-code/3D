@@ -6,6 +6,7 @@ export * from "./interpretation";
 export * from "./local-interpreter";
 export { interiorExamples, interpretInterior, openUnitFirst, type InteriorReply, type OpenUnit } from "./local-interior";
 export { interpretDecision } from "./local-small-talk";
+export { replyToMarket } from "./market-reply";
 export * from "./proposal";
 export { findScenario, type KnownScenario } from "./local-scenarios";
 export { replyTo, type ComparisonTable, type Reply, type VariantItem } from "./reply";

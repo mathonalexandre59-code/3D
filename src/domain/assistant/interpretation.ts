@@ -22,6 +22,10 @@ export const querySchema = z.object({
 });
 export type Query = z.infer<typeof querySchema>;
 
+/** Sujets de marché, traités avec les données publiques de la commune du projet. */
+export const MARKET_TOPICS = ["overview", "program", "rents", "sales", "social", "households"] as const;
+export type MarketTopic = (typeof MARKET_TOPICS)[number];
+
 /** Sujets que l'application ne traite pas encore. Elle le dit au lieu d'improviser. */
 export const UNSUPPORTED_TOPICS = [
   "single_unit",
@@ -77,10 +81,18 @@ export const interpretationSchema = z.union([
     /** Les choix faits pour préciser une demande vague, à montrer à l'utilisateur. */
     note: z.string().max(300).nullable(),
   }),
+  /** Le marché local. Les chiffres viennent des données publiques, jamais de l'IA. */
+  z.object({
+    kind: z.literal("market"),
+    topics: z.array(z.enum(MARKET_TOPICS)).min(1).max(4),
+    /** La ville citée dans la question. `null` : celle du projet. */
+    place: z.string().max(80).nullable(),
+  }),
   z.object({ kind: z.literal("unsupported"), topic: z.enum(UNSUPPORTED_TOPICS) }),
 ]);
 export type Interpretation = z.infer<typeof interpretationSchema>;
 export type VariantsRequest = Extract<Interpretation, { kind: "variants" }>;
 export type ScenarioCommand = Extract<Interpretation, { kind: "scenario" }>;
 export type InteriorSteps = Extract<Interpretation, { kind: "interior" }>;
+export type MarketQuestion = Extract<Interpretation, { kind: "market" }>;
 export type HistoryCommand = Extract<Interpretation, { kind: "history" }>;

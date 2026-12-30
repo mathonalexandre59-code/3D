@@ -140,7 +140,7 @@ describe("« Tester l'IA »", () => {
     expect(answers[0]).toContain("T4");
     expect(answers[1]).toContain("m²");
     expect(answers[2]).toContain("terre cuite");
-    expect(answers[3]).toContain("pas encore de données de marché");
+    expect(answers[3]).toContain("données publiques");
   });
   it("juge sévèrement : une réponse à côté n'est pas une réussite", () => {
     for (const { text, judge } of testCases().cases) {

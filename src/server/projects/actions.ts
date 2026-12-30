@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { briefErrors, programFromBrief, projectBriefSchema } from "@/domain/projects";
 import { requireSession } from "../auth/session";
 import { documentStore } from "../documents";
+import { loadCommunes } from "../market/files";
 import { ReadOnlyStorageError, newDemoProject, projectRepository } from "./index";
 
 export interface ActionResult {
@@ -31,10 +32,13 @@ export async function createProject(input: unknown): Promise<ActionResult & { id
   if (!parsed.success) {
     return { error: "Certaines informations sont à corriger.", fieldErrors: briefErrors(parsed.error) };
   }
-  const { name, city, brief } = parsed.data;
+  const { name, city, communeCode, brief } = parsed.data;
   try {
+    if (communeCode && !(await loadCommunes()).has(communeCode)) {
+      return { error: "Certaines informations sont à corriger.", fieldErrors: { city: "Choisissez la commune dans la liste." } };
+    }
     const program = programFromBrief(parsed.data);
-    const id = await (await projectRepository()).create({ name, city, brief, program });
+    const id = await (await projectRepository()).create({ name, city, communeCode, brief, program });
     revalidatePath("/");
     return { id };
   } catch (error) {

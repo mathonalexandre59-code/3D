@@ -11,6 +11,8 @@ import { briefErrors, programFromBrief, projectBriefSchema } from "@/domain/proj
 export interface BriefFormState {
   name: string;
   city: string;
+  /** Le code officiel, si la ville a été choisie dans la liste. */
+  communeCode: string | null;
   brief: string;
   floorCount: string;
   mix: ByTypology<string>;
@@ -23,6 +25,7 @@ export interface BriefFormState {
 export const INITIAL_BRIEF: BriefFormState = {
   name: "",
   city: "",
+  communeCode: null,
   brief: "",
   floorCount: "3",
   mix: byTypology(() => "0"),
@@ -43,6 +46,7 @@ const optional = (text: string) => (text.trim() === "" ? null : parseFrenchNumbe
 export const toBriefInput = (state: BriefFormState) => ({
   name: state.name,
   city: state.city,
+  communeCode: state.communeCode,
   brief: state.brief,
   floorCount: parseFrenchNumber(state.floorCount),
   // Une case vide compte pour zéro logement.

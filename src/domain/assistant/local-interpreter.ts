@@ -14,6 +14,7 @@ import {
 import { neighbour } from "./examples";
 import type { Interpretation } from "./interpretation";
 import { interpretHistory } from "./local-history";
+import { interpretMarket } from "./local-market";
 import { interpretQuestion } from "./local-questions";
 import { interpretScenario, mentionsScenario, type KnownScenario } from "./local-scenarios";
 import { interpretSmallTalk } from "./local-small-talk";
@@ -41,6 +42,7 @@ export function interpretLocally(
       interpretChange(sentence, metrics) ??
       interpretTarget(rest, metrics) ??
       interpretHistory(rest) ??
+      interpretMarket(rest, text) ??
       interpretQuestion(sentence, metrics)
     );
   };

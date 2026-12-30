@@ -18,6 +18,7 @@ import {
 import { layoutBuilding } from "@/domain/building";
 import { describeUnitChanges, unitChanges } from "@/domain/changes";
 import type { ProjectDocument } from "@/domain/documents";
+import type { MarketProfile } from "@/domain/market";
 import { interiorOf, roomsOf, type Interior } from "@/domain/interior";
 import { checkProgram, computeMetrics } from "@/domain/program";
 import {
@@ -37,6 +38,8 @@ import { useConversation } from "../assistant/use-conversation";
 import { DocumentView } from "../documents/document-view";
 import { useDocuments } from "../documents/use-documents";
 import { Inspector } from "../interior/inspector";
+import { MarketView } from "../market/market-view";
+import { useMarket } from "../market/use-market";
 import { StudioPanel } from "../interior/studio";
 import { isOpen, useStudio, type StudioMode } from "../interior/use-studio";
 import { ScenarioComparison, type ComparedScenario } from "../scenarios/scenario-comparison";
@@ -60,8 +63,8 @@ type Tab = (typeof TABS)[number]["id"];
 type View = { type: "current" } | { type: "preview"; id: string } | { type: "version"; revision: ProgramRevision };
 const CURRENT: View = { type: "current" };
 
-/** Ce qui recouvre la maquette : la comparaison des scénarios, ou un plan importé. */
-type Overlay = { type: "comparison" } | { type: "document"; id: string };
+/** Ce qui recouvre la maquette : la comparaison des scénarios, l'analyse de marché, ou un plan importé. */
+type Overlay = { type: "comparison" } | { type: "market" } | { type: "document"; id: string };
 
 /** Un autre logement, le bâtiment (`null`) ou la liste des projets. */
 type Destination = { unitId: string | null; mode?: StudioMode } | "projects";
@@ -81,6 +84,8 @@ export function Workspace({
   documents: initialDocuments,
   documentId,
   unitId,
+  market: initialMarket,
+  showsMarket: startsOnMarket,
   conversation: initialEntries,
   aiEnabled,
   canSave,
@@ -95,6 +100,10 @@ export function Workspace({
   documentId: string | null;
   /** Le logement dont on montre l'intérieur en arrivant. Ignoré s'il n'existe pas. */
   unitId: string | null;
+  /** Les données publiques de la commune du projet, si elle est choisie. */
+  market: MarketProfile | null;
+  /** Vrai si l'on arrive sur l'analyse de marché. */
+  showsMarket: boolean;
   conversation: Entry[];
   aiEnabled: boolean;
   /** Faux en mode démonstration : les modifications restent à l'écran. */
@@ -110,8 +119,13 @@ export function Workspace({
   const { scenarios, active, revision, history, load, commit } = state;
   const [tab, setTab] = useState<Tab>("model");
   const [view, setView] = useState<View>(CURRENT);
-  const [overlay, setOverlay] = useState<Overlay | null>(documentId ? { type: "document", id: documentId } : null);
+  const [overlay, setOverlay] = useState<Overlay | null>(
+    documentId ? { type: "document", id: documentId } : startsOnMarket ? { type: "market" } : null,
+  );
   const comparing = overlay?.type === "comparison";
+  const showsMarket = overlay?.type === "market";
+  const market = useMarket(project.id, initialMarket);
+  useUrlParam("marche", showsMarket ? "1" : null, canSave);
   const [scenarioError, setScenarioError] = useState<string | null>(null);
 
   /** La maquette occupe tout l'écran, pour une projection. « Échap » rend les panneaux. */
@@ -127,7 +141,7 @@ export function Workspace({
   const openDocument = (overlay?.type === "document" && documents.documents.find((d) => d.id === overlay.id)) || null;
   useUrlParam("plan", openDocument?.id ?? null, canSave);
   /** Vrai quand la maquette est visible. Un plan supprimé lui rend la place. */
-  const showsModel = !comparing && !openDocument;
+  const showsModel = !comparing && !showsMarket && !openDocument;
 
   /** Montre un programme dans la maquette, à la place de la comparaison ou d'un plan. */
   const showModel = useCallback((next: View = CURRENT) => {
@@ -139,6 +153,12 @@ export function Workspace({
     setView(CURRENT);
     setScenarioError(null);
     setOverlay({ type: "comparison" });
+    setTab("model");
+  }, []);
+
+  /** L'analyse suit le programme affiché : on garde la proposition ou la version que l'on regardait. */
+  const showMarket = useCallback(() => {
+    setOverlay({ type: "market" });
     setTab("model");
   }, []);
 
@@ -211,6 +231,8 @@ export function Workspace({
       setOverlay(null);
     },
     onCompare: showComparison,
+    market: market.market,
+    onMissingCommune: showMarket,
     onInterior: (text) => answerInterior(text),
     openUnit: openUnit && { id: openUnit.shell.unitId, describe: () => describeOpenUnit(openUnit) },
     onInteriorSteps: (answer, unitId) => latestSteps.current(answer, unitId),
@@ -415,6 +437,7 @@ export function Workspace({
         busy={busy}
         canCompare={columns.length > 1}
         comparing={comparing}
+        showsMarket={showsMarket}
         undo={undo}
         redo={redo}
         onLeave={() => {
@@ -424,6 +447,7 @@ export function Workspace({
         onOpenScenario={(id) => void openScenario(id)}
         onDuplicate={() => void duplicate()}
         onToggleComparison={(show) => (show ? showComparison() : showModel())}
+        onToggleMarket={(show) => (show ? showMarket() : showModel(view))}
         onUndo={() => undoLast?.()}
         onRedo={(target) => void goTo(target, `Modification rétablie : « ${target.summary} » (version ${target.number}).`)}
       />
@@ -492,6 +516,22 @@ export function Workspace({
                   onRename={(id, name) => state.rename(id, name).then(succeeded)}
                   onDelete={(id) => state.remove(id).then(succeeded)}
                   onClose={() => showModel()}
+                />
+              </div>
+            )}
+            {showsMarket && (
+              <div className="absolute inset-0 z-10">
+                <MarketView
+                  project={project}
+                  state={market}
+                  metrics={metrics}
+                  programLabel={viewed ? `Version ${viewed.number}` : preview ? "Proposition" : active.name}
+                  busy={busy}
+                  onAsk={(text) => {
+                    setTab("assistant");
+                    void conversation.send(text);
+                  }}
+                  onClose={() => showModel(view)}
                 />
               </div>
             )}
@@ -565,6 +605,7 @@ export function Workspace({
                   setTab("model");
                 },
               }}
+              market={{ profile: market.market, onOpen: showMarket }}
               activeFloor={activeFloor}
               arrangedUnitIds={arrangedUnitIds}
               selectedUnitId={selectedUnitId}

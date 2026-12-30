@@ -8,6 +8,7 @@ import {
   recentEntries,
   replyTo,
   replyToHistory,
+  replyToMarket,
   replyToScenario,
   replyToVariants,
   type DecisionEntry,
@@ -18,6 +19,7 @@ import {
   type Reply,
   type VariantsEntry,
 } from "@/domain/assistant";
+import type { MarketProfile } from "@/domain/market";
 import { computeMetrics } from "@/domain/program";
 import { nextScenarioNames } from "@/domain/projects";
 import { interpretMessage, saveConversation, type InterpretResult } from "@/server/assistant/actions";
@@ -61,6 +63,8 @@ export function useConversation({
   onDecision,
   onScenarioOpened,
   onCompare,
+  market,
+  onMissingCommune,
   onInterior,
   openUnit,
   onInteriorSteps,
@@ -76,6 +80,10 @@ export function useConversation({
   /** Un autre scénario est maintenant affiché. */
   onScenarioOpened: () => void;
   onCompare: () => void;
+  /** Les données publiques de la commune du projet. `null` tant qu'elle n'est pas choisie. */
+  market: MarketProfile | null;
+  /** Une question de marché attend le choix de la commune. */
+  onMissingCommune: () => void;
   /** Traite une demande sur l'intérieur d'un logement. `null` si ce n'en est pas une. */
   onInterior: (text: string) => { text: string; suggestions: string[] } | null;
   /** Le logement ouvert, tel qu'on le décrit à l'IA. `null` si l'on regarde le bâtiment. */
@@ -140,6 +148,8 @@ export function useConversation({
         return replyToVariants(interpretation, { scenarios, active });
       case "scenario":
         return replyToScenario(interpretation, { scenarios, active });
+      case "market":
+        return replyToMarket(interpretation, market, revision.program);
       default:
         return replyTo(interpretation, revision.program);
     }
@@ -188,6 +198,7 @@ export function useConversation({
         const { text, suggestions } = onInteriorSteps(interpretation, openUnit?.id ?? null);
         return note(text, suggestions, true);
       }
+      if (interpretation.kind === "market" && !market) onMissingCommune();
       const answer = await reply(interpretation);
       const byAi = !local;
       if (answer.kind === "message") return add({ ...answer, byAi });

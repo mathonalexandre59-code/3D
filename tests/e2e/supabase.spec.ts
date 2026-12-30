@@ -29,10 +29,22 @@ test("inscription, démonstration, création, déconnexion et reconnexion", asyn
 
   await page.goto("/projets/nouveau");
   await page.getByLabel("Nom du projet").fill("Projet en ligne");
-  await page.getByLabel("Ville").fill("Ville de test");
+  await page.getByLabel("Ville").fill("Roubaix");
+  await page.getByRole("option", { name: /^Roubaix/ }).click();
   await page.getByLabel("Nombre de T3").fill("9");
   await page.getByRole("button", { name: "Créer le projet" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Projet en ligne" })).toBeVisible();
+
+  // La commune choisie à la création est enregistrée, puis on en change.
+  await expect(dataPanel(page)).toContainText("Roubaix (59)");
+  await page.getByRole("button", { name: "Marché", exact: true }).click();
+  const market = page.getByRole("region", { name: "Analyse de marché" });
+  await market.getByRole("button", { name: /^Changer/ }).click();
+  await market.getByLabel("Commune ou code postal").fill("69003");
+  await market.getByRole("option", { name: /^Lyon 3e/ }).click();
+  await expect(market.getByRole("heading", { name: "Marché local · Lyon 3e (69)" })).toBeVisible();
+  await page.reload();
+  await expect(market.getByRole("heading", { name: "Marché local · Lyon 3e (69)" })).toBeVisible();
 
   await page.goto("/parametres");
   await expect(page.getByRole("main")).toContainText(email);

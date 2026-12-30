@@ -5,6 +5,7 @@ import type { Project, ScenarioStore } from "@/domain/projects";
 export interface NewProject {
   name: string;
   city: string;
+  communeCode?: string | null;
   brief: string;
   program: Program;
   isDemo?: boolean;
@@ -21,6 +22,8 @@ export interface ProjectRepository extends ScenarioStore {
   create(project: NewProject): Promise<string>;
   /** Renvoie `false` si le projet n'existe pas ou si l'utilisateur n'en a pas le droit. */
   delete(id: string): Promise<boolean>;
+  /** Renvoie `false` si le projet n'existe pas ou si l'utilisateur ne peut pas le modifier. */
+  setCommune(id: string, communeCode: string): Promise<boolean>;
   /** Conversation de l'utilisateur avec l'assistant, dans ce projet. */
   getConversation(projectId: string): Promise<Entry[]>;
   saveConversation(projectId: string, entries: Entry[]): Promise<void>;

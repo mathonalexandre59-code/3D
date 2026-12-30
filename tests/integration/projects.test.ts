@@ -317,6 +317,16 @@ function repositoryContract(open: () => Promise<ProjectRepository>) {
     expect(await repository.getConversation(id)).toEqual([]);
   });
 
+  it("rattache un projet à une commune, à la création ou plus tard", async () => {
+    const id = await repository.create({ ...horizon(), communeCode: "59512" });
+    expect(await repository.get(id)).toMatchObject({ communeCode: "59512", city: "Ville fictive" });
+    expect(await repository.setCommune(id, "2A004")).toBe(true);
+    expect((await repository.get(id))!.communeCode).toBe("2A004");
+    const other = await repository.create(horizon());
+    expect((await repository.get(other))!.communeCode).toBeNull();
+    expect(await repository.setCommune(crypto.randomUUID(), "59512")).toBe(false);
+  });
+
   it("supprime un projet", async () => {
     const id = await repository.create(horizon());
     expect(await repository.delete(id)).toBe(true);
@@ -436,6 +446,22 @@ describe.skipIf(!hasSupabase)("stockage Supabase", () => {
       for (const { error } of attempts) expect(error?.code).toBe("42501");
       const { data } = await bob.from("projects").update({ name: "Volé" }).eq("id", projectId).select();
       expect(data).toEqual([]);
+    });
+
+    it("réserve le choix de la commune aux éditeurs du projet, avec un code bien formé", async () => {
+      const [a, b] = [new SupabaseProjectRepository(alice), new SupabaseProjectRepository(bob)];
+      const viewer = new SupabaseProjectRepository(await newColleague(alice, "viewer"));
+      const editor = new SupabaseProjectRepository(await newColleague(alice, "editor"));
+      expect(await b.setCommune(projectId, "59512")).toBe(false);
+      expect(await viewer.setCommune(projectId, "59512")).toBe(false);
+      expect((await a.get(projectId))!.communeCode).toBeNull();
+      expect(await editor.setCommune(projectId, "59512")).toBe(true);
+      expect((await viewer.get(projectId))!.communeCode).toBe("59512");
+      for (const code of ["", "5951", "Roubaix", "59512 "]) {
+        await expect(a.setCommune(projectId, code)).rejects.toMatchObject({ code: "23514" });
+      }
+      const { error } = await anonymous().from("projects").update({ commune_code: "59512" }).eq("id", projectId).select("id");
+      expect(error?.code).toBe("42501");
     });
 
     it("empêche Bob d'ajouter une version au programme d'Alice", async () => {

@@ -4,11 +4,6 @@ import type { Interpretation, Query, UnsupportedTopic } from "./interpretation";
 /** Sujets reconnus mais pas encore traités : l'application le dit, sans appeler l'IA. */
 const UNSUPPORTED: [RegExp, UnsupportedTopic][] = [
   [/\b(?:reglement[a-z]*|normes?|pmr|plu|re ?2020|incendie|accessibilite)\b/, "regulation"],
-  [/\b(?:loyers?|prix du marche|marche (?:immobilier|locatif|local)|concurren[a-z]*|prix (?:de l |d un |du )?immobilier)\b/, "market"],
-  [
-    /^(?:quel(?:le)?s? (?:programme|programmation|typologies?|repartition|logements)\b.*\b(?:pertinente?s?|adaptee?s?|ideale?s?|recherchee?s?|demandee?s?|construire)|(?:que|quoi)(?: faut[ -]il| (?:dois|devrais)[ -]je)? construire)\b/,
-    "market",
-  ],
   [/\b(?:pdf|ifc|dxf|dwg|bim)\b/, "documents"],
   // « Sur le plan financier » ne parle pas d'un dessin.
   [/\bplans?\b(?! (?:financi|economi|techni|soci|humain|energ|environn|thermi)[a-z]*)/, "documents"],

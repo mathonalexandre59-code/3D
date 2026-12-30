@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import { ArrowLeft, Columns3, Redo2, Undo2 } from "lucide-react";
+import { ArrowLeft, Columns3, MapPin, Redo2, Undo2 } from "lucide-react";
 import Link from "next/link";
 import type { Project, RevisionInfo, Scenario } from "@/domain/projects";
 import { ScenarioMenu } from "./scenario-menu";
@@ -12,12 +12,14 @@ export function WorkspaceHeader({
   busy,
   canCompare,
   comparing,
+  showsMarket,
   undo,
   redo,
   onLeave,
   onOpenScenario,
   onDuplicate,
   onToggleComparison,
+  onToggleMarket,
   onUndo,
   onRedo,
 }: {
@@ -27,6 +29,7 @@ export function WorkspaceHeader({
   busy: boolean;
   canCompare: boolean;
   comparing: boolean;
+  showsMarket: boolean;
   /** Les versions où mènent « Annuler » et « Rétablir », s'il y en a. */
   undo: RevisionInfo | null;
   redo: RevisionInfo | null;
@@ -35,6 +38,7 @@ export function WorkspaceHeader({
   onOpenScenario: (id: string) => void;
   onDuplicate: () => void;
   onToggleComparison: (show: boolean) => void;
+  onToggleMarket: (show: boolean) => void;
   onUndo: (target: RevisionInfo) => void;
   onRedo: (target: RevisionInfo) => void;
 }) {
@@ -66,20 +70,8 @@ export function WorkspaceHeader({
           onCreate={onDuplicate}
           onCompare={() => onToggleComparison(true)}
         />
-        {canCompare && (
-          <button
-            type="button"
-            aria-pressed={comparing}
-            onClick={() => onToggleComparison(!comparing)}
-            className={clsx(
-              "hidden h-9 items-center gap-2 rounded-lg px-3 text-sm font-semibold transition-colors md:flex",
-              comparing ? "bg-navy text-white" : "text-navy hover:bg-tint",
-            )}
-          >
-            <Columns3 className="size-4" aria-hidden />
-            Comparer
-          </button>
-        )}
+        {canCompare && <ViewButton label="Comparer" icon={Columns3} pressed={comparing} onToggle={onToggleComparison} />}
+        <ViewButton label="Marché" icon={MapPin} pressed={showsMarket} onToggle={onToggleMarket} />
         <HistoryButton
           label="Annuler la dernière modification"
           hint={undo ? `Annuler : ${active.revision.summary}` : "Rien à annuler"}
@@ -96,6 +88,34 @@ export function WorkspaceHeader({
         />
       </div>
     </header>
+  );
+}
+
+/** Affiche une autre vue à la place de la maquette, puis la retire. */
+function ViewButton({
+  label,
+  icon: Icon,
+  pressed,
+  onToggle,
+}: {
+  label: string;
+  icon: typeof Undo2;
+  pressed: boolean;
+  onToggle: (show: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      onClick={() => onToggle(!pressed)}
+      className={clsx(
+        "hidden h-9 items-center gap-2 rounded-lg px-3 text-sm font-semibold transition-colors md:flex",
+        pressed ? "bg-navy text-white" : "text-navy hover:bg-tint",
+      )}
+    >
+      <Icon className="size-4" aria-hidden />
+      {label}
+    </button>
   );
 }
 

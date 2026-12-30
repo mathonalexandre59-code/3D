@@ -8,6 +8,7 @@ import type { ProjectBrief } from "./brief";
 export const HORIZON_BRIEF: ProjectBrief = {
   name: "Résidence Horizon",
   city: "Ville fictive",
+  communeCode: null,
   brief:
     "Projet fictif de démonstration : 40 logements familiaux sur trois niveaux, " +
     "avec une majorité de T3 et des surfaces d'exemple.",

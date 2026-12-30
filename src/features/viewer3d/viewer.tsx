@@ -2,11 +2,22 @@
 
 import { CameraControls } from "@react-three/drei";
 import { Canvas, useThree } from "@react-three/fiber";
-import { useCallback, useEffect, useImperativeHandle, useRef, type Ref } from "react";
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 import type { PerspectiveCamera } from "three";
-import { GEOMETRY } from "@/domain/building";
+import { TYPOLOGY_COLORS } from "@/components/typology-colors";
+import { GEOMETRY, type BuildingLayout } from "@/domain/building";
+import { formatArea } from "@/domain/program";
 import { BuildingModel, type BuildingModelProps } from "./building-model";
-import { fitDistance } from "./geometry";
+import { SLAB, WALL_HEIGHT, fitDistance, floorBase } from "./geometry";
+import { LabelLayer, LabelProjector, type Label } from "./labels";
 import { Surroundings } from "./surroundings";
 
 export type CameraView = "perspective" | "facade" | "top";
@@ -94,45 +105,95 @@ function CameraRig({
   );
 }
 
+/** Étiquettes de l'étage étudié, et bulle du logement survolé. */
+function buildingLabels(
+  layout: BuildingLayout,
+  activeFloor: number | null,
+  bubbleUnitId: string | null,
+): Label[] {
+  const top = (floor: number) => floorBase(floor) + SLAB + WALL_HEIGHT;
+  const labels = layout.units
+    .filter((unit) => unit.floor === activeFloor)
+    .map((unit): Label => ({
+      id: unit.unitId,
+      position: [unit.x, top(unit.floor), unit.z],
+      content: (
+        <span
+          className="block text-center text-[11px] leading-tight font-semibold whitespace-nowrap select-none"
+          style={{ color: TYPOLOGY_COLORS[unit.typology].text }}
+        >
+          {unit.typology}
+          <span className="block text-[10px] font-normal">{formatArea(unit.area)}</span>
+        </span>
+      ),
+    }));
+  const hovered = layout.units.find((unit) => unit.unitId === bubbleUnitId);
+  if (hovered) {
+    labels.push({
+      id: "hovered",
+      position: [hovered.x, top(hovered.floor) + 1.6, hovered.z],
+      content: (
+        <span className="block rounded-md bg-ink px-2 py-1 text-xs font-medium whitespace-nowrap text-white shadow-lg">
+          {hovered.label} · {hovered.typology} · {formatArea(hovered.area)}
+        </span>
+      ),
+    });
+  }
+  return labels;
+}
+
 export default function Viewer({
   ref,
   onClearSelection,
   ...model
 }: BuildingModelProps & { ref?: Ref<ViewerHandle>; onClearSelection: () => void }) {
-  const { width, depth, height } = model.layout.size;
+  const { layout, activeFloor } = model;
+  const { width, depth, height } = layout.size;
   const reach = Math.hypot(width, depth, height) / 2 + 14;
+  const [hoveredUnitId, setHoveredUnitId] = useState<string | null>(null);
+  const labelElements = useRef(new Map<string, HTMLElement>());
+  // Le logement sélectionné a déjà sa fiche : pas de bulle en double.
+  const bubbleUnitId = hoveredUnitId === model.selectedUnitId ? null : hoveredUnitId;
+  const labels = useMemo(
+    () => buildingLabels(layout, activeFloor, bubbleUnitId),
+    [layout, activeFloor, bubbleUnitId],
+  );
 
   return (
-    <Canvas
-      // `flat` : pas de correction de teinte, les couleurs restent celles de la légende.
-      flat
-      shadows="percentage"
-      // N'affiche une image que si quelque chose change : économise la batterie.
-      frameloop="demand"
-      dpr={[1, 2]}
-      camera={{ fov: 32, near: 1, far: 2500, position: [40, 30, 60] }}
-      onPointerMissed={(event) => event.type === "click" && onClearSelection()}
-      role="img"
-      aria-label="Maquette 3D du bâtiment. Le tableau « Logements » donne accès aux mêmes informations au clavier."
-    >
-      <color attach="background" args={["#eef2f6"]} />
-      <hemisphereLight args={["#ffffff", "#cfd8e3", 1.7]} />
-      <directionalLight
-        position={[-reach * 0.55, reach * 1.15, reach * 0.9]}
-        intensity={2.1}
-        castShadow
-        shadow-mapSize={[2048, 2048]}
-        shadow-camera-left={-reach}
-        shadow-camera-right={reach}
-        shadow-camera-top={reach}
-        shadow-camera-bottom={-reach}
-        shadow-camera-far={reach * 4}
-        shadow-bias={-0.0004}
-        shadow-normalBias={0.06}
-      />
-      <Surroundings layout={model.layout} />
-      <BuildingModel {...model} />
-      <CameraRig ref={ref} layout={model.layout} activeFloor={model.activeFloor} />
-    </Canvas>
+    <div className="relative h-full" style={{ cursor: hoveredUnitId ? "pointer" : "grab" }}>
+      <Canvas
+        // `flat` : pas de correction de teinte, les couleurs restent celles de la légende.
+        flat
+        shadows="percentage"
+        // N'affiche une image que si quelque chose change : économise la batterie.
+        frameloop="demand"
+        dpr={[1, 2]}
+        camera={{ fov: 32, near: 1, far: 2500, position: [40, 30, 60] }}
+        onPointerMissed={(event) => event.type === "click" && onClearSelection()}
+        role="img"
+        aria-label="Maquette 3D du bâtiment. Le tableau « Logements » donne accès aux mêmes informations au clavier."
+      >
+        <color attach="background" args={["#eef2f6"]} />
+        <hemisphereLight args={["#ffffff", "#cfd8e3", 1.7]} />
+        <directionalLight
+          position={[-reach * 0.55, reach * 1.15, reach * 0.9]}
+          intensity={2.1}
+          castShadow
+          shadow-mapSize={[2048, 2048]}
+          shadow-camera-left={-reach}
+          shadow-camera-right={reach}
+          shadow-camera-top={reach}
+          shadow-camera-bottom={-reach}
+          shadow-camera-far={reach * 4}
+          shadow-bias={-0.0004}
+          shadow-normalBias={0.06}
+        />
+        <Surroundings layout={layout} />
+        <BuildingModel {...model} hoveredUnitId={hoveredUnitId} onHoverUnit={setHoveredUnitId} />
+        <CameraRig ref={ref} layout={layout} activeFloor={activeFloor} />
+        <LabelProjector labels={labels} elements={labelElements} />
+      </Canvas>
+      <LabelLayer labels={labels} elements={labelElements} />
+    </div>
   );
 }

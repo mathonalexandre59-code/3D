@@ -1,11 +1,10 @@
 "use client";
 
-import { Edges, Html, useCursor } from "@react-three/drei";
-import { memo, useMemo, useState } from "react";
+import { Edges } from "@react-three/drei";
+import { memo, useMemo } from "react";
 import { Color } from "three";
 import { COMMON_COLOR, TYPOLOGY_COLORS } from "@/components/typology-colors";
 import type { BuildingLayout, Cage, PlacedUnit } from "@/domain/building";
-import { formatArea } from "@/domain/program";
 import { SLAB, WALL_HEIGHT, floorBase, floorDetails, roofBoxes } from "./geometry";
 import { InstancedBoxes } from "./instanced-boxes";
 
@@ -18,16 +17,18 @@ const faded = (color: string) => `#${new Color(color).lerp(new Color("#e8edf3"),
 const UnitVolume = memo(function UnitVolume({
   unit,
   selected,
+  hovered,
   muted,
   onSelect,
+  onHover,
 }: {
   unit: PlacedUnit;
   selected: boolean;
+  hovered: boolean;
   muted: boolean;
   onSelect: (unitId: string) => void;
+  onHover: (unitId: string | null) => void;
 }) {
-  const [hovered, setHovered] = useState(false);
-  useCursor(hovered);
   const fill = TYPOLOGY_COLORS[unit.typology].fill;
   const y = floorBase(unit.floor) + SLAB + WALL_HEIGHT / 2;
 
@@ -38,9 +39,9 @@ const UnitVolume = memo(function UnitVolume({
       receiveShadow
       onPointerOver={(event) => {
         event.stopPropagation();
-        setHovered(true);
+        onHover(unit.unitId);
       }}
-      onPointerOut={() => setHovered(false)}
+      onPointerOut={() => onHover(null)}
       onClick={(event) => {
         event.stopPropagation();
         // `delta` mesure le déplacement de la souris : on ignore les rotations de la maquette.
@@ -55,50 +56,27 @@ const UnitVolume = memo(function UnitVolume({
         emissiveIntensity={selected ? 0.42 : hovered ? 0.22 : 0}
       />
       {selected && <Edges scale={1.004} color="#0e1b2e" lineWidth={3} />}
-      {hovered && !selected && (
-        <Html center position={[0, WALL_HEIGHT / 2 + 0.9, 0]} zIndexRange={[20, 10]} className="pointer-events-none">
-          <span className="rounded-md bg-ink px-2 py-1 text-xs font-medium whitespace-nowrap text-white shadow-lg">
-            {unit.label} · {unit.typology} · {formatArea(unit.area)}
-          </span>
-        </Html>
-      )}
     </mesh>
   );
 });
-
-function UnitLabel({ unit }: { unit: PlacedUnit }) {
-  return (
-    <Html
-      center
-      position={[unit.x, floorBase(unit.floor) + SLAB + WALL_HEIGHT + 0.05, unit.z]}
-      zIndexRange={[9, 0]}
-      className="pointer-events-none"
-    >
-      <span
-        className="block text-center text-[11px] leading-tight font-semibold whitespace-nowrap select-none"
-        style={{ color: TYPOLOGY_COLORS[unit.typology].text }}
-      >
-        {unit.typology}
-        <span className="block text-[10px] font-normal">{formatArea(unit.area)}</span>
-      </span>
-    </Html>
-  );
-}
 
 const Floor = memo(function Floor({
   layout,
   floor,
   muted,
-  labelled,
   selectedUnitId,
+  hoveredUnitId,
   onSelectUnit,
+  onHoverUnit,
 }: {
   layout: BuildingLayout;
   floor: number;
   muted: boolean;
-  labelled: boolean;
+  /** `null` si le logement concerné est à un autre niveau : évite de redessiner celui-ci. */
   selectedUnitId: string | null;
+  hoveredUnitId: string | null;
   onSelectUnit: (unitId: string) => void;
+  onHoverUnit: (unitId: string | null) => void;
 }) {
   const details = useMemo(() => floorDetails(layout, floor), [layout, floor]);
   const units = useMemo(() => layout.units.filter((u) => u.floor === floor), [layout, floor]);
@@ -111,10 +89,11 @@ const Floor = memo(function Floor({
           unit={unit}
           muted={muted}
           selected={unit.unitId === selectedUnitId}
+          hovered={unit.unitId === hoveredUnitId}
           onSelect={onSelectUnit}
+          onHover={onHoverUnit}
         />
       ))}
-      {labelled && units.map((unit) => <UnitLabel key={unit.unitId} unit={unit} />)}
 
       <InstancedBoxes boxes={details.slabs} castShadow receiveShadow>
         <meshStandardMaterial color={WHITE} roughness={0.95} />
@@ -176,8 +155,16 @@ export interface BuildingModelProps {
   onSelectUnit: (unitId: string) => void;
 }
 
-export function BuildingModel(props: BuildingModelProps) {
-  const { layout, hiddenFloors, activeFloor, selectedUnitId, onSelectUnit } = props;
+export function BuildingModel(
+  props: BuildingModelProps & {
+    hoveredUnitId: string | null;
+    onHoverUnit: (unitId: string | null) => void;
+  },
+) {
+  const { layout, hiddenFloors, activeFloor, selectedUnitId, hoveredUnitId } = props;
+  const floorOf = useMemo(() => new Map(layout.units.map((u) => [u.unitId, u.floor])), [layout]);
+  const ifOnFloor = (unitId: string | null, floor: number) =>
+    unitId !== null && floorOf.get(unitId) === floor ? unitId : null;
   const isVisible = (floor: number) =>
     !hiddenFloors.has(floor) && (activeFloor === null || floor <= activeFloor);
 
@@ -191,9 +178,10 @@ export function BuildingModel(props: BuildingModelProps) {
             layout={layout}
             floor={floor}
             muted={activeFloor !== null && floor < activeFloor}
-            labelled={floor === activeFloor}
-            selectedUnitId={selectedUnitId}
-            onSelectUnit={onSelectUnit}
+            selectedUnitId={ifOnFloor(selectedUnitId, floor)}
+            hoveredUnitId={ifOnFloor(hoveredUnitId, floor)}
+            onSelectUnit={props.onSelectUnit}
+            onHoverUnit={props.onHoverUnit}
           />
         ) : null,
       )}

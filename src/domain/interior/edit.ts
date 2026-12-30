@@ -17,6 +17,7 @@ import {
   sectionsOf,
   solidsOf,
   spanOf,
+  voidsOf,
   wallArea,
   wallOf,
   type Area,
@@ -76,6 +77,13 @@ export function wallRange(plan: Interior, shell: Size, wallId: string): [number,
   const below = (v: number) => (high = Math.min(high, v));
   const doors = placeDoors(plan);
 
+  // Les limites d'un logement redessiné arrêtent une cloison comme le ferait un mur.
+  for (const v of voidsOf(plan)) {
+    const [a, b, from, to] = span.vertical ? [v.x0, v.x1, v.y0, v.y1] : [v.y0, v.y1, v.x0, v.x1];
+    if (to <= span.from + TOUCH || from >= span.to - TOUCH) continue;
+    if (b < span.line + TOUCH) above(b + MIN_GAP);
+    else if (a > span.line - TOUCH) below(a - MIN_GAP);
+  }
   for (const other of plan.walls) {
     if (other.id === wall.id) continue;
     const o = spanOf(other);
@@ -176,7 +184,11 @@ function stops(plan: Interior, shell: Size, vertical: boolean, line: number, exc
     const o = spanOf(w);
     return w.id !== except && o.vertical !== vertical && o.from - TOUCH <= line && line <= o.to + TOUCH ? [o.line] : [];
   });
-  return [0, reachOf(shell, vertical), ...crossing];
+  const outline = voidsOf(plan).flatMap((v) => {
+    const [a, b, from, to] = vertical ? [v.y0, v.y1, v.x0, v.x1] : [v.x0, v.x1, v.y0, v.y1];
+    return line > from - TOUCH && line < to + TOUCH ? [a, b] : [];
+  });
+  return [0, reachOf(shell, vertical), ...outline, ...crossing];
 }
 const snapTo = (value: number, targets: readonly number[], reach = SNAP) => {
   const best = targets.reduce((a, b) => (Math.abs(b - value) < Math.abs(a - value) ? b : a), Infinity);
@@ -202,19 +214,22 @@ const overlapsParallel = (plan: Interior, span: Span, except?: string) =>
     return w.id !== except && o.vertical === span.vertical && Math.abs(o.line - span.line) < 0.2 && o.from < span.to - TOUCH && o.to > span.from + TOUCH;
   });
 
-/** Aligne un tracé à main levée sur les murs existants. Sert aussi d'aperçu pendant le dessin. */
-export function snapSpan(plan: Interior, shell: Size, a: Point, b: Point): Span {
+/**
+ * Aligne un tracé à main levée sur les murs existants. Sert aussi d'aperçu pendant le dessin.
+ * `fine` : on suit un plan importé, à qui l'alignement ne doit pas se substituer.
+ */
+export function snapSpan(plan: Interior, shell: Size, a: Point, b: Point, fine = false): Span {
   const vertical = Math.abs(b.y - a.y) > Math.abs(b.x - a.x);
   const limit = limitOf(shell, vertical);
   const ends = plan.walls.flatMap((w) => {
     const o = spanOf(w);
     return o.vertical === vertical ? [o.line] : [o.from, o.to];
   });
-  const line = cm(clamp(snapTo(vertical ? a.x : a.y, ends, 0.12), 0.2, limit - 0.2));
+  const line = cm(clamp(snapTo(vertical ? a.x : a.y, ends, fine ? 0.04 : 0.12), 0.2, limit - 0.2));
   const [p, q] = vertical ? [a.y, b.y] : [a.x, b.x];
   const targets = stops(plan, shell, vertical, line);
   const reach = reachOf(shell, vertical);
-  const place = (v: number) => cm(clamp(snapTo(v, targets, 0.3), 0, reach));
+  const place = (v: number) => cm(clamp(snapTo(v, targets, fine ? 0.15 : 0.3), 0, reach));
   const [from, to] = [place(Math.min(p, q)), place(Math.max(p, q))];
   return { vertical, line, from, to };
 }
@@ -496,7 +511,7 @@ export function moveFixture(plan: Interior, shell: Size, fixtureId: string, poin
   if (!fixture) return plan;
   let { x, y } = { x: clamp(point.x, fixture.width / 2, shell.width - fixture.width / 2), y: clamp(point.y, fixture.depth / 2, shell.depth - fixture.depth / 2) };
   if (attracted) {
-    const walls = plan.walls.map(wallArea);
+    const walls = [...plan.walls.map(wallArea), ...voidsOf(plan)];
     const a = fixtureArea({ ...fixture, x, y });
     const lines = (axis: "x" | "y") => {
       const [low, high] = axis === "x" ? [a.x0, a.x1] : [a.y0, a.y1];

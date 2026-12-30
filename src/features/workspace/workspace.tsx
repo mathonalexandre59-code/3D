@@ -20,8 +20,8 @@ import { describeUnitChanges, unitChanges } from "@/domain/changes";
 import type { ProjectDocument } from "@/domain/documents";
 import type { MarketProfile } from "@/domain/market";
 import { scanProgram, type DesignSettings } from "@/domain/design";
-import { interiorOf, roomsOf, type Interior } from "@/domain/interior";
-import { checkProgram, computeMetrics } from "@/domain/program";
+import { interiorOf, isSurveyed, roomsOf, type Interior, type Surveyed } from "@/domain/interior";
+import { checkProgram, computeMetrics, type Typology } from "@/domain/program";
 import {
   actionTo,
   activeRevisionIds,
@@ -38,6 +38,7 @@ import { AssistantPanel } from "../assistant/assistant-panel";
 import { useConversation } from "../assistant/use-conversation";
 import { RulesDialog } from "../design/rules-dialog";
 import { DocumentView } from "../documents/document-view";
+import type { SheetChoice } from "../documents/plan-viewer";
 import { useDocuments } from "../documents/use-documents";
 import { Inspector } from "../interior/inspector";
 import { MarketView } from "../market/market-view";
@@ -45,6 +46,8 @@ import { useMarket } from "../market/use-market";
 import { StudioPanel } from "../interior/studio";
 import { isOpen, useStudio, type StudioMode } from "../interior/use-studio";
 import { ScenarioComparison, type ComparedScenario } from "../scenarios/scenario-comparison";
+import { SurveyView } from "../survey/survey-view";
+import { useSurvey } from "../survey/use-survey";
 import { useWebgl } from "../viewer3d/use-webgl";
 import { ViewerPanel } from "../viewer3d/viewer-panel";
 import { DataPanel } from "./data-panel";
@@ -65,11 +68,14 @@ type Tab = (typeof TABS)[number]["id"];
 type View = { type: "current" } | { type: "preview"; id: string } | { type: "version"; revision: ProgramRevision };
 const CURRENT: View = { type: "current" };
 
-/** Ce qui recouvre la maquette : la comparaison des scénarios, l'analyse de marché, ou un plan importé. */
-type Overlay = { type: "comparison" } | { type: "market" } | { type: "document"; id: string };
+/** Ce qui recouvre la maquette : la comparaison des scénarios, l'analyse de marché, un plan importé, ou le calque où l'on redessine un logement. */
+type Overlay = { type: "comparison" } | { type: "market" } | { type: "document"; id: string } | { type: "survey" };
 
-/** Un autre logement, le bâtiment (`null`) ou la liste des projets. */
-type Destination = { unitId: string | null; mode?: StudioMode } | "projects";
+/** Un travail non enregistré que l'on s'apprête à perdre, et ce que l'on fera ensuite. */
+interface Leaving {
+  work: "interior" | "survey";
+  next: () => void;
+}
 
 /**
  * Écran principal : conversation, maquette et données.
@@ -140,10 +146,16 @@ export function Workspace({
   }, [expanded]);
 
   const documents = useDocuments({ projectId: project.id, initialDocuments, canSave });
-  const openDocument = (overlay?.type === "document" && documents.documents.find((d) => d.id === overlay.id)) || null;
+  const findDocument = (id: string | undefined) => documents.documents.find((d) => d.id === id) ?? null;
+  const openDocument = overlay?.type === "document" ? findDocument(overlay.id) : null;
+  const survey = useSurvey();
+  const { draft: surveyDraft } = survey;
+  const surveyDocument = findDocument(surveyDraft?.document.id);
+  // Tant que l'on corrige le relevé d'un logement, le calque reste devant lui.
+  const surveying = surveyDocument !== null && (overlay?.type === "survey" || (overlay === null && surveyDraft!.unitId !== null && view.type === "current"));
   useUrlParam("plan", openDocument?.id ?? null, canSave);
   /** Vrai quand la maquette est visible. Un plan supprimé lui rend la place. */
-  const showsModel = !comparing && !showsMarket && !openDocument;
+  const showsModel = !comparing && !showsMarket && !openDocument && !surveying;
 
   /** Montre un programme dans la maquette, à la place de la comparaison ou d'un plan. */
   const showModel = useCallback((next: View = CURRENT) => {
@@ -167,8 +179,7 @@ export function Workspace({
   const [chosenFloor, setChosenFloor] = useState<number | null>(null);
   const [hiddenFloors, setHiddenFloors] = useState<ReadonlySet<number>>(new Set());
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
-  /** Où aller une fois le brouillon abandonné. */
-  const [leavingTo, setLeavingTo] = useState<Destination | null>(null);
+  const [leaving, setLeaving] = useState<Leaving | null>(null);
   const router = useRouter();
   const [studioError, setStudioError] = useState<string | null>(null);
 
@@ -188,13 +199,13 @@ export function Workspace({
     roomId: interior.selection?.type === "room" ? interior.selection.id : null,
   };
   // Fermer l'onglet ou recharger la page : le navigateur demande confirmation.
-  const { dirty } = studio;
+  const unsaved = studio.dirty || survey.hasWork;
   useEffect(() => {
-    if (!dirty) return;
+    if (!unsaved) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [dirty]);
+  }, [unsaved]);
 
   /** Le rappel n'est utile qu'au premier geste. */
   function withReminder(text: string, separator: string): string {
@@ -265,6 +276,7 @@ export function Workspace({
   const layout = useMemo(() => layoutBuilding(program), [program]);
   const alerts = useMemo(() => scanProgram(program, layout), [program, layout]);
   const arrangedUnitIds = useMemo(() => new Set(program.plans.flatMap((p) => p.unitIds)), [program]);
+  const savedUnitIds = useMemo(() => new Set(revision.program.plans.flatMap((p) => p.unitIds)), [revision.program]);
   const activeIds = useMemo(() => activeRevisionIds(history, revision), [history, revision]);
 
   // L'étage étudié peut ne pas exister dans tous les programmes que l'on compare.
@@ -357,11 +369,65 @@ export function Workspace({
     studio.open(unitId, mode);
     setTab("model");
   };
+  /** Abandonne le relevé en cours, après confirmation s'il contient un travail. */
+  const leaveSurvey = (next: () => void) => {
+    const run = () => {
+      survey.close();
+      next();
+    };
+    if (survey.hasWork) setLeaving({ work: "survey", next: run });
+    else run();
+  };
   /** Demande confirmation si le brouillon serait perdu. */
   const leaveStudio = (unitId: string | null, mode?: StudioMode) => {
-    if (studio.dirty && unitId !== studio.unitId) setLeavingTo({ unitId, mode });
+    const isOther = unitId !== studio.unitId;
+    // La correction d'un relevé fait partie du logement ouvert.
+    if (isOther && surveyDraft?.unitId) return leaveSurvey(() => goToUnit(unitId, mode));
+    if (isOther && studio.dirty) setLeaving({ work: "interior", next: () => goToUnit(unitId, mode) });
     else goToUnit(unitId, mode);
   };
+
+  // ───────────── Redessiner un logement sur un plan importé ─────────────
+
+  const openSurvey = () => {
+    setView(CURRENT);
+    setOverlay({ type: "survey" });
+    setTab("model");
+  };
+  const traceOn = (document: ProjectDocument, sheet: SheetChoice) => {
+    if (surveyDraft?.document.id === document.id && surveyDraft.unitId === null && survey.hasWork) return openSurvey();
+    leaveSurvey(() => {
+      survey.start({ id: document.id, name: document.name }, sheet);
+      openSurvey();
+    });
+  };
+  const reviseSurvey = (unitId: string, plan: Surveyed) =>
+    leaveSurvey(() => {
+      survey.revise(unitId, plan);
+      openSurvey();
+    });
+  /** Le calque est terminé : la suite se dessine dans le logement. */
+  const finishTracing = (plan: Surveyed, unitId: string, typology: Typology) => {
+    const isRevision = surveyDraft?.unitId === unitId;
+    const enter = () => {
+      if (isRevision) studio.edit(plan);
+      else {
+        goToUnit(unitId, "plan");
+        studio.begin(unitId, plan, typology);
+      }
+      survey.close();
+      setOverlay(null);
+      setTab("model");
+    };
+    if (studio.dirty && !isRevision) setLeaving({ work: "interior", next: enter });
+    else enter();
+  };
+  const closeTracing = () => {
+    const { id } = surveyDocument!;
+    if (surveyDraft!.unitId) leaveSurvey(() => setOverlay(null));
+    else setOverlay({ type: "document", id });
+  };
+
   const stepUnit = (direction: 1 | -1) => {
     const units = currentLayout.units;
     const index = units.findIndex((u) => u.unitId === studio.unitId);
@@ -448,6 +514,11 @@ export function Workspace({
     }
   }
 
+  /** Le logement ouvert, si son relevé peut être corrigé sur le plan importé. */
+  const revisable =
+    interior && isSurveyed(interior.settled) && findDocument(interior.settled.survey.document.id)
+      ? { unitId: interior.shell.unitId, plan: interior.settled }
+      : null;
   const undo = undoTarget(history, revision);
   const undoLast =
     undo &&
@@ -468,8 +539,8 @@ export function Workspace({
         undo={undo}
         redo={redo}
         onLeave={() => {
-          if (dirty) setLeavingTo("projects");
-          return !dirty;
+          if (unsaved) setLeaving({ work: studio.dirty ? "interior" : "survey", next: () => router.push("/") });
+          return !unsaved;
         }}
         onOpenScenario={(id) => void openScenario(id)}
         onDuplicate={() => void duplicate()}
@@ -482,8 +553,8 @@ export function Workspace({
       <div
         className={clsx(
           "grid min-h-0 flex-1",
-          // La comparaison prend aussi la place des données, qu'elle contient déjà.
-          expanded ? "lg:grid-cols-1" : comparing ? "lg:grid-cols-[20.5rem_1fr]" : "lg:grid-cols-[20.5rem_1fr_21.5rem]",
+          // La comparaison prend aussi la place des données, qu'elle contient déjà ; le calque a besoin de place.
+          expanded ? "lg:grid-cols-1" : comparing || surveying ? "lg:grid-cols-[20.5rem_1fr]" : "lg:grid-cols-[20.5rem_1fr_21.5rem]",
         )}
       >
         <aside aria-label="Assistant" className={clsx("min-h-0 border-line bg-surface lg:border-r", expanded ? "lg:hidden" : "lg:block", tab !== "assistant" && "hidden")}>
@@ -528,7 +599,28 @@ export function Workspace({
             {/* Par-dessus la maquette, qui reste chargée : on y revient aussitôt. */}
             {openDocument && (
               <div className="absolute inset-0 z-10">
-                <DocumentView document={openDocument} documents={documents} onClose={() => showModel(view)} />
+                <DocumentView
+                  key={openDocument.id}
+                  document={openDocument}
+                  documents={documents}
+                  resumes={surveyDraft?.document.id === openDocument.id && surveyDraft.unitId === null && survey.hasWork}
+                  onTrace={(sheet) => traceOn(openDocument, sheet)}
+                  onClose={() => showModel(view)}
+                />
+              </div>
+            )}
+            {surveying && (
+              <div className="absolute inset-0 z-10">
+                <SurveyView
+                  survey={{ ...survey, draft: surveyDraft! }}
+                  document={surveyDocument}
+                  documents={documents}
+                  units={currentLayout.units}
+                  arrangedUnitIds={savedUnitIds}
+                  suggestedUnitId={selectedUnitId}
+                  onClose={closeTracing}
+                  onDone={finishTracing}
+                />
               </div>
             )}
             {comparing && (
@@ -566,11 +658,16 @@ export function Workspace({
               <div className="absolute inset-0 z-10">
                 <StudioPanel
                   studio={interior}
+                  documents={documents}
                   similarCount={similarUnits.length}
                   busy={busy}
                   error={studioError}
                   webgl={webgl === true}
                   onSave={(toSimilar) => void saveInterior(interior.settled, toSimilar)}
+                  onFinish={(toSimilar) => {
+                    const { settled } = interior;
+                    if (isSurveyed(settled)) void saveInterior({ ...settled, survey: { ...settled.survey, finished: true } }, toSimilar);
+                  }}
                   onClose={() => leaveStudio(null)}
                   onStep={stepUnit}
                 />
@@ -597,7 +694,7 @@ export function Workspace({
         </main>
         <aside
           aria-label="Données du projet"
-          className={clsx("min-h-0 border-line bg-surface lg:border-l", comparing || expanded ? "lg:hidden" : "lg:block", tab !== "data" && "hidden")}
+          className={clsx("min-h-0 border-line bg-surface lg:border-l", comparing || surveying || expanded ? "lg:hidden" : "lg:block", tab !== "data" && "hidden")}
         >
           {interior ? (
             <Inspector
@@ -607,6 +704,7 @@ export function Workspace({
               onApplyToSimilar={() => void saveInterior(interior.settled, true)}
               onShowPlan={() => setTab("model")}
               onOpenRules={() => setEditsRules(true)}
+              onReviseSurvey={revisable && (() => reviseSurvey(revisable.unitId, revisable.plan))}
             />
           ) : (
             <DataPanel
@@ -658,20 +756,21 @@ export function Workspace({
       </div>
 
       <ConfirmDialog
-        open={leavingTo !== null}
-        onClose={() => setLeavingTo(null)}
-        title="Quitter sans enregistrer ?"
-        cancelLabel="Continuer l'aménagement"
+        open={leaving !== null}
+        onClose={() => setLeaving(null)}
+        title={leaving?.work === "survey" ? "Abandonner ce relevé ?" : "Quitter sans enregistrer ?"}
+        cancelLabel={leaving?.work === "survey" ? "Continuer le relevé" : "Continuer l'aménagement"}
         confirmLabel="Quitter sans enregistrer"
         pendingLabel="Fermeture…"
         onConfirm={async () => {
-          studio.discard();
-          if (leavingTo === "projects") router.push("/");
-          else goToUnit(leavingTo?.unitId ?? null, leavingTo?.mode);
+          if (leaving?.work === "interior") studio.discard();
+          leaving?.next();
           return {};
         }}
       >
-        Les modifications faites dans le logement {shell?.label} ne sont pas enregistrées. Elles seront perdues.
+        {leaving?.work === "survey"
+          ? "Ce que vous avez tracé sur le plan importé n'est pas enregistré, et sera perdu."
+          : `Les modifications faites dans le logement ${shell?.label} ne sont pas enregistrées. Elles seront perdues.`}
       </ConfirmDialog>
 
       <RulesDialog open={editsRules} design={revision.program.design} onClose={() => setEditsRules(false)} onSave={saveRules} />

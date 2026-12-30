@@ -115,6 +115,58 @@ export const fixtureSchema = z.object({
 });
 export type Fixture = z.infer<typeof fixtureSchema>;
 
+const pagePoint = z.object({ x: z.number().min(-50_000).max(50_000), y: z.number().min(-50_000).max(50_000) });
+/** La plus petite partie que l'on puisse retirer du contour. */
+export const MIN_VOID = 0.1;
+/** La plus petite largeur d'une ouverture. */
+export const MIN_OPENING = 0.3;
+
+/** Une ouverture relevée sur le plan importé : sa place et sa largeur viennent du tracé. */
+export const surveyOpeningSchema = z.object({
+  id,
+  kind: z.enum(["window", "french", "entrance"]),
+  /** Le côté vers lequel elle s'ouvre, dehors : front en haut du plan, back en bas. */
+  side: z.enum(["front", "back", "left", "right"]),
+  /** Retrait du mur qui la porte, par rapport au bord du logement. 0 sauf dans un décrochement. */
+  inset: position,
+  /** Centre, le long du mur. */
+  at: position,
+  width: z.number().min(MIN_OPENING).max(20),
+  /** Hauteurs du bas et de l'ouverture. Un plan vu de dessus ne les donne pas. */
+  bottom: z.number().min(0).max(3),
+  height: z.number().min(MIN_OPENING).max(4),
+  /** Faux tant que les hauteurs sont celles, supposées, de l'application. */
+  heightGiven: z.boolean(),
+});
+export type SurveyOpening = z.infer<typeof surveyOpeningSchema>;
+
+/**
+ * Le relevé d'un logement sur un plan importé. L'application n'y lit rien : l'échelle vient de deux
+ * points et de la distance donnés par l'utilisateur, tout le reste de ses tracés.
+ *
+ * Les points `a`, `b` et `origin` sont en unités de la page affichée (`rotation` comprise).
+ */
+export const surveySchema = z.object({
+  document: z.object({ id: z.string().min(1).max(64), name: z.string().min(1).max(120) }),
+  page: z.number().int().min(1).max(5000),
+  /** Quarts de tour donnés à la page pour la lire. */
+  rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
+  scale: z.object({ a: pagePoint, b: pagePoint, meters: z.number().min(0.5).max(500) }),
+  /** Inclinaison des murs sur la page, en degrés : un plan numérisé est rarement droit. */
+  angle: z.number().min(-45).max(45),
+  /** Le coin haut gauche du logement, sur la page redressée. */
+  origin: pagePoint,
+  /** Parties du rectangle qui ne sont pas dans le logement : palier, gaine, loggia, voisin. */
+  voids: z.array(z.object({ x0: position, y0: position, x1: position, y1: position })).max(8),
+  openings: z.array(surveyOpeningSchema).max(40),
+  /**
+   * Vrai quand l'utilisateur a fini de relever l'existant. Avant, un changement corrige le relevé ;
+   * après, c'est un projet, que les règles contrôlent et dont les travaux se comptent.
+   */
+  finished: z.boolean(),
+});
+export type Survey = z.infer<typeof surveySchema>;
+
 export const interiorSchema = z.object({
   /** Dimensions du logement pour lequel le plan a été dessiné. Il est adapté si elles changent. */
   width: z.number().positive().max(500),
@@ -127,6 +179,8 @@ export const interiorSchema = z.object({
   items: z.array(itemSchema).max(150),
   /** Poteaux et gaines. `default([])` : les plans enregistrés avant leur arrivée restent lisibles. */
   fixtures: z.array(fixtureSchema).max(20).default([]),
+  /** Présent si le logement a été redessiné sur un plan importé : son enveloppe est alors la sienne. */
+  survey: surveySchema.optional(),
 });
 export type Interior = z.infer<typeof interiorSchema>;
 

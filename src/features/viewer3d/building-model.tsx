@@ -20,13 +20,13 @@ const UnitVolume = memo(function UnitVolume({
   selected,
   hovered,
   muted,
-  open,
+  shape,
   onSelect,
   onHover,
 }: {
   unit: PlacedUnit;
-  /** Vrai si l'on voit l'intérieur : il ne reste du volume que le sol. */
-  open: boolean;
+  /** « open » : on voit l'intérieur, il ne reste du volume que le sol. « cut » : plein, à la hauteur des murs coupés. */
+  shape: "whole" | "open" | "cut";
   selected: boolean;
   hovered: boolean;
   muted: boolean;
@@ -34,7 +34,8 @@ const UnitVolume = memo(function UnitVolume({
   onHover: (unitId: string | null) => void;
 }) {
   const fill = TYPOLOGY_COLORS[unit.typology].fill;
-  const height = open ? 0.03 : WALL_HEIGHT;
+  const open = shape === "open";
+  const height = { whole: WALL_HEIGHT, open: 0.03, cut: INTERIOR_CUT }[shape];
   const y = floorBase(unit.floor) + SLAB + height / 2;
 
   return (
@@ -79,7 +80,7 @@ const Floor = memo(function Floor({
   layout: BuildingLayout;
   floor: number;
   muted: boolean;
-  /** Les logements meublés de ce niveau, ou `null` pour des volumes pleins. */
+  /** Les logements meublés de ce niveau, ou `null` pour des volumes pleins. Un logement absent de la liste reste plein. */
   interiors: readonly UnitInterior[] | null;
   highlightedUnitIds: ReadonlySet<string> | null;
   /** `null` si le logement concerné est à un autre niveau : évite de redessiner celui-ci. */
@@ -95,6 +96,7 @@ const Floor = memo(function Floor({
   }, [layout, floor, isOpen]);
   const units = useMemo(() => layout.units.filter((u) => u.floor === floor), [layout, floor]);
 
+  const opened = new Set(interiors?.map((i) => i.shell.unitId));
   const isMuted = (unitId: string) => muted || (highlightedUnitIds !== null && !highlightedUnitIds.has(unitId));
   const colorOf = (unitId: string) => {
     const { fill } = TYPOLOGY_COLORS[units.find((u) => u.unitId === unitId)!.typology];
@@ -108,7 +110,7 @@ const Floor = memo(function Floor({
         <UnitVolume
           key={unit.unitId}
           unit={unit}
-          open={isOpen}
+          shape={!isOpen ? "whole" : opened.has(unit.unitId) ? "open" : "cut"}
           muted={isMuted(unit.unitId)}
           selected={unit.unitId === selectedUnitId}
           hovered={unit.unitId === hoveredUnitId}

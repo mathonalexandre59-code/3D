@@ -12,8 +12,8 @@ import { LevelIcon } from "./level-icon";
 
 /** Ce que l'application a vérifié sur ce plan, ce qu'elle sait de chaque élément, et ce qu'elle ne vérifie pas. */
 export function AnalysisTab({ studio, onOpenRules }: { studio: OpenStudio; onOpenRules: () => void }) {
-  const { findings, settled, shell, saved, rooms, dirty, blocking } = studio;
-  const areas = useMemo(() => (dirty ? compareAreas(saved, { shell, plan: settled }) : []), [dirty, saved, shell, settled]);
+  const { findings, settled, shell, saved, rooms, comparable, blocking } = studio;
+  const areas = useMemo(() => (comparable ? compareAreas(saved, { shell, plan: settled }) : []), [comparable, saved, shell, settled]);
   const groups = useMemo(() => inventoryOf({ shell, plan: settled }, rooms), [shell, settled, rooms]);
   const choose = (target: Finding["target"]) => {
     if (!target) return;
@@ -46,6 +46,11 @@ export function AnalysisTab({ studio, onOpenRules }: { studio: OpenStudio; onOpe
         Contrôle d&apos;un dessin simplifié. Il aide à concevoir et ne vaut jamais conformité : seuls des professionnels compétents peuvent la vérifier.
       </p>
 
+      {studio.tracing && (
+        <p className="mt-3 rounded-lg bg-tint px-3 py-2.5 text-sm">
+          Relevé en cours : ces remarques décrivent l&apos;existant et n&apos;empêchent pas d&apos;enregistrer.
+        </p>
+      )}
       {blocking.length > 0 && (
         <p role="status" className="mt-3 rounded-lg bg-danger-tint px-3 py-2.5 text-sm text-danger">
           Ce plan ne peut pas être enregistré : corrigez {blocking.length > 1 ? "les points bloquants" : "le point bloquant"} ou annulez le dernier geste.

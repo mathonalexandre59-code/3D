@@ -68,10 +68,16 @@ export function ViewerPanel(props: ViewerPanelProps) {
   const interiors = useMemo(
     () =>
       furnished && activeFloor !== null
-        ? layout.units.filter((u) => u.floor === activeFloor).flatMap((u) => interiorOf(program, u.unitId, layout) ?? [])
+        ? layout.units
+            .filter((u) => u.floor === activeFloor)
+            .flatMap((u) => interiorOf(program, u.unitId, layout) ?? [])
+            // Un logement redessiné a ses vraies dimensions : il n'entre pas dans un volume indicatif.
+            .filter(({ shell }) => shell.survey === null)
         : null,
     [furnished, activeFloor, layout, program],
   );
+  const redrawn = new Set(program.plans.filter((p) => p.plan.survey).flatMap((p) => p.unitIds));
+  const closed = furnished ? layout.units.filter((u) => u.floor === activeFloor && redrawn.has(u.unitId)).length : 0;
   const hasResidual = layout.commons.some((c) => c.kind === "residual");
 
   const fallback = (
@@ -136,7 +142,10 @@ export function ViewerPanel(props: ViewerPanelProps) {
 
       {webgl && (
         <div className="pointer-events-none absolute inset-x-3 bottom-3 z-30 flex items-end justify-between gap-3">
-          <p className="hidden text-xs text-ink-muted sm:block">Volumétrie indicative, générée à partir du programme.</p>
+          <p className="hidden max-w-md text-xs text-ink-muted sm:block">
+            Volumétrie indicative, générée à partir du programme.
+            {closed > 0 && ` ${closed === 1 ? "Un logement redessiné reste fermé ici : ouvrez-le" : `${closed} logements redessinés restent fermés ici : ouvrez-les`} pour les vraies dimensions.`}
+          </p>
           <div role="group" aria-label="Commandes de la maquette" className={clsx(floating, "pointer-events-auto ml-auto flex p-1")}>
             {activeFloor !== null && (
               <>

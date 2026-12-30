@@ -18,6 +18,7 @@ import {
   type Area,
   type Point,
 } from "./geometry";
+import { onOutline } from "./outline";
 import { roomsOf, within, type Room } from "./rooms";
 import type { FurnitureType, Interior, Item, Rotation, Wall } from "./schema";
 import { entranceOf, openingFront, openingPoint, windowsOf, type Shell } from "./shell";
@@ -49,15 +50,15 @@ const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const OPPOSITE: Record<Rotation, Rotation> = { 0: 180, 90: 270, 180: 0, 270: 90 };
 
 /** Les murs d'une pièce, vus de l'intérieur. Un mur porteur, plus épais, avance davantage dans la pièce. */
-export function facesOf(room: Pick<Room, "cells">, shell: Pick<Shell, "width" | "depth">, walls: readonly Wall[]): Face[] {
+export function facesOf(room: Pick<Room, "cells">, shell: Pick<Shell, "width" | "depth" | "voids">, walls: readonly Wall[]): Face[] {
   const faces: Face[] = [];
   const bearing = walls.filter((w) => w.role === "bearing").map((w) => ({ ...spanOf(w), half: thicknessOf(w) / 2 }));
   const halfAt = (vertical: boolean, line: number, middle: number) =>
     bearing.find((b) => b.vertical === vertical && Math.abs(b.line - line) <= TOUCH && b.from < middle && b.to > middle)?.half ?? WALL_THICKNESS / 2;
   const add = (rotation: Rotation, line: number, from: number, to: number, outside: Point) => {
     if (within(room.cells, outside)) return;
-    const limit = isTurned(rotation) ? shell.width : shell.depth;
-    const inset = line < TOUCH || line > limit - TOUCH ? 0 : halfAt(isTurned(rotation), line, (from + to) / 2);
+    const middle = (from + to) / 2;
+    const inset = onOutline(shell, isTurned(rotation), line, middle) ? 0 : halfAt(isTurned(rotation), line, middle);
     const inward = rotation === 0 || rotation === 270 ? 1 : -1;
     faces.push({ rotation, line: line + inward * inset, from, to });
   };

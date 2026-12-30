@@ -1,7 +1,7 @@
 "use client";
 
 import { clsx } from "clsx";
-import { ArrowLeftRight, Copy, Eraser, FlipHorizontal2, RotateCw, Sofa, SquareSplitHorizontal, Trash2 } from "lucide-react";
+import { ArrowLeftRight, Copy, Eraser, FlipHorizontal2, Layers, PenLine, RotateCw, Ruler, Sofa, SquareSplitHorizontal, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ORIGINS } from "@/domain/design";
 import {
@@ -66,6 +66,7 @@ export function Inspector({
   onApplyToSimilar,
   onShowPlan,
   onOpenRules,
+  onReviseSurvey,
 }: {
   studio: OpenStudio;
   /** Nombre d'autres logements du même modèle. */
@@ -75,6 +76,8 @@ export function Inspector({
   /** Sur téléphone, le plan est sur un autre écran que ce panneau. */
   onShowPlan: () => void;
   onOpenRules: () => void;
+  /** Rouvre le calque d'un logement redessiné. `null` si le plan importé a été supprimé. */
+  onReviseSurvey: (() => void) | null;
 }) {
   const { tab, setTab } = studio;
   const warnings = studio.findings.filter((f) => f.level !== "info").length;
@@ -107,7 +110,7 @@ export function Inspector({
       </div>
       <div id={`studio-panel-${tab}`} role="tabpanel" aria-labelledby={`studio-tab-${tab}`} className="min-h-0 flex-1 overflow-y-auto">
         {tab === "furnish" && <Catalogue studio={studio} />}
-        {tab === "rooms" && <RoomList studio={studio} similarCount={similarCount} onReset={onReset} onApplyToSimilar={onApplyToSimilar} />}
+        {tab === "rooms" && <RoomList studio={studio} similarCount={similarCount} onReset={onReset} onApplyToSimilar={onApplyToSimilar} onReviseSurvey={onReviseSurvey} />}
         {tab === "variants" && <VariantsTab studio={studio} onShowPlan={onShowPlan} />}
         {tab === "analysis" && <AnalysisTab studio={studio} onOpenRules={onOpenRules} />}
       </div>
@@ -505,10 +508,49 @@ function Catalogue({ studio }: { studio: OpenStudio }) {
   );
 }
 
-function RoomList({ studio, similarCount, onReset, onApplyToSimilar }: { studio: OpenStudio; similarCount: number; onReset: () => void; onApplyToSimilar: () => void }) {
+/** D'où vient un logement redessiné, et comment corriger son relevé. */
+function SurveyCard({ studio, onRevise }: { studio: OpenStudio; onRevise: (() => void) | null }) {
+  const { survey } = studio.shell;
+  if (!survey) return null;
+  const { tracing } = studio;
+  return (
+    <section aria-label="Relevé" className="border-b border-line px-5 py-4">
+      <h3 className="flex items-center gap-2 text-sm font-semibold">
+        <Layers className="size-4 text-ink-muted" aria-hidden />
+        {tracing ? "Relevé en cours" : "Logement redessiné"}
+      </h3>
+      <p className="mt-1 text-xs text-ink-soft">
+        D&apos;après « {survey.document.name} », avec l&apos;échelle et les tracés que vous avez donnés.{" "}
+        {tracing
+          ? "Tracez les cloisons, placez les portes, puis nommez chaque pièce. Terminez le relevé pour étudier des changements."
+          : "Vos modifications sont maintenant un projet, comparé à cet état existant."}
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Action icon={Ruler} disabled={!onRevise} onClick={() => onRevise?.()}>
+          Échelle, contour et ouvertures
+        </Action>
+        {!tracing && (
+          <Action icon={PenLine} onClick={() => studio.setFinished(false)}>
+            Reprendre le relevé
+          </Action>
+        )}
+      </div>
+      {!onRevise && <p className="mt-2 text-xs text-ink-muted">Le plan importé a été supprimé : l&apos;échelle et le contour ne se corrigent plus.</p>}
+    </section>
+  );
+}
+
+function RoomList({ studio, similarCount, onReset, onApplyToSimilar, onReviseSurvey }: {
+  studio: OpenStudio;
+  similarCount: number;
+  onReset: () => void;
+  onApplyToSimilar: () => void;
+  onReviseSurvey: (() => void) | null;
+}) {
   const { rooms, shell, saved, selection, select, customised, dirty } = studio;
   return (
     <div>
+      <SurveyCard studio={studio} onRevise={onReviseSurvey} />
       <ul className="px-3 py-3">
         {[...rooms]
           .sort((a, b) => b.area - a.area)
@@ -527,17 +569,23 @@ function RoomList({ studio, similarCount, onReset, onApplyToSimilar }: { studio:
             </li>
           ))}
         <li className="mt-1 flex justify-between border-t border-line px-2 pt-2.5 text-sm font-semibold">
-          <span>Surface habitable du programme</span>
+          <span>{shell.survey ? "Surface mesurée sur le relevé" : "Surface habitable du programme"}</span>
           <span className="tabular-nums">{formatArea(shell.area)}</span>
         </li>
       </ul>
       <p className="px-5 text-xs text-ink-muted">
-        Les surfaces des pièces sont indicatives : la surface du programme est partagée selon le dessin. Déplacer une cloison ne la change pas.
+        {shell.survey
+          ? "Surfaces mesurées entre les murs que vous avez tracés, cloisons déduites. Leur précision dépend de l'échelle et du tracé : elles ne remplacent pas un métré."
+          : "Les surfaces des pièces sont indicatives : la surface du programme est partagée selon le dessin. Déplacer une cloison ne la change pas."}
       </p>
       <section className="mt-4 border-t border-line px-5 py-4">
         <h3 className="text-sm font-semibold">Ce modèle de logement</h3>
         <p className="mt-1 text-xs text-ink-muted">
-          {customised ? "Ce logement a son propre plan, enregistré dans l'historique." : "Ce logement suit le plan de départ de son type."}
+          {customised
+            ? "Ce logement a son propre plan, enregistré dans l'historique."
+            : shell.survey
+              ? "Ce relevé n'est pas encore enregistré."
+              : "Ce logement suit le plan de départ de son type."}
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
           {similarCount > 0 && (customised || dirty) && (

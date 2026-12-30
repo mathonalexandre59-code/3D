@@ -269,3 +269,10 @@ describe("n'exécute jamais une demande comprise à moitié", () => {
     "Compare avec d'autres résidences",
   ])("« %s »", (text) => expect(understand(text)).toBeNull());
 });
+
+describe("les plans importés", () => {
+  it.each(["Lis le plan importé", "Redessine un logement sur mon plan", "Comment redessiner un logement ?"])("« %s » : ne devine rien, et montre comment redessiner", (text) => {
+    expect(understand(text)).toEqual({ kind: "unsupported", topic: "documents" });
+    expect(answer(text)).toContain("« Redessiner un logement »");
+  });
+});

@@ -2,7 +2,7 @@
 
 import { clsx } from "clsx";
 import { ChevronLeft, ChevronRight, Maximize, Minus, Plus, RotateCw } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Notice } from "@/components/ui/notice";
 import type { DocumentFormat } from "@/domain/documents";
 import { PlanError, openPlan, type PlanFile, type PlanPage } from "./plan-file";
@@ -11,6 +11,7 @@ import {
   fitZoom,
   maxZoom,
   moveBy,
+  pagePointAt,
   placeView,
   rotatedSize,
   turn,
@@ -24,6 +25,28 @@ import {
 
 export type LoadPlan = (signal: AbortSignal, onProgress: (progress: number) => void) => Promise<Blob>;
 
+/** La page consultée, et les quarts de tour qu'on lui a donnés pour la lire. */
+export interface SheetChoice {
+  page: number;
+  rotation: Rotation;
+}
+/** Ce qui permet de dessiner par-dessus la page. */
+export interface TracingStage {
+  /** Pixels à l'écran par unité de la page. */
+  scale: number;
+  /** L'endroit visé, en unités de la page. */
+  aim: Point | null;
+  toPage: (event: PointerEvent) => Point;
+}
+/** Un tracé par-dessus la page, comme sur un calque. La visionneuse n'en connaît pas le sens. */
+export interface Tracing {
+  /** Pourquoi la page ne peut plus changer. `null` si elle le peut. */
+  locked: string | null;
+  /** Un clic, en unités de la page. */
+  onPoint: (at: Point) => void;
+  draw: (stage: TracingStage) => ReactNode;
+}
+
 type State =
   | { status: "loading"; progress: number | null }
   | { status: "failed"; message: string }
@@ -33,7 +56,7 @@ type State =
  * Consultation d'un plan : déplacement, zoom, rotation, pages. Rien n'y est mesuré ni
  * interprété. Changer de plan demande une nouvelle `key`.
  */
-export function PlanViewer({ name, format, load }: { name: string; format: DocumentFormat; load: LoadPlan }) {
+export function PlanViewer({ load, format, ...stage }: { format: DocumentFormat; load: LoadPlan } & Omit<StageProps, "plan">) {
   const [state, setState] = useState<State>({ status: "loading", progress: null });
   const [attempt, setAttempt] = useState(0);
 
@@ -58,7 +81,7 @@ export function PlanViewer({ name, format, load }: { name: string; format: Docum
     };
   }, [load, format, attempt]);
 
-  if (state.status === "ready") return <PlanStage name={name} plan={state.plan} />;
+  if (state.status === "ready") return <PlanStage {...stage} plan={state.plan} />;
   return (
     <div className="grid h-full place-items-center bg-[#e4e9ef] p-6" aria-busy={state.status === "loading"}>
       {state.status === "failed" ? (
@@ -89,11 +112,32 @@ const NO_SIZE: Size = { width: 0, height: 0 };
 const KEY_STEP = 80;
 const ZOOM_STEP = 1.4;
 
-function PlanStage({ name, plan }: { name: string; plan: PlanFile }) {
-  const [number, setNumber] = useState(1);
+/** L'endroit du pointeur dans un élément, en pixels. */
+function placeIn(element: Element, event: { clientX: number; clientY: number }): Point {
+  const { left, top } = element.getBoundingClientRect();
+  return { x: event.clientX - left, y: event.clientY - top };
+}
+/** Un clic un peu tremblé reste un clic, en pixels. */
+const CLICK_TOLERANCE = 5;
+
+interface StageProps {
+  name: string;
+  plan: PlanFile;
+  /** La page et le sens affichés, quand l'écran qui contient le plan doit les connaître. */
+  sheet?: SheetChoice;
+  onSheet?: (sheet: SheetChoice) => void;
+  tracing?: Tracing;
+}
+
+function PlanStage({ name, plan, sheet: chosenSheet, onSheet, tracing }: StageProps) {
+  const [ownSheet, setOwnSheet] = useState<SheetChoice>({ page: 1, rotation: 0 });
+  const { page: number, rotation } = chosenSheet ?? ownSheet;
+  const setSheet = onSheet ?? setOwnSheet;
+  /** Où se trouve le pointeur dans le cadre. « center » : on vise au clavier, avec le milieu du cadre. */
+  const [hover, setHover] = useState<Point | "center" | null>(null);
+  const press = useRef<{ at: Point; moved: boolean } | null>(null);
   const [loaded, setLoaded] = useState<{ number: number; page: PlanPage } | null>(null);
   const [failed, setFailed] = useState(false);
-  const [rotation, setRotation] = useState<Rotation>(0);
   const [frame, setFrame] = useState(NO_SIZE);
   /** `null` : toute la page est visible, quelle que soit la taille de la fenêtre. */
   const [moved, setMoved] = useState<PlanView | null>(null);
@@ -132,45 +176,39 @@ function PlanStage({ name, plan }: { name: string; plan: PlanFile }) {
 
   /** Modifie la vue à partir de sa valeur la plus récente : les gestes arrivent très vite. */
   const isReady = page !== null;
-  const change = useCallback(
-    (update: (view: PlanView, page: Size) => PlanView) => {
-      if (!isReady) return;
-      setMoved((moved) => {
-        const page = { width, height };
-        return update(moved ? placeView(moved, page, frame) : fitView(page, frame), page);
-      });
-    },
-    [isReady, width, height, frame],
-  );
-  const zoom = useCallback(
-    (factor: number, at: Point = { x: frame.width / 2, y: frame.height / 2 }) =>
-      change((view, page) => zoomAt(view, factor, at, page, frame)),
-    [change, frame],
-  );
+  const change = (update: (view: PlanView, page: Size) => PlanView) => {
+    if (isReady) setMoved((moved) => update(moved ? placeView(moved, sheet, frame) : fitView(sheet, frame), sheet));
+  };
+  const zoom = (factor: number, at: Point = { x: frame.width / 2, y: frame.height / 2 }) =>
+    change((view, page) => zoomAt(view, factor, at, page, frame));
 
   // React n'autorise pas à retenir le défilement de la page : l'écoute est posée à la main.
+  const onWheel = useEffectEvent((event: WheelEvent, element: Element) => {
+    event.preventDefault();
+    const lines = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 20 : 1;
+    // Le pincement du pavé tactile arrive comme un défilement avec « Ctrl », bien plus fin.
+    const speed = event.ctrlKey ? 0.01 : 0.0015;
+    zoom(Math.exp(-event.deltaY * lines * speed), placeIn(element, event));
+  });
   useEffect(() => {
     const element = area.current!;
-    const onWheel = (event: WheelEvent) => {
-      event.preventDefault();
-      const lines = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 20 : 1;
-      // Le pincement du pavé tactile arrive comme un défilement avec « Ctrl », bien plus fin.
-      const speed = event.ctrlKey ? 0.01 : 0.0015;
-      const { left, top } = element.getBoundingClientRect();
-      zoom(Math.exp(-event.deltaY * lines * speed), { x: event.clientX - left, y: event.clientY - top });
-    };
-    element.addEventListener("wheel", onWheel, { passive: false });
-    return () => element.removeEventListener("wheel", onWheel);
-  }, [zoom]);
+    const listener = (event: WheelEvent) => onWheel(event, element);
+    element.addEventListener("wheel", listener, { passive: false });
+    return () => element.removeEventListener("wheel", listener);
+  }, []);
 
-  const local = (event: PointerEvent): Point => {
-    const { left, top } = area.current!.getBoundingClientRect();
-    return { x: event.clientX - left, y: event.clientY - top };
-  };
+  const onPage = (at: Point) => pagePointAt(view, sheet, at);
   const onPointerMove = (event: PointerEvent) => {
+    const after = placeIn(event.currentTarget, event);
+    if (tracing) setHover(after);
     const before = pointers.current.get(event.pointerId);
     if (!before) return;
-    const after = local(event);
+    // Tant que le geste ressemble à un clic, la page ne bouge pas : le point visé resterait flou.
+    const start = press.current;
+    if (tracing && start && !start.moved && pointers.current.size === 1) {
+      if (Math.hypot(after.x - start.at.x, after.y - start.at.y) < CLICK_TOLERANCE) return;
+      start.moved = true;
+    }
     const other = [...pointers.current].find(([id]) => id !== event.pointerId)?.[1];
     pointers.current.set(event.pointerId, after);
     if (!other) return change((view, page) => moveBy(view, after.x - before.x, after.y - before.y, page, frame));
@@ -187,21 +225,40 @@ function PlanStage({ name, plan }: { name: string; plan: PlanFile }) {
       ),
     );
   };
-  const release = (event: PointerEvent) => pointers.current.delete(event.pointerId);
+  const release = (event: PointerEvent) => {
+    pointers.current.delete(event.pointerId);
+    const start = press.current;
+    press.current = null;
+    if (event.type === "pointerup" && start && !start.moved && tracing && page) tracing.onPoint(onPage(start.at));
+    // Le doigt levé ne vise plus rien.
+    if (event.pointerType !== "mouse") setHover(null);
+  };
 
   const goTo = (next: number) => {
-    if (next < 1 || next > plan.pageCount || next === number) return;
-    setNumber(next);
+    if (next < 1 || next > plan.pageCount || next === number || tracing?.locked) return;
+    setSheet({ page: next, rotation });
     setMoved(null);
     setFailed(false);
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    const move = (dx: number, dy: number) => change((view, page) => moveBy(view, dx, dy, page, frame));
+    if (event.target !== event.currentTarget) return;
+    // Pour viser au clavier, « Maj » déplace la page point par point.
+    const step = tracing && event.shiftKey ? 2 : KEY_STEP;
+    const move = (dx: number, dy: number) => {
+      if (tracing) setHover("center");
+      change((view, page) => moveBy(view, dx * step, dy * step, page, frame));
+    };
     const actions: Record<string, () => void> = {
-      ArrowLeft: () => move(KEY_STEP, 0),
-      ArrowRight: () => move(-KEY_STEP, 0),
-      ArrowUp: () => move(0, KEY_STEP),
-      ArrowDown: () => move(0, -KEY_STEP),
+      ArrowLeft: () => move(1, 0),
+      ArrowRight: () => move(-1, 0),
+      ArrowUp: () => move(0, 1),
+      ArrowDown: () => move(0, -1),
+      ...(tracing && {
+        Enter: () => {
+          if (page && hover === "center") tracing.onPoint(onPage({ x: frame.width / 2, y: frame.height / 2 }));
+          setHover("center");
+        },
+      }),
       "+": () => zoom(ZOOM_STEP),
       "=": () => zoom(ZOOM_STEP),
       "-": () => zoom(1 / ZOOM_STEP),
@@ -221,19 +278,23 @@ function PlanStage({ name, plan }: { name: string; plan: PlanFile }) {
         ref={area}
         role="group"
         tabIndex={0}
-        aria-label={`Plan « ${name} ». Flèches pour se déplacer, plus et moins pour zoomer, zéro pour tout voir.`}
-        className={clsx("absolute inset-0 touch-none -outline-offset-2 select-none", isFitted ? "cursor-default" : "cursor-grab active:cursor-grabbing")}
+        aria-label={`Plan « ${name} ». Flèches pour se déplacer, plus et moins pour zoomer, zéro pour tout voir.${tracing ? " Entrée pour poser un point au milieu de l'écran." : ""}`}
+        className={clsx("absolute inset-0 touch-none -outline-offset-2 select-none", tracing ? "cursor-crosshair" : isFitted ? "cursor-default" : "cursor-grab active:cursor-grabbing")}
         onPointerDown={(event) => {
           if (event.button !== 0) return;
           event.currentTarget.setPointerCapture(event.pointerId);
-          pointers.current.set(event.pointerId, local(event));
+          const at = placeIn(event.currentTarget, event);
+          pointers.current.set(event.pointerId, at);
+          press.current = pointers.current.size === 1 ? { at, moved: false } : null;
         }}
+        onPointerLeave={() => tracing && setHover(null)}
         onPointerMove={onPointerMove}
         onPointerUp={release}
         onPointerCancel={release}
         onDoubleClick={(event) => {
-          const { left, top } = event.currentTarget.getBoundingClientRect();
-          zoom(2, { x: event.clientX - left, y: event.clientY - top });
+          // En traçant, deux clics proches sont deux points.
+          if (tracing) return;
+          zoom(2, placeIn(event.currentTarget, event));
         }}
         onKeyDown={onKeyDown}
       >
@@ -249,7 +310,21 @@ function PlanStage({ name, plan }: { name: string; plan: PlanFile }) {
             onError={() => setFailed(true)}
           />
         )}
+        {page && !failed && tracing && (
+          <svg
+            className="absolute inset-0 size-full"
+            viewBox={`${-view.x / view.zoom} ${-view.y / view.zoom} ${frame.width / view.zoom} ${frame.height / view.zoom}`}
+            preserveAspectRatio="none"
+          >
+            {tracing.draw({
+              scale: view.zoom,
+              aim: hover === null ? null : onPage(hover === "center" ? { x: frame.width / 2, y: frame.height / 2 } : hover),
+              toPage: (event) => onPage(placeIn(event.currentTarget.closest("svg")!, event)),
+            })}
+          </svg>
+        )}
       </div>
+      {tracing && hover === "center" && <Crosshair />}
 
       {failed ? (
         <div className="absolute inset-0 grid place-items-center p-6">
@@ -268,11 +343,11 @@ function PlanStage({ name, plan }: { name: string; plan: PlanFile }) {
       <div className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-wrap items-end justify-end gap-2">
         {plan.pageCount > 1 && (
           <div role="group" aria-label="Pages" className={clsx(floating, "mr-auto")}>
-            <ToolButton label="Page précédente" icon={ChevronLeft} disabled={number === 1} onClick={() => goTo(number - 1)} />
+            <ToolButton label="Page précédente" icon={ChevronLeft} disabled={number === 1 || Boolean(tracing?.locked)} hint={tracing?.locked} onClick={() => goTo(number - 1)} />
             <span className="px-1 text-sm font-medium whitespace-nowrap tabular-nums" aria-live="polite">
               Page {number} / {plan.pageCount}
             </span>
-            <ToolButton label="Page suivante" icon={ChevronRight} disabled={number === plan.pageCount} onClick={() => goTo(number + 1)} />
+            <ToolButton label="Page suivante" icon={ChevronRight} disabled={number === plan.pageCount || Boolean(tracing?.locked)} hint={tracing?.locked} onClick={() => goTo(number + 1)} />
           </div>
         )}
         <div role="group" aria-label="Commandes du plan" className={floating}>
@@ -284,8 +359,10 @@ function PlanStage({ name, plan }: { name: string; plan: PlanFile }) {
           <ToolButton
             label="Tourner d'un quart de tour"
             icon={RotateCw}
+            disabled={Boolean(tracing?.locked)}
+            hint={tracing?.locked}
             onClick={() => {
-              setRotation(turn(rotation));
+              setSheet({ page: number, rotation: turn(rotation) });
               setMoved(null);
             }}
           />
@@ -295,12 +372,19 @@ function PlanStage({ name, plan }: { name: string; plan: PlanFile }) {
   );
 }
 
-function ToolButton({ label, icon: Icon, ...props }: { label: string; icon: typeof Plus; disabled?: boolean; onClick: () => void }) {
+/** Le point visé au clavier : le milieu du cadre. */
+const Crosshair = () => (
+  <svg viewBox="-20 -20 40 40" aria-hidden className="pointer-events-none absolute top-1/2 left-1/2 size-10 -translate-1/2 text-navy">
+    <path d="M-18 0 H-4 M4 0 H18 M0 -18 V-4 M0 4 V18" stroke="currentColor" strokeWidth={2} />
+  </svg>
+);
+
+function ToolButton({ label, icon: Icon, hint, ...props }: { label: string; icon: typeof Plus; disabled?: boolean; hint?: string | null; onClick: () => void }) {
   return (
     <button
       type="button"
       aria-label={label}
-      title={label}
+      title={hint ?? label}
       className="grid size-9 place-items-center rounded-lg text-ink-soft transition-colors enabled:hover:bg-tint enabled:hover:text-navy disabled:opacity-40"
       {...props}
     >

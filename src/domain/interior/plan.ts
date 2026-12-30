@@ -5,6 +5,7 @@ import { TOUCH, clamp, cm, itemArea, lengthOf, overlaps, solidsOf, spanOf } from
 import { furnish } from "./furnish";
 import type { Interior, Item, SavedPlan } from "./schema";
 import { hasSideEntrance, unitShell, type Shell } from "./shell";
+import { isSurveyed, shellFor, surveyProblem } from "./survey";
 import { mirrored, templatePlan } from "./template";
 
 /** Le plan de départ d'un logement, sans meubles. */
@@ -103,15 +104,16 @@ export function planProblem(plan: Interior): string | null {
     const length = lengths.get(wallId);
     return length !== undefined && at - width / 2 >= -TOUCH && at + width / 2 <= length + TOUCH;
   });
-  return fits ? null : INVALID;
+  if (!fits) return INVALID;
+  return isSurveyed(plan) ? surveyProblem(plan) : null;
 }
 
 /** L'intérieur d'un logement du programme : son plan enregistré s'il en a un, sinon celui de départ. */
 export function interiorOf(program: Program, unitId: string, layout: BuildingLayout = layoutBuilding(program)) {
   const unit = layout.units.find((u) => u.unitId === unitId);
   if (!unit) return null;
-  const shell = unitShell(layout, unit);
   const saved = savedPlanOf(program.plans, unitId);
+  const shell = shellFor(unitShell(layout, unit), saved);
   return { shell, plan: saved ? fitPlan(saved, shell) : defaultPlan(shell), customised: saved !== null };
 }
 

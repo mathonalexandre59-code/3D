@@ -92,10 +92,12 @@ export interface BuildingLayout {
 type Bins = { left: Unit[]; right: Unit[]; back: Unit[] };
 type BinWidths = { left: number; right: number; back: number };
 
-const theoreticalWidth = (unit: Unit) => unit.area / GEOMETRY.unitDepth;
+/** Un logement redessiné sur un plan importé garde la place qu'il avait : la maquette ne se réorganise pas autour de lui. */
+const bulkOf = (unit: Unit) => unit.plannedArea ?? unit.area;
+const theoreticalWidth = (unit: Unit) => bulkOf(unit) / GEOMETRY.unitDepth;
 const totalWidth = (units: readonly Unit[]) =>
   units.reduce((sum, u) => sum + theoreticalWidth(u), 0);
-const largestFirst = (units: readonly Unit[]) => [...units].sort((a, b) => b.area - a.area);
+const largestFirst = (units: readonly Unit[]) => [...units].sort((a, b) => bulkOf(b) - bulkOf(a));
 
 /** Partage les logements d'un niveau entre les cages, à nombre puis à surface équilibrés. */
 function splitAcrossCages(units: readonly Unit[], cageCount: number): Unit[][] {
@@ -112,7 +114,7 @@ function splitAcrossCages(units: readonly Unit[], cageCount: number): Unit[][] {
     );
     target.units.push(unit);
     target.room -= 1;
-    target.area += unit.area;
+    target.area += bulkOf(unit);
   }
   return cages.map((c) => c.units);
 }

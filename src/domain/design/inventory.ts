@@ -2,6 +2,7 @@ import {
   FURNITURE,
   entranceOf,
   isBearing,
+  edgesOf,
   itemsIn,
   lengthOf,
   placeDoors,
@@ -47,10 +48,14 @@ export interface ElementGroup {
 
 const meters = (value: number) => `${formatNumber(Math.round(value * 100) / 100)} m`;
 const SIDES = { front: "façade", back: "palier", left: "côté gauche", right: "côté droit" } as const;
+/** Un logement redessiné garde le sens du plan importé : la façade peut être n'importe où. */
+const SURVEY_SIDES = { front: "en haut du plan", back: "en bas du plan", left: "à gauche du plan", right: "à droite du plan" } as const;
 const DOORS = { hinged: "Battante", sliding: "Coulissante", opening: "Passage libre" } as const;
 
 /** Tous les éléments du plan, avec leurs caractéristiques et ce que l'on sait vraiment d'eux. */
 export function inventoryOf({ shell, plan }: Dwelling, rooms: readonly Room[]): ElementGroup[] {
+  const { survey } = shell;
+  const sides = survey ? SURVEY_SIDES : SIDES;
   const names = (beside: readonly (Room | undefined)[]) => beside.map((r) => r?.name ?? "extérieur").join(" et ");
   const walls = plan.walls.map((wall): PlanElement & { bearing: boolean } => {
     const span = spanOf(wall);
@@ -59,26 +64,30 @@ export function inventoryOf({ shell, plan }: Dwelling, rooms: readonly Room[]): 
     return {
       id: wall.id,
       name: `Entre ${names(beside)}`,
-      detail: `${meters(lengthOf(span))} de long, ${Math.round(thicknessOf(wall) * 100)} cm d'épaisseur dessinée`,
+      detail: `${meters(lengthOf(span))} de long, ${Math.round(thicknessOf(wall) * 100)} cm d'épaisseur dessinée${survey && !wall.certainty ? ", nature à vérifier" : ""}`,
       origin: wall.certainty ?? "assumed",
       target: { type: "wall", id: wall.id },
       bearing: isBearing(wall),
     };
   });
-  const outer = (["front", "back", "left", "right"] as const).map((side): PlanElement => ({
-    id: `outer-${side}`,
-    name: shell.exterior[side] ? `Mur extérieur, ${SIDES[side]}` : side === "back" ? "Mur du palier" : `Mur mitoyen, ${SIDES[side]}`,
-    detail: `${meters(side === "front" || side === "back" ? shell.width : shell.depth)} de long. Il ne se modifie pas. Porteur ou non : inconnu.`,
+  const outer = edgesOf(shell).map(({ side, from, to }, i): PlanElement => ({
+    id: `outer-${i}`,
+    name: survey
+      ? `${shell.exterior[side] ? "Mur extérieur" : "Mur du contour"}, ${sides[side]}`
+      : shell.exterior[side] ? `Mur extérieur, ${sides[side]}` : side === "back" ? "Mur du palier" : `Mur mitoyen, ${sides[side]}`,
+    detail: `${meters(to - from)} de long. Il ne se modifie pas. Porteur ou non : inconnu.`,
     origin: "missing",
     target: null,
   }));
+  const guessed = new Set(survey?.openings.filter((o) => !o.heightGiven).map((o) => o.id));
   const windows = windowsOf(shell).map((o, i): PlanElement => {
+    const height = "id" in o && guessed.has(o.id as string) ? "hauteur supposée " : "";
     const inside = rooms.find((r) => r.openings.includes(o));
     return {
       id: `window-${i}`,
-      name: `${o.kind === "french" ? "Porte-fenêtre" : "Fenêtre"}, ${SIDES[o.side]}`,
-      detail: `${meters(o.width)} × ${meters(o.height)}${inside ? `, dans « ${inside.name} »` : ""}`,
-      origin: "drawn",
+      name: `${o.kind === "french" ? "Porte-fenêtre" : "Fenêtre"}, ${sides[o.side]}`,
+      detail: `${meters(o.width)} × ${height}${meters(o.height)}${inside ? `, dans « ${inside.name} »` : ""}`,
+      origin: survey ? "declared" : "drawn",
       target: inside ? { type: "room", id: inside.id } : null,
     };
   });
@@ -90,7 +99,7 @@ export function inventoryOf({ shell, plan }: Dwelling, rooms: readonly Room[]): 
     target: { type: "door", id: placed.door.id },
   }));
   const entrance = entranceOf(shell);
-  doors.push({ id: "entrance", name: "Porte palière", detail: `${meters(entrance.width)} de large, ${SIDES[entrance.side]}`, origin: "drawn", target: null });
+  doors.push({ id: "entrance", name: survey ? "Porte d'entrée" : "Porte palière", detail: `${meters(entrance.width)} de large, ${sides[entrance.side]}`, origin: survey ? "declared" : "drawn", target: null });
 
   const sorted = [...rooms].sort((a, b) => b.area - a.area);
   const place = (r: Room, detail: string): PlanElement => ({ id: r.id, name: r.name, detail, origin: "drawn", target: { type: "room", id: r.id } });
@@ -109,7 +118,7 @@ export function inventoryOf({ shell, plan }: Dwelling, rooms: readonly Room[]): 
   return [
     { id: "bearing", title: "Murs porteurs", elements: orMissing(walls.filter((w) => w.bearing), "no-bearing", "Aucun mur porteur indiqué", "Choisissez un mur sur le plan pour l'indiquer.") },
     { id: "partitions", title: "Cloisons", elements: walls.filter((w) => !w.bearing) },
-    { id: "outer", title: "Murs du bâtiment", elements: outer },
+    { id: "outer", title: survey ? "Contour du logement" : "Murs du bâtiment", elements: outer },
     { id: "columns", title: "Poteaux", elements: orMissing(fixtures("column"), "no-column", "Aucun poteau indiqué", "L'outil « Poteau » du plan permet d'en placer un.") },
     { id: "shafts", title: "Gaines techniques", elements: orMissing(fixtures("shaft"), "no-shaft", "Aucune gaine indiquée", "L'outil « Gaine » du plan permet d'en placer une.") },
     { id: "windows", title: "Fenêtres", elements: windows },

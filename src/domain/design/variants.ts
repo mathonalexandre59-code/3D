@@ -7,6 +7,7 @@ import {
   emptyPlan,
   furnish,
   isBearing,
+  isTracing,
   itemsIn,
   joinRooms,
   moveWall,
@@ -15,6 +16,7 @@ import {
   refitKitchen,
   roomsOf,
   setWallNature,
+  shellFor,
   spanOf,
   wallLock,
   wallRange,
@@ -336,12 +338,15 @@ const MAX_POINTS = 6;
  * liste vide signifie qu'aucune piste ne convient, et l'application le dit.
  */
 export function proposeVariants(current: Dwelling, goal: Goal, settings: DesignSettings): Variant[] {
+  // Une variante se compare à un état existant complet.
+  if (isTracing(current.shell)) return [];
   const ideas = ideasFor(current, goal, settings);
   const variants: Variant[] = [];
   const seen = new Set<string>();
-  for (const { title, summary, shell = current.shell, plan: raw } of ideas) {
+  for (const { title, summary, shell: envelope = current.shell, plan: raw } of ideas) {
     if (!raw || variants.length >= MAX_VARIANTS) continue;
-    const plan = tidy(raw, shell, current);
+    const plan = tidy(raw, envelope, current);
+    const shell = shellFor(envelope, plan);
     const after = { shell, plan };
     if (newBlocking(current, after, settings).length > 0) continue;
     // Deux chemins peuvent mener au même plan.
@@ -356,7 +361,10 @@ export function proposeVariants(current: Dwelling, goal: Goal, settings: DesignS
 }
 
 /** Pourquoi rien n'est proposé, et ce que l'on peut faire. */
-export function noVariantReason(goal: Goal, { typology, area }: Pick<Shell, "typology" | "area">): string {
+export function noVariantReason(goal: Goal, { typology, area, survey }: Pick<Shell, "typology" | "area" | "survey">): string {
+  if (isTracing({ survey })) return "Terminez d'abord le relevé de ce logement : les variantes se comparent à l'état existant. Quand tout est tracé, cliquez sur « Terminer le relevé ».";
+  if (survey && goal.kind === "convert" && goal.typology !== typology)
+    return `Aucune transformation simple de ce logement en ${goal.typology} ne respecte les règles bloquantes du projet. Les fenêtres et l'entrée relevées sur votre plan sont conservées. Vous pouvez déplacer les cloisons vous-même.`;
   if (goal.kind === "convert" && goal.typology !== typology)
     return `Aucun plan de ${goal.typology} de ${formatArea(area)} ne respecte les règles bloquantes du projet. Changez plutôt le type et la surface dans le programme, ou assouplissez une règle dans « Règles du projet ».`;
   if (goal.kind === "optimise" && goal.focus === "bedrooms")
@@ -504,7 +512,8 @@ function conversions(current: Dwelling, typology: Typology, settings: DesignSett
     if (pair) merge(pair[0], pair[1], "Grande chambre", "Deux chambres voisines n'en font plus qu'une, sans toucher à la façade.");
   }
 
-  const base = keepStructure(emptyPlan(redrawn), redrawn, plan);
+  // Un plan courant n'a pas la façade d'un logement redessiné : on n'y propose que des transformations.
+  const base = shell.survey ? null : keepStructure(emptyPlan(redrawn), redrawn, plan);
   if (base) {
     const furnished = (p: Interior) => (plan.items.length > 0 ? furnish(p, redrawn) : p);
     const start = { shell: redrawn, plan: base };

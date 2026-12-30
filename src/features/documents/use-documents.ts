@@ -32,6 +32,8 @@ export function useDocuments({
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const controller = useRef<AbortController>(null);
+  /** Le dernier plan chargé : on le redessine, puis on le retrouve sous le logement, sans le télécharger deux fois. */
+  const latest = useRef<{ id: string; file: Blob } | null>(null);
 
   /** Exécute une opération et met la liste à jour. Renvoie vrai si elle a réussi. */
   const run = async (operation: () => Promise<DocumentsResult>) => {
@@ -86,9 +88,12 @@ export function useDocuments({
   /** Charge le contenu d'un plan. Stable : la visionneuse s'en sert comme dépendance. */
   const load = useCallback(
     async (document: ProjectDocument, signal: AbortSignal, onProgress: (progress: number) => void) => {
+      if (latest.current?.id === document.id) return latest.current.file;
       const address = await library.address(document.id, false);
       if (!address) throw new Error("Document introuvable.");
-      return downloadFile(address, document.size, signal, onProgress);
+      const file = await downloadFile(address, document.size, signal, onProgress);
+      latest.current = { id: document.id, file };
+      return file;
     },
     [library],
   );

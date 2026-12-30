@@ -73,7 +73,7 @@ export function DocumentList({
         </ul>
       )}
       <p className="mt-5 px-2 text-xs text-ink-muted">
-        Les plans sont affichés, pas analysés : aucune surface ni aucun logement n&apos;en est déduit.
+        Les plans sont affichés, pas analysés : aucune surface ni aucun logement n&apos;en est déduit. Ouvrez-en un pour redessiner un logement par-dessus.
       </p>
     </PlanDropZone>
   );
@@ -121,7 +121,7 @@ function DocumentItem({
     return (
       <li className="space-y-3 rounded-lg bg-danger-tint p-3 text-sm">
         <p className="break-words">
-          Supprimer «&nbsp;{document.name}&nbsp;» ? Le fichier sera effacé définitivement.
+          Supprimer «&nbsp;{document.name}&nbsp;» ? Le fichier sera effacé définitivement. Un logement redessiné dessus garde son tracé.
         </p>
         <Choices busy={busy} confirm="Supprimer" variant="danger" onClick={onDelete} onCancel={() => setMode("view")} />
       </li>

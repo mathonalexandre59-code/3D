@@ -1,6 +1,7 @@
 import { roundTo2 } from "../program/area";
 import { FURNITURE, ROOMS } from "./catalogue";
-import { TOUCH, cm, placeDoors, spanOf, type Area, type PlacedDoor, type Point } from "./geometry";
+import { TOUCH, cm, fixtureArea, placeDoors, spanOf, wallArea, type Area, type PlacedDoor, type Point } from "./geometry";
+import { clearArea, gridLines, inVoid } from "./outline";
 import type { FloorFinish, Interior, Paint, RoomKind, RoomLabel } from "./schema";
 import { openingPoint, type Shell, type ShellOpening } from "./shell";
 
@@ -16,7 +17,10 @@ export interface Room {
   bounds: Area;
   /** Un point au large dans la pièce, pour y écrire son nom ou s'y tenir. */
   center: Point;
-  /** Part de la surface du programme, en m². La somme des pièces donne exactement la surface du logement. */
+  /**
+   * En m². La somme des pièces donne exactement la surface du logement : une part de celle du
+   * programme ou, dans un logement redessiné, la surface mesurée entre les cloisons.
+   */
   area: number;
   floor: FloorFinish;
   paint: Paint;
@@ -26,12 +30,6 @@ export interface Room {
 const IMPORTANCE: RoomKind[] = [
   "living", "bedroom", "office", "kitchen", "bathroom", "toilet", "dressing", "laundry", "storage", "entrance", "other",
 ];
-
-/** Valeurs triées, en confondant celles qui se touchent. */
-function cuts(values: number[]): number[] {
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted.filter((v, i) => i === 0 || v - sorted[i - 1] > TOUCH);
-}
 
 export const within = (cells: readonly Area[], { x, y }: Point) =>
   cells.some((c) => x > c.x0 - 1e-6 && x < c.x1 + 1e-6 && y > c.y0 - 1e-6 && y < c.y1 + 1e-6);
@@ -65,12 +63,14 @@ function largestRectangle(cells: readonly Area[]): Area {
  * Le logement est quadrillé par toutes les cloisons ; deux cases voisines appartiennent à la même
  * pièce si aucune cloison ne les sépare. Une porte ne réunit pas deux pièces.
  */
-export function roomsOf(plan: Pick<Interior, "walls" | "rooms">, shell: Pick<Shell, "width" | "depth" | "area" | "openings">): Room[] {
+export function roomsOf(
+  plan: Pick<Interior, "walls" | "rooms"> & Partial<Pick<Interior, "fixtures">>,
+  shell: Pick<Shell, "width" | "depth" | "area" | "openings" | "voids" | "survey">,
+): Room[] {
   const spans = plan.walls.map(spanOf);
-  const { width, depth } = shell;
-  const inside = (max: number) => (v: number) => v > TOUCH && v < max - TOUCH;
-  const xs = [0, ...cuts(plan.walls.flatMap((w) => [w.x1, w.x2]).filter(inside(width))), width];
-  const ys = [0, ...cuts(plan.walls.flatMap((w) => [w.y1, w.y2]).filter(inside(depth))), depth];
+  const { width, depth, voids } = shell;
+  const xs = gridLines([...plan.walls.flatMap((w) => [w.x1, w.x2]), ...voids.flatMap((v) => [v.x0, v.x1])], width);
+  const ys = gridLines([...plan.walls.flatMap((w) => [w.y1, w.y2]), ...voids.flatMap((v) => [v.y0, v.y1])], depth);
   const columns = xs.length - 1;
   const rows = ys.length - 1;
 
@@ -78,7 +78,13 @@ export function roomsOf(plan: Pick<Interior, "walls" | "rooms">, shell: Pick<She
     const middle = (from + to) / 2;
     return spans.some((s) => s.vertical === vertical && Math.abs(s.line - line) <= TOUCH && s.from < middle && s.to > middle);
   };
-  const group = Array.from({ length: columns * rows }, () => -1);
+  /** Une case hors du logement n'appartient à aucune pièce. */
+  const OUT = Number.MAX_SAFE_INTEGER;
+  const group = Array.from({ length: columns * rows }, (_, index) => {
+    if (voids.length === 0) return -1;
+    const [i, j] = [index % columns, Math.floor(index / columns)];
+    return inVoid(voids, { x: (xs[i] + xs[i + 1]) / 2, y: (ys[j] + ys[j + 1]) / 2 }) ? OUT : -1;
+  });
   const groups: Area[][] = [];
   for (let start = 0; start < group.length; start++) {
     if (group[start] >= 0) continue;
@@ -104,7 +110,13 @@ export function roomsOf(plan: Pick<Interior, "walls" | "rooms">, shell: Pick<She
     groups.push(cells);
   }
 
-  const total = width * depth;
+  const cellArea = (c: Area) => (c.x1 - c.x0) * (c.y1 - c.y0);
+  // Un logement redessiné est à l'échelle : la surface se mesure entre les cloisons. Sinon, la
+  // surface du programme est partagée selon le dessin.
+  const solids = shell.survey ? [...plan.walls.map(wallArea), ...(plan.fixtures ?? []).map(fixtureArea)] : [];
+  const sizes = groups.map((cells) => cells.reduce((sum, c) => sum + (shell.survey ? clearArea(c, solids) : cellArea(c)), 0));
+  const drawn = sizes.reduce((a, b) => a + b, 0);
+  const total = shell.survey ? roundTo2(drawn) : shell.area;
   const labels = [...plan.rooms];
   const found = groups.map((cells, index) => {
     const own = labels.filter((l) => within(cells, l)).sort((a, b) => IMPORTANCE.indexOf(a.kind) - IMPORTANCE.indexOf(b.kind));
@@ -126,7 +138,7 @@ export function roomsOf(plan: Pick<Interior, "walls" | "rooms">, shell: Pick<She
         y1: Math.max(...cells.map((c) => c.y1)),
       },
       center: { x: cm((best.x0 + best.x1) / 2), y: cm((best.y0 + best.y1) / 2) },
-      area: roundTo2((shell.area * cells.reduce((sum, c) => sum + (c.x1 - c.x0) * (c.y1 - c.y0), 0)) / total),
+      area: roundTo2((total * sizes[index]) / drawn),
       floor: own.find((l) => l.floor)?.floor ?? ROOMS[kind].floor,
       paint: own.find((l) => l.paint)?.paint ?? "white",
       openings: shell.openings.filter((o) => within(cells, openingPoint(shell, o, 0.05))),
@@ -135,7 +147,7 @@ export function roomsOf(plan: Pick<Interior, "walls" | "rooms">, shell: Pick<She
 
   // L'arrondi est reporté sur la plus grande pièce : la somme est exactement la surface du logement.
   const largest = found.reduce((a, b) => (b.area > a.area ? b : a));
-  largest.area = roundTo2(largest.area + shell.area - found.reduce((sum, r) => sum + r.area, 0));
+  largest.area = roundTo2(largest.area + total - found.reduce((sum, r) => sum + r.area, 0));
   return numbered(found);
 }
 

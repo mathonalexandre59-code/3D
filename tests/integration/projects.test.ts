@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Entry } from "@/domain/assistant";
 import { applyChange, type Operation } from "@/domain/changes";
 import { DEFAULT_DESIGN, proposeVariants } from "@/domain/design";
-import { divideRoom, interiorOf, roomsOf } from "@/domain/interior";
+import { divideRoom, drawWall, interiorOf, measuredArea, placeOpening, roomsOf, startSurvey, type Interior, type Surveyed } from "@/domain/interior";
 import type { Program } from "@/domain/program";
 import { scenarioService, type NewScenario } from "@/domain/projects";
 import { LocalUsageStore, SupabaseUsageStore } from "@/server/ai/usage";
@@ -149,6 +149,38 @@ function repositoryContract(open: () => Promise<ProjectRepository>) {
       expect(program.design).toEqual(priced);
       expect(program.units.find((u) => u.id === unit.id)).toMatchObject({ typology: "T3", area: unit.area });
       expect(interiorOf(program, unit.id)!.plan).toEqual(variant.plan);
+    });
+
+    it("mesure lui-même un logement redessiné sur un plan importé, puis lui rend sa surface", async () => {
+      const project = await open();
+      const { id: scenarioId, revision } = project.mainScenario;
+      const unit = revision.program.units.find((u) => u.typology === "T3")!;
+      const commit = async (plan: Interior | null) => {
+        const current = (await repository.get(project.id))!.mainScenario.revision;
+        return scenarioService(repository, project.id).commit({
+          scenarioId, baseRevisionId: current.id, prompt: null,
+          action: { type: "change", request: { operations: [{ action: "set_unit_plan", unitIds: [unit.id], plan }], preserveTotalUnits: false } },
+        });
+      };
+      const outline = startSurvey(
+        { document: { id: "plan", name: "Plan T3" }, page: 1, rotation: 0, scale: { a: { x: 0, y: 0 }, b: { x: 400, y: 0 }, meters: 8 }, angle: 0 },
+        { x: 0, y: 0 }, { x: 450, y: 350 },
+      )!;
+      // Sans porte d'entrée, le relevé est refusé.
+      expect(await commit(outline)).toMatchObject({ status: "error" });
+      const entrance = placeOpening(outline, "entrance", { x: 3, y: 7 }, { x: 4, y: 7 });
+      if (!entrance.ok) throw new Error(entrance.message);
+      const survey = drawWall(entrance.plan, { vertical: true, line: 5, from: 0, to: 7 })!.plan as Surveyed;
+      expect(await commit(survey)).toMatchObject({ status: "saved" });
+
+      const saved = (await repository.get(project.id))!.mainScenario.revision;
+      expect(interiorOf(saved.program, unit.id)!.plan).toEqual(survey);
+      // La surface est calculée par le serveur à partir des tracés : le navigateur ne l'envoie pas.
+      expect(saved.program.units.find((u) => u.id === unit.id)).toMatchObject({ area: measuredArea(survey), plannedArea: unit.area });
+      expect(measuredArea(survey)).toBeCloseTo(9 * 7 - 7 * 0.07, 1);
+
+      expect(await commit(null)).toMatchObject({ status: "saved" });
+      expect((await repository.get(project.id))!.mainScenario.revision.program.units).toEqual(revision.program.units);
     });
 
     it("refuse un scénario inconnu", async () => {

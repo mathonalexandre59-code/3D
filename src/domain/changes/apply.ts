@@ -18,7 +18,7 @@ import {
 } from "../program";
 import { layoutBuilding } from "../building";
 import { newBlocking, ruleTitle } from "../design";
-import { interiorOf, MAX_PLANS, planProblem, type SavedPlan, type UnitInterior } from "../interior";
+import { interiorOf, isSurveyed, MAX_PLANS, measuredArea, planProblem, type SavedPlan, type UnitInterior } from "../interior";
 import type { ChangeRequest, Operation } from "./schema";
 
 export type ProblemCode =
@@ -61,8 +61,12 @@ function find<A extends Operation["action"]>(request: ChangeRequest, action: A) 
 function adjustFloors(
   current: ByTypology<number>[],
   changes: ByTypology<number>,
+  /** Par niveau, les logements relevés sur un plan importé : on les retire en dernier. */
+  precious: ByTypology<number>[],
 ): ByTypology<number>[] {
   const floors = current.map((counts) => ({ ...counts }));
+  /** Combien de logements de ce type on peut prendre à ce niveau. Très bas s'il n'y en a aucun. */
+  const spare = (counts: ByTypology<number>, index: number, type: Typology) => (counts[type] === 0 ? -LIMITS.maxUnits : counts[type] - precious[index][type]);
   const expand = (sign: 1 | -1) =>
     TYPOLOGIES.flatMap((t) => Array.from({ length: Math.max(0, sign * changes[t]) }, () => t));
   const removed = expand(-1);
@@ -79,12 +83,12 @@ function adjustFloors(
   const replacements = Math.min(removed.length, added.length);
   for (let i = 0; i < replacements; i++) {
     const [from, to] = [removed[i], added[i]];
-    const floor = best((counts) => [counts[from], -counts[to]]);
+    const floor = best((counts, index) => [spare(counts, index, from), -counts[to]]);
     floors[floor][from] -= 1;
     floors[floor][to] += 1;
   }
   for (const type of removed.slice(replacements)) {
-    floors[best((counts) => [counts[type], sum(counts)])][type] -= 1;
+    floors[best((counts, index) => [spare(counts, index, type), sum(counts)])][type] -= 1;
   }
   for (const type of added.slice(replacements)) {
     // Le rez-de-chaussée est servi en dernier, comme à la création du projet.
@@ -103,11 +107,14 @@ function rebuildUnits(
   target: ByTypology<number>[],
   areaOf: (typology: Typology) => number,
   createId: () => string,
+  /** Les logements à garder tels quels autant que possible. */
+  precious: ReadonlySet<string>,
 ): Unit[] {
   const missing = target.map((counts) => ({ ...counts }));
   const kept: Unit[] = [];
   const available: Unit[] = [];
-  for (const unit of units) {
+  const first = [...units].sort((a, b) => Number(precious.has(b.id)) - Number(precious.has(a.id)));
+  for (const unit of first) {
     if ((missing[unit.floor]?.[unit.typology] ?? 0) > 0) {
       missing[unit.floor][unit.typology] -= 1;
       kept.push(unit);
@@ -115,6 +122,9 @@ function rebuildUnits(
       available.push(unit);
     }
   }
+
+  const rank = new Map(units.map((u, i) => [u.id, i]));
+  kept.sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
 
   const take = (matches: (unit: Unit) => boolean) => {
     const index = available.findIndex(matches);
@@ -129,8 +139,9 @@ function rebuildUnits(
     id: unit?.id ?? createId(),
     ...slot,
     area: unit?.typology === slot.typology ? unit.area : areaOf(slot.typology),
-    // La façade gardée d'un ancien type n'a de sens qu'avec le plan du logement.
+    // La façade gardée d'un ancien type, ou la surface d'avant un relevé, n'a de sens qu'avec le plan du logement.
     ...(unit?.envelope && unit.typology === slot.typology ? { envelope: unit.envelope } : {}),
+    ...(unit?.plannedArea && unit.typology === slot.typology ? { plannedArea: unit.plannedArea } : {}),
   });
 
   // Par ordre de préférence : même étage, puis même type ailleurs, puis n'importe lequel.
@@ -146,12 +157,15 @@ function rebuildUnits(
 /** La surface la plus courante d'un type : celle que reçoivent les logements ajoutés. */
 function usualArea(units: readonly Unit[], typology: Typology): number | null {
   const counts = new Map<number, number>();
-  for (const u of units) if (u.typology === typology) counts.set(u.area, (counts.get(u.area) ?? 0) + 1);
+  for (const { typology: type, area, plannedArea = area } of units) if (type === typology) counts.set(plannedArea, (counts.get(plannedArea) ?? 0) + 1);
   return [...counts].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0] ?? null;
 }
 
 /** Taille maximale de tous les plans d'un programme, une fois écrits. La base refuse au-delà de 1 Mo. */
 const MAX_PLANS_SIZE = 600_000;
+
+/** Les logements redessinés sur un plan importé : leur surface vient du relevé. */
+const surveyedUnits = ({ plans }: Pick<Program, "plans">) => new Set(plans.filter((p) => p.plan.survey).flatMap((p) => p.unitIds));
 
 /** Retire ces logements des plans enregistrés. Un plan que plus personne n'utilise disparaît. */
 const withoutUnits = (plans: readonly SavedPlan[], removed: (unitId: string) => boolean): SavedPlan[] =>
@@ -254,16 +268,31 @@ export function applyChange(
   if (floorCount !== program.floorCount) {
     notes.push(`Les ${plural(total, "logement")} sont répartis à nouveau sur ${plural(floorCount, "niveau", "niveaux")}, rez-de-chaussée compris.`);
   }
+  const surveyed = surveyedUnits(program);
+  const precious = metrics.byFloor.map(({ floor }) =>
+    byTypology((t) => program.units.filter((u) => u.floor === floor && u.typology === t && surveyed.has(u.id)).length),
+  );
   const target = mustRedistribute
     ? distributeByFloor(mix, areas, floorCount)
-    : adjustFloors(metrics.byFloor.map((f) => f.counts), changes);
+    : adjustFloors(metrics.byFloor.map((f) => f.counts), changes, precious);
 
   // Sans changement de nombre ni d'étage, les logements gardent leur ordre, donc leur place.
   const rebuilt = mustRedistribute || TYPOLOGIES.some((t) => changes[t] !== 0);
   const areaOf = (t: Typology) => (imposed.has(t) ? areas[t] : (usualArea(program.units, t) ?? areas[t]));
-  let units = (rebuilt ? rebuildUnits(program.units, target, areaOf, createId) : program.units).map((unit) =>
-    imposed.has(unit.typology) ? { ...unit, area: areas[unit.typology] } : unit,
+  const typeBefore = new Map(program.units.map((u) => [u.id, u.typology]));
+  /** Un logement relevé est mesuré : une nouvelle surface moyenne ne s'applique pas à lui. */
+  const isMeasured = (unit: Unit) => surveyed.has(unit.id) && typeBefore.get(unit.id) === unit.typology;
+  let units = (rebuilt ? rebuildUnits(program.units, target, areaOf, createId, surveyed) : program.units).map((unit) =>
+    imposed.has(unit.typology) ? { ...unit, [isMeasured(unit) ? "plannedArea" : "area"]: areas[unit.typology] } : unit,
   );
+  const measured = units.filter((u) => imposed.has(u.typology) && isMeasured(u)).length;
+  if (measured > 0) {
+    notes.push(
+      measured === 1
+        ? "Un logement redessiné sur un plan importé garde sa surface relevée."
+        : `${measured} logements redessinés sur un plan importé gardent leur surface relevée.`,
+    );
+  }
 
   // 5. Prix, budget et parties communes : repris tels que l'utilisateur les donne.
   const figures = { pricePerSqm: program.pricePerSqm, budget: program.budget, commonArea: program.commonArea };
@@ -290,12 +319,22 @@ export function applyChange(
     if (unitIds.some((id) => !typologies.has(id))) return refuse("invalid_plan", "Ce logement n'existe plus dans le programme.");
     const problem = plan && planProblem(plan);
     if (problem) return refuse("invalid_plan", problem);
+    // La surface d'un relevé est recalculée ici : elle n'est jamais reçue du navigateur.
+    const area = plan && isSurveyed(plan) ? measuredArea(plan) : null;
+    if (area !== null && (area <= 0 || area > LIMITS.maxUnitArea)) {
+      return refuse("limit", `Un logement de ${formatArea(area)} n'est pas possible : vérifiez l'échelle du plan.`);
+    }
     const chosen = new Set(unitIds);
     plans = withoutUnits(plans, (id) => chosen.has(id));
     if (plan) plans = [...plans, { unitIds: [...chosen], plan }];
     unitIds.forEach((id) => arranged.add(id));
+    units = units.map((unit) => {
+      if (!chosen.has(unit.id)) return unit;
+      const { plannedArea = unit.area, ...rest } = unit;
+      return area === null ? { ...rest, area: plannedArea } : { ...rest, area, plannedArea };
+    });
     if (!typology && plan) continue;
-    // Le logement change de type sur place : même niveau, même surface, même rang.
+    // Le logement change de type sur place : même niveau, même place, même rang.
     units = units.map((unit) => {
       if (!chosen.has(unit.id)) return unit;
       const { envelope: _, ...rest } = unit;

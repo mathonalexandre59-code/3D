@@ -34,6 +34,7 @@ import {
   outerArea,
   outerWalls,
   passage,
+  slabOf,
   stripOn,
   wallPanels,
   type Box,
@@ -204,14 +205,14 @@ const Windows = memo(function Windows({ shell, height }: { shell: Shell; height:
   const { frames, panes, sills, entrance } = useMemo(() => {
     const windows = shell.openings.filter((o) => o.kind !== "entrance" && o.bottom < height);
     const middle = (o: Shell["openings"][number]): Area => {
-      const a = outerArea(shell, o.side, o.at - o.width / 2, o.at + o.width / 2);
+      const a = outerArea(shell, o);
       const deep = 0.035;
       return o.side === "front" || o.side === "back"
         ? { ...a, y0: (a.y0 + a.y1) / 2 - deep, y1: (a.y0 + a.y1) / 2 + deep }
         : { ...a, x0: (a.x0 + a.x1) / 2 - deep, x1: (a.x0 + a.x1) / 2 + deep };
     };
     const along = (o: Shell["openings"][number]) => (o.side === "front" || o.side === "back" ? ("x" as const) : ("y" as const));
-    const o = shell.openings.find((e) => e.kind === "entrance")!;
+    const door = shell.openings.find((e) => e.kind === "entrance");
     const top = Math.min(DOOR_HEIGHT, height);
     return {
       frames: windows.flatMap((o) => {
@@ -232,12 +233,12 @@ const Windows = memo(function Windows({ shell, height }: { shell: Shell; height:
         return boxOn(thin, o.bottom, Math.min(o.bottom + o.height, height));
       }),
       sills: windows.filter((o) => o.bottom > 0.2).map((o) => {
-        const a = outerArea(shell, o.side, o.at - o.width / 2 - 0.03, o.at + o.width / 2 + 0.03);
+        const a = outerArea(shell, o, 0.03);
         const out = 0.04;
-        const area = { front: { ...a, y1: out }, back: { ...a, y0: a.y0 - out }, left: { ...a, x1: out }, right: { ...a, x0: a.x0 - out }, }[o.side];
+        const area = { front: { ...a, y1: a.y1 + out }, back: { ...a, y0: a.y0 - out }, left: { ...a, x1: a.x1 + out }, right: { ...a, x0: a.x0 - out } }[o.side];
         return boxOn(area, o.bottom - 0.02, o.bottom + 0.012);
       }),
-      entrance: [boxOn(entranceLeaf(shell, o), 0, top)],
+      entrance: door ? [boxOn(entranceLeaf(shell, door), 0, top)] : [],
     };
   }, [shell, height]);
   const glass = useGeometry(useMemo(() => () => boxesGeometry(panes), [panes]));
@@ -255,9 +256,13 @@ const Windows = memo(function Windows({ shell, height }: { shell: Shell; height:
 
 /** La porte palière, fermée, au milieu de l'épaisseur du mur. */
 function entranceLeaf(shell: Shell, o: Shell["openings"][number]): Area {
-  const a = outerArea(shell, o.side, o.at - o.width / 2, o.at + o.width / 2);
-  if (o.side === "back") return { ...a, y0: a.y0 + 0.07, y1: a.y0 + 0.13 };
-  return o.side === "left" ? { ...a, x0: a.x1 - 0.13, x1: a.x1 - 0.07 } : { ...a, x0: a.x0 + 0.07, x1: a.x0 + 0.13 };
+  const a = outerArea(shell, o);
+  return {
+    front: { ...a, y0: a.y1 - 0.13, y1: a.y1 - 0.07 },
+    back: { ...a, y0: a.y0 + 0.07, y1: a.y0 + 0.13 },
+    left: { ...a, x0: a.x1 - 0.13, x1: a.x1 - 0.07 },
+    right: { ...a, x0: a.x0 + 0.07, x1: a.x0 + 0.13 },
+  }[o.side];
 }
 
 /** Le balcon ou la terrasse, avec son garde-corps vitré. */
@@ -333,8 +338,8 @@ export function Apartment({ shell, plan, rooms, selection, cut, onFloor, onSelec
   const doors = useMemo(() => placeDoors({ walls, doors: planDoors }), [walls, planDoors]);
   const outer = useMemo(() => outerWalls(shell, height), [shell, height]);
   const inner = useMemo(() => innerWalls({ walls, doors: planDoors }, height), [walls, planDoors, height]);
-  const roof = useMemo(() => [boxOn({ x0: -OUTER, x1: shell.width + OUTER, y0: -OUTER, y1: shell.depth + OUTER }, CEILING + 0.02, CEILING + 0.2)], [shell]);
-  const base = useMemo(() => [boxOn({ x0: -OUTER, x1: shell.width + OUTER, y0: -OUTER, y1: shell.depth + OUTER }, -0.25, -0.01)], [shell]);
+  const roof = useMemo(() => slabOf(shell, CEILING + 0.02, CEILING + 0.2), [shell]);
+  const base = useMemo(() => slabOf(shell, -0.25, -0.01), [shell]);
 
   const handlers = useMemo(
     () => ({
@@ -397,7 +402,7 @@ export function Apartment({ shell, plan, rooms, selection, cut, onFloor, onSelec
         <FixtureModel key={fixture.id} fixture={fixture} height={height} selected={selection?.type === "fixture" && selection.id === fixture.id} onPick={handlers.fixture} />
       ))}
       <Windows shell={shell} height={height} />
-      <Outdoor shell={shell} />
+      {shell.outdoor.kind !== "none" && <Outdoor shell={shell} />}
       {items.map((item) => (
         <FurnitureModel
           key={item.id}

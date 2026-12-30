@@ -49,7 +49,7 @@ src/
   domain/                 Le métier, sans dépendance technique
     program/              Typologies, logements, répartition, calculs, contrôles (rules/)
     building/             Volumétrie : du programme aux boîtes 3D
-    interior/             Intérieur d'un logement : plan de départ, pièces, cloisons, meubles, contrôles, visite
+    interior/             Intérieur d'un logement : plan de départ ou relevé, pièces, cloisons, meubles, contrôles, visite
     design/               Conception des logements : règles et niveaux, analyse, travaux, variantes, éléments du plan
     projects/             Projet, brief, Résidence Horizon, scénarios, historique et annulation
     changes/              Instructions structurées : vérification, calcul, comparaison, recherche de variantes
@@ -63,7 +63,7 @@ src/
     documents/            Réserver, vérifier, renommer et supprimer un plan
   features/               Les écrans, un dossier par fonction
     dashboard/  project-creation/  workspace/  viewer3d/  interior/  assistant/
-    scenarios/  documents/  auth/
+    scenarios/  documents/  survey/  auth/
   components/             Boutons, champs, graphiques, couleurs
   app/                    Les adresses (pages) de l'application
 supabase/migrations/      Structure de la base de données, versionnée
@@ -148,6 +148,7 @@ et les scénarios. Plusieurs logements identiques peuvent partager un même plan
 - **Une pièce est ce que les cloisons entourent.** Supprimer une cloison réunit deux pièces, en tracer une les divise.
   Les surfaces des pièces font toujours, au total, la surface habitable du programme.
 - **L'enveloppe vient du bâtiment** : murs extérieurs, fenêtres, balcon et porte d'entrée ne se modifient pas ici.
+  Exception : un logement redessiné sur un plan importé a sa propre enveloppe (voir plus bas).
 - **Les gestes modifient un brouillon**, dans le navigateur. « Enregistrer » envoie une instruction `set_unit_plan` ;
   le serveur vérifie le plan et recalcule la version. L'IA ne peut pas envoyer cette instruction.
 - **Si la surface du logement change**, le plan est étiré. Si son type change, il est abandonné, et l'application le dit.
@@ -190,7 +191,7 @@ l'historique suivent. Les fenêtres sont redessinées pour le nouveau type : c'e
 
 ### Plans importés
 
-PDF, PNG, JPG et WebP, 50 Mo au maximum. L'application les **affiche** ; elle n'en tire aucune dimension,
+PDF, PNG, JPG et WebP, 50 Mo au maximum. L'application les **affiche** ; elle n'en tire d'elle-même aucune dimension,
 aucune surface ni aucun nombre de logements. Pour créer un projet à partir d'un plan, on le consulte à côté du
 formulaire et on saisit soi-même les chiffres.
 
@@ -206,6 +207,36 @@ après un jour, au prochain import dans ce projet.
 
 DXF, DWG et IFC sont refusés avec une explication. Pour en ajouter un : le décrire dans
 `src/domain/documents/formats.ts`, l'autoriser dans la base, puis apprendre à la visionneuse à le dessiner.
+
+### Redessiner un logement sur un plan importé
+
+L'utilisateur trace par-dessus le plan, comme sur un calque (« relevé »). L'application ne reconnaît rien toute seule :
+chaque dimension vient de l'échelle et des tracés donnés.
+
+1. **Échelle** : deux points et la longueur réelle qui les sépare. Un plan scanné de travers se redresse en suivant un mur.
+2. **Contour** : le rectangle intérieur des murs, dont on retire les parties qui n'en sont pas (palier, décrochement).
+3. **Ouvertures** : la porte d'entrée, les fenêtres et les portes-fenêtres. Un plan vu de dessus ne donne pas les
+   hauteurs : elles sont supposées, annoncées comme telles, et se corrigent.
+4. **Logement** : celui du projet que le plan représente. Puis les cloisons, les portes et le nom des pièces se tracent
+   dans l'éditeur habituel, avec le plan importé en transparence.
+
+| On enregistre (`survey`, dans le plan du logement) | On déduit |
+|---|---|
+| Le plan utilisé et sa page, l'échelle, l'inclinaison, le contour, les parties retirées, les ouvertures | Les dimensions, les murs, la surface du logement, les pièces |
+
+- **La surface vient du relevé.** Le serveur la recalcule (`measuredArea`) ; le navigateur ne l'envoie pas. Le tableau de bord
+  suit. La surface prévue au programme est gardée (`plannedArea`) : elle revient avec le plan de départ.
+- **La maquette du bâtiment ne bouge pas.** Elle reste indicative, et le logement redessiné y garde sa place. Ses vraies
+  dimensions se voient en l'ouvrant.
+- **Tant que le relevé est en cours**, les règles informent sans bloquer et aucune variante n'est proposée : il n'y a pas
+  encore d'état existant à comparer. « Terminer le relevé » le fixe. Ensuite, chaque changement est un projet, mesuré par
+  rapport à cet état. Retoucher l'échelle, le contour ou les ouvertures rouvre le relevé.
+- **Une modification du programme respecte les relevés** : leur surface ne change pas, et ils sont transformés en dernier.
+- **Supprimer le plan importé** ne touche pas au logement redessiné ; l'image de fond n'est simplement plus disponible.
+- **Limites** : murs droits, à angle droit ; un logement à la fois ; ni balcon, ni escalier, ni parties communes. Un relevé
+  n'est pas un métré.
+
+`docs/exemples/plan-exemple.pdf` est un plan **fictif**, fabriqué par `scripts/build-sample-plan.mjs` pour s'exercer et pour les tests.
 
 ### Le chemin d'une demande
 
@@ -247,7 +278,7 @@ dit, et l'enregistrement reste un clic de l'utilisateur.
 | Un programme ne décrit pas un plan d'architecte | Volumétrie paramétrique annoncée comme indicative. Les largeurs peuvent être ajustées (15 % maximum en élargissement) pour aligner les façades ; la surface affichée reste celle du programme. |
 | Changer le programme renumérote les logements | Les repères (A102…) dépendent de la position. Chaque logement garde un identifiant interne stable, qui sert à montrer ce qui a changé. |
 | Réglementation française (PLU, PMR, incendie, RE2020) | Structure de règles extensible en place, quelques seuils cités à partir de textes officiels, réglables par projet. À faire relire par un professionnel. Le PLU, l'incendie et la RE2020 ne sont pas contrôlés. |
-| Lire un plan PDF ou un IFC de façon fiable | Pas de promesse avant des essais sur de vrais fichiers. L'IFC est le plus prometteur, car il est structuré. |
+| Lire un plan PDF ou un IFC de façon fiable | L'utilisateur redessine le logement sur le plan, à son échelle. Pour une lecture automatique, pas de promesse avant des essais sur de vrais fichiers. L'IFC est le plus prometteur, car il est structuré. |
 | Données de clients envoyées à une IA | À cadrer avant un pilote : contrat, localisation, durée de conservation. |
 
 Limites actuelles : 30 niveaux, 600 logements, un seul bâtiment par projet, RDC occupé par des logements.
@@ -268,6 +299,7 @@ dépendent surtout de vos retours et de l'ouverture des comptes.
 | **6. Intérieur des logements** ✅ | Plan modifiable (cloisons, portes, meubles), maquette et visite de chaque logement, étages meublés | Une cloison déplacée change les surfaces, la maquette et la visite, puis s'enregistre pour tous les logements identiques |
 | **7. Marché local** ✅ | Loyers, ventes, parc social et ménages de la commune, face au programme | Chaque chiffre affiché cite sa source et sa date |
 | **8. Conception des logements** ✅ | Murs porteurs, poteaux et gaines, règles réglables, variantes de plan, avant et après | « Transforme ce T2 en T3 » propose un plan mesuré, et un mur porteur ne bouge plus |
+| **9. Relevé d'un plan** ✅ | Échelle, contour, ouvertures et cloisons tracés par-dessus un plan importé | Le logement redessiné a les dimensions du plan, et profite de la 3D, de la visite, de l'analyse et des variantes |
 
 Avant un pilote : réinitialisation du mot de passe, invitation de collègues, envoi d'e-mails
 professionnel, sauvegardes de la base **et des fichiers**, politique de confidentialité (RGPD).
@@ -322,13 +354,14 @@ personne, et le plafond bloquant à régler chez OpenAI (voir le guide d'install
 | Conception : murs porteurs, poteaux et gaines indiqués par l'utilisateur, règles réglables, variantes de plan, avant et après | Pertinence des variantes et des seuils, à juger avec un architecte | Calcul de structure, réseaux, incendie, thermique, acoustique ; modification de la façade ou des logements voisins |
 | Marché de la commune : loyers d'annonce, ventes, parc social, ménages, comparés au programme, avec sources et dates | Pertinence des comparaisons, à juger avec un professionnel | |
 | Plans PDF et images : importer, consulter, renommer, télécharger, supprimer | | |
+| Relevé : redessiner un logement par-dessus un plan, à l'échelle donnée par l'utilisateur ; surface recalculée par le serveur | Confort et précision sur de vrais plans d'architecte : seuls des plans d'exemple ont été essayés | Murs obliques ou courbes, balcons, escaliers, parties communes, étage entier |
 
 Le champ « Brief » est enregistré, mais il n'est pas encore analysé. Le prix au m², le budget et les parties
 communes sont toujours donnés par l'utilisateur, à la création ou dans la conversation (« Le prix est de
 3 000 € par m² ») : l'application n'en propose jamais. Sans eux, les scénarios ne se comparent pas sur les montants.
 
 Dans un logement, les surfaces des pièces, les épaisseurs et les meubles sont indicatifs : ce n'est pas un plan
-d'exécution. La lumière de la visite est une ambiance, pas une étude d'ensoleillement.
+d'exécution. Dans un logement redessiné, les surfaces ont la précision de l'échelle et du tracé. La lumière de la visite est une ambiance, pas une étude d'ensoleillement.
 
 Dans la maquette, seul le bâtiment vient du programme. La rue, les arbres, les haies et les passants sont un décor,
 toujours le même pour un même programme : ils ne représentent aucun terrain réel.

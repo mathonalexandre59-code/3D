@@ -113,25 +113,57 @@ export function describeUnitChanges({ added, removed, changed, moved, arranged }
   return parts.filter(([ids]) => ids.length > 0).map(([ids, word]) => plural(ids.length, word)).join(", ") || null;
 }
 
+/** « A103 redessiné d'après « Plan T3 » : 64,3 m² », un texte par plan qui change. */
+function describeSurveys(before: Program, after: Program, labels: () => Map<string, string>): { parts: string[]; unitIds: Set<string> } {
+  const parts: string[] = [];
+  const unitIds = new Set<string>();
+  const areas = new Map(after.units.map((u) => [u.id, u.area]));
+  for (const { plan, unitIds: ids } of after.plans) {
+    if (!plan.survey) continue;
+    const changed = ids.filter((id) => JSON.stringify(savedPlanOf(before.plans, id)) !== JSON.stringify(plan));
+    if (changed.length === 0) continue;
+    changed.forEach((id) => unitIds.add(id));
+    const was = savedPlanOf(before.plans, changed[0])?.survey;
+    const names = changed.length <= 3 ? changed.map((id) => labels().get(id)).join(", ") : plural(changed.length, "logement");
+    const what =
+      was?.finished && plan.survey.finished
+        ? `aménagement intérieur : ${names}`
+        : !was
+          ? `${names} ${changed.length > 1 ? "redessinés" : "redessiné"} d'après « ${plan.survey.document.name} »`
+          : `relevé ${plan.survey.finished ? "terminé" : "mis à jour"} : ${names}`;
+    parts.push(`${what} (${formatArea(areas.get(changed[0])!)})`);
+  }
+  // Un relevé abandonné : le logement retrouve la surface du programme.
+  const dropped = before.plans.filter((p) => p.plan.survey).flatMap((p) => p.unitIds).filter((id) => areas.has(id) && !savedPlanOf(after.plans, id)?.survey);
+  if (dropped.length > 0) {
+    dropped.forEach((id) => unitIds.add(id));
+    const names = dropped.length <= 3 ? dropped.map((id) => labels().get(id)).join(", ") : plural(dropped.length, "logement");
+    parts.push(`relevé retiré : ${names} (${formatArea(areas.get(dropped[0])!)})`);
+  }
+  return { parts, unitIds };
+}
+
 /** Phrase enregistrée dans l'historique, par exemple « 5 T2 en moins, 5 T3 en plus ». */
 export function describeChange(before: Program, after: Program): string {
   const [a, b] = [computeMetrics(before), computeMetrics(after)];
   const parts: string[] = [];
   const previous = new Map(before.units.map((u) => [u.id, u]));
+  let names: Map<string, string> | null = null;
+  const labelsOf = () => (names ??= new Map(layoutBuilding(after).units.map((u) => [u.unitId, u.label])));
+  const surveys = describeSurveys(before, after, labelsOf);
 
   // Un logement dont l'aménagement change le type : « A104 : T2 transformé en T3 ».
   const converted = after.units.filter((u) => {
     const old = previous.get(u.id);
-    return old && old.typology !== u.typology && old.area === u.area && savedPlanOf(after.plans, u.id) !== null;
+    return old && old.typology !== u.typology && (old.area === u.area || surveys.unitIds.has(u.id)) && savedPlanOf(after.plans, u.id) !== null;
   });
   const moves = new Map<string, string[]>();
   for (const u of converted) {
     const move = `${previous.get(u.id)!.typology} transformé en ${u.typology}`;
     moves.set(move, [...(moves.get(move) ?? []), u.id]);
   }
-  const labels = converted.length > 0 ? new Map(layoutBuilding(after).units.map((u) => [u.unitId, u.label])) : new Map<string, string>();
   for (const [move, ids] of moves) {
-    parts.push(ids.length <= 3 ? `${ids.map((id) => labels.get(id)).join(", ")} : ${move}` : `${ids.length} ${move.replace("transformé", "transformés")}`);
+    parts.push(ids.length <= 3 ? `${ids.map((id) => labelsOf().get(id)).join(", ")} : ${move}` : `${ids.length} ${move.replace("transformé", "transformés")}`);
   }
 
   for (const t of TYPOLOGIES) {
@@ -145,7 +177,8 @@ export function describeChange(before: Program, after: Program): string {
   const resized = new Set(
     after.units.flatMap((u) => {
       const old = previous.get(u.id);
-      return old?.typology === u.typology && old.area !== u.area ? [u.typology] : [];
+      // Un logement redessiné a sa propre phrase : sa surface n'est pas celle de son type.
+      return old?.typology === u.typology && old.area !== u.area && !surveys.unitIds.has(u.id) ? [u.typology] : [];
     }),
   );
   for (const t of TYPOLOGIES) {
@@ -170,9 +203,10 @@ export function describeChange(before: Program, after: Program): string {
         : `total fixé à ${plural(after.lockedTotalUnits, "logement")}`,
     );
   }
-  const { arranged } = unitChanges(before, after);
+  parts.push(...surveys.parts);
+  const arranged = unitChanges(before, after).arranged.filter((id) => !surveys.unitIds.has(id));
   if (arranged.length > 0) {
-    const labels = layoutBuilding(after).units.filter((u) => arranged.includes(u.unitId)).map((u) => u.label);
+    const labels = [...labelsOf()].filter(([id]) => arranged.includes(id)).map(([, label]) => label);
     const back = arranged.every((id) => savedPlanOf(after.plans, id) === null);
     const what = back ? "retour au plan de départ" : "aménagement intérieur";
     parts.push(labels.length <= 3 ? `${what} : ${labels.join(", ")}` : `${what} de ${labels.length} logements`);

@@ -89,8 +89,14 @@ export function sectionsOf(walls: readonly Wall[], wall: Wall): Span[] {
 }
 
 export const fixtureArea = ({ x, y, width, depth }: Pick<Fixture, "x" | "y" | "width" | "depth">): Area => around({ x, y }, width, depth);
-/** Ce qu'un meuble ne peut pas traverser : cloisons, poteaux et gaines. */
-export const solidsOf = (plan: Pick<Interior, "walls" | "fixtures">): Area[] => [...plan.walls.map(wallArea), ...plan.fixtures.map(fixtureArea)];
+/** Les parties du rectangle qui ne sont pas dans un logement redessiné sur un plan importé. */
+export const voidsOf = (plan: Pick<Interior, "survey">): readonly Area[] => plan.survey?.voids ?? [];
+/** Ce qu'un meuble ne peut pas traverser : cloisons, poteaux, gaines, et ce qui est hors du logement. */
+export const solidsOf = (plan: Pick<Interior, "walls" | "fixtures" | "survey">): Area[] => [
+  ...plan.walls.map(wallArea),
+  ...plan.fixtures.map(fixtureArea),
+  ...voidsOf(plan),
+];
 
 // ─────────────────────────── Portes ───────────────────────────
 
@@ -165,7 +171,7 @@ export function freeId(prefix: string, used: Iterable<{ id: string }>): string {
 }
 
 /** Distances libres de part et d'autre d'une cloison, à la hauteur d'un point : pour les cotes. */
-export function gapsBeside(walls: readonly Wall[], shell: { width: number; depth: number }, wall: Wall, along: number) {
+export function gapsBeside(walls: readonly Wall[], shell: { width: number; depth: number; voids?: readonly Area[] }, wall: Wall, along: number) {
   const { vertical, line } = spanOf(wall);
   const half = thicknessOf(wall) / 2;
   let [low, high] = [0, vertical ? shell.width : shell.depth];
@@ -174,6 +180,12 @@ export function gapsBeside(walls: readonly Wall[], shell: { width: number; depth
     if (other.id === wall.id || o.vertical !== vertical || along < o.from || along > o.to) continue;
     if (o.line < line - TOUCH) low = Math.max(low, o.line + thicknessOf(other) / 2);
     else if (o.line > line + TOUCH) high = Math.min(high, o.line - thicknessOf(other) / 2);
+  }
+  for (const v of shell.voids ?? []) {
+    const [a, b, from, to] = vertical ? [v.x0, v.x1, v.y0, v.y1] : [v.y0, v.y1, v.x0, v.x1];
+    if (along < from || along > to) continue;
+    if (b <= line) low = Math.max(low, b);
+    else if (a >= line) high = Math.min(high, a);
   }
   return [
     { from: pointOn({ vertical, line: low }, along), to: pointOn({ vertical, line: line - half }, along), length: line - half - low },

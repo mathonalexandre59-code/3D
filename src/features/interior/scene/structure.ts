@@ -1,18 +1,24 @@
 import {
+  edgeArea,
+  edgesOf,
   facesOf,
+  isAcross,
   isTurned,
+  onOutline,
+  openingLine,
+  outlineCells,
   placeDoors,
   solidWalls,
   thicknessOf,
   WALL_THICKNESS,
   type Area,
+  type Edge,
   type Face,
   type Interior,
   type PlacedDoor,
   type Room,
   type Shell,
   type ShellOpening,
-  type Side,
   type Wall,
 } from "@/domain/interior";
 import { WALL_HEIGHT } from "@/features/viewer3d/geometry";
@@ -75,34 +81,33 @@ function pierce(from: number, to: number, holes: readonly Hole[], height: number
 
 const holeOf = (o: ShellOpening): Hole => ({ from: o.at - o.width / 2, to: o.at + o.width / 2, bottom: o.bottom, top: o.bottom + o.height });
 
-/** L'emprise d'une portion de mur extérieur. */
-export function outerArea({ width, depth }: Pick<Shell, "width" | "depth">, side: Side, from: number, to: number): Area {
-  switch (side) {
-    case "front":
-      return { x0: from, x1: to, y0: -OUTER, y1: 0 };
-    case "back":
-      return { x0: from, x1: to, y0: depth, y1: depth + OUTER };
-    case "left":
-      return { x0: -OUTER, x1: 0, y0: from, y1: to };
-    case "right":
-      return { x0: width, x1: width + OUTER, y0: from, y1: to };
-  }
-}
+const NO_CORNERS = { from: false, to: false };
+/** L'emprise de la portion du mur extérieur où se trouve une ouverture, élargie de `more` de chaque côté. */
+export const outerArea = (shell: Pick<Shell, "width" | "depth">, o: ShellOpening, more = 0): Area =>
+  edgeArea({ side: o.side, line: openingLine(shell, o), from: o.at - o.width / 2 - more, to: o.at + o.width / 2 + more, corners: NO_CORNERS, behind: Infinity }, OUTER);
+
+/** Les ouvertures d'un pan du contour. */
+const holesIn = (shell: Shell, edge: Pick<Edge, "side" | "line">) =>
+  shell.openings.filter((o) => o.side === edge.side && Math.abs(openingLine(shell, o) - edge.line) < 0.001).map(holeOf);
 
 /** Les murs extérieurs et mitoyens, percés de leurs ouvertures. */
 export function outerWalls(shell: Shell, height: number): Box[] {
-  return (["front", "back", "left", "right"] as const).flatMap((side) => {
-    const across = side === "front" || side === "back";
-    const [from, to] = across ? [-OUTER, shell.width + OUTER] : [0, shell.depth];
-    const holes = shell.openings.filter((o) => o.side === side).map(holeOf);
-    return pierce(from, to, holes, height).map((p) => boxOn(outerArea(shell, side, p.from, p.to), p.bottom, p.top));
+  return edgesOf(shell).flatMap((edge) => {
+    const whole = edgeArea(edge, OUTER);
+    const across = isAcross(edge.side);
+    const [from, to] = across ? [whole.x0, whole.x1] : [whole.y0, whole.y1];
+    return pierce(from, to, holesIn(shell, edge), height).map((p) => boxOn(across ? { ...whole, x0: p.from, x1: p.to } : { ...whole, y0: p.from, y1: p.to }, p.bottom, p.top));
   });
 }
+
+/** Le plancher ou le plafond du logement, murs extérieurs compris. */
+export const slabOf = (shell: Shell, bottom: number, top: number): Box[] =>
+  outlineCells(shell).map((c) => boxOn({ x0: c.x0 - OUTER, y0: c.y0 - OUTER, x1: c.x1 + OUTER, y1: c.y1 + OUTER }, bottom, top));
 
 /** Les mêmes murs, dessinés vers l'intérieur : dans la maquette du bâtiment, les logements se touchent. */
 export function insideWalls(shell: Shell, thick: number, height: number): Box[] {
   const { width, depth } = shell;
-  const area = (side: Side, a: number, b: number): Area =>
+  const area = (side: Edge["side"], a: number, b: number): Area =>
     ({
       front: { x0: a, x1: b, y0: 0, y1: thick },
       back: { x0: a, x1: b, y0: depth - thick, y1: depth },
@@ -132,17 +137,15 @@ export const passage = ({ span, from, to }: Pick<PlacedDoor, "span" | "from" | "
     ? { x0: span.line - reach, x1: span.line + reach, y0: from, y1: to }
     : { x0: from, x1: to, y0: span.line - reach, y1: span.line + reach };
 
-const SIDE_OF: Record<Face["rotation"], Side> = { 0: "front", 90: "right", 180: "back", 270: "left" };
+const SIDE_OF: Record<Face["rotation"], Edge["side"]> = { 0: "front", 90: "right", 180: "back", 270: "left" };
 
 /** Les surfaces à peindre d'une pièce : ses murs, moins les portes et les fenêtres. */
 export function wallPanels(room: Room, shell: Shell, walls: readonly Wall[], doors: readonly PlacedDoor[], height: number): Panel[] {
   return facesOf(room, shell, walls).flatMap((face) => {
-    const side = SIDE_OF[face.rotation];
-    const limit = { front: 0, left: 0, back: shell.depth, right: shell.width }[side];
     const vertical = isTurned(face.rotation);
     const holes =
-      Math.abs(face.line - limit) < 0.001
-        ? shell.openings.filter((o) => o.side === side).map(holeOf)
+      onOutline(shell, vertical, face.line, (face.from + face.to) / 2)
+        ? holesIn(shell, { side: SIDE_OF[face.rotation], line: face.line })
         : doors
             .filter((d) => d.span.vertical === vertical && Math.abs(d.span.line - face.line) < thicknessOf(d.wall))
             .map((d) => ({ from: d.from, to: d.to, bottom: 0, top: DOOR_HEIGHT }));

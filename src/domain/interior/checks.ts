@@ -1,5 +1,5 @@
 import { FURNITURE, ROOMS } from "./catalogue";
-import { itemArea, doorClearance, fixtureArea, overlaps, placeDoors, wallArea } from "./geometry";
+import { itemArea, doorClearance, fixtureArea, overlaps, placeDoors, voidsOf, wallArea } from "./geometry";
 import { reachableRooms, roomsBeside, roomsOf } from "./rooms";
 import type { FurnitureType, Interior } from "./schema";
 import { entranceOf, openingFront, openingPoint, windowsOf, type Shell } from "./shell";
@@ -65,6 +65,7 @@ export function inspectPlan(plan: Interior, shell: Shell): PlanIssue[] {
     const area = itemArea(item);
     const target = { type: "item" as const, id: item.id };
     if (walls.some((w) => overlaps(w, area, 0.02))) return add("furniture", "warning", `${name(item.type)} traverse une cloison.`, target);
+    if (voidsOf(plan).some((v) => overlaps(v, area, 0.02))) return add("furniture", "warning", `${name(item.type)} sort du logement.`, target);
     const fixture = plan.fixtures.find((f) => overlaps(fixtureArea(f), area, 0.02));
     if (fixture) return add("furniture", "warning", `${name(item.type)} est à la place ${fixture.kind === "column" ? "d'un poteau" : "d'une gaine"}.`, target);
     const other = solid.slice(index + 1).find((o) => overlaps(itemArea(o), area, 0.03));

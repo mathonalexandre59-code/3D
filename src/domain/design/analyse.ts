@@ -3,7 +3,9 @@ import {
   fixtureArea,
   inspectPlan,
   isBearing,
+  isProject,
   itemArea,
+  onOutline,
   overlaps,
   placeDoors,
   roomsBeside,
@@ -11,6 +13,7 @@ import {
   spanOf,
   thicknessOf,
   TOUCH,
+  voidsOf,
   windowsOf,
   doorFront,
   type Area,
@@ -52,10 +55,10 @@ export const shown = (area: number) => Math.round(area * 10) / 10;
 const quoted = (rooms: readonly Room[]) => rooms.map((r) => `« ${r.name} »`).join(", ");
 
 /** Largeur libre la plus étroite d'une pièce, entre les murs, sans les recoins. */
-export function narrowest(room: Room, plan: Interior, shell: Pick<Shell, "width" | "depth">): number {
+export function narrowest(room: Room, plan: Interior, shell: Pick<Shell, "width" | "depth" | "voids">): number {
   const spans = plan.walls.map((w) => ({ ...spanOf(w), half: thicknessOf(w) / 2 }));
   const half = (vertical: boolean, line: number, middle: number) => {
-    if (line < TOUCH || line > (vertical ? shell.width : shell.depth) - TOUCH) return 0;
+    if (onOutline(shell, vertical, line, middle)) return 0;
     return spans.find((s) => s.vertical === vertical && Math.abs(s.line - line) <= TOUCH && s.from < middle && s.to > middle)?.half ?? 0;
   };
   /** La bande de la pièce qui passe par cette case, dans un sens ou dans l'autre. */
@@ -86,7 +89,7 @@ export function fitsCircle(room: Room, plan: Interior, diameter: number): boolea
     const h = thicknessOf(w) / 2;
     return s.vertical ? { x0: s.line - h, x1: s.line + h, y0: s.from, y1: s.to } : { x0: s.from, x1: s.to, y0: s.line - h, y1: s.line + h };
   });
-  const solid = [...walls, ...plan.fixtures.map(fixtureArea), ...plan.items.filter((i) => !FURNITURE[i.type].flat).map(itemArea)].filter((a) =>
+  const solid = [...walls, ...voidsOf(plan), ...plan.fixtures.map(fixtureArea), ...plan.items.filter((i) => !FURNITURE[i.type].flat).map(itemArea)].filter((a) =>
     overlaps(a, { x0: x0 - 0.1, x1: x1 + 0.1, y0: y0 - 0.1, y1: y1 + 0.1 }),
   );
   for (let x = x0 + radius; x <= x1 - radius + 1e-6; x += 0.05) {
@@ -117,15 +120,16 @@ const LAYOUT_THEMES: Record<PlanIssue["code"], Theme> = {
 /**
  * Le moteur de contraintes : tout ce que l'application sait vérifier sur un plan, avec les règles
  * du projet. `reference` est le plan enregistré : les conséquences d'une modification se mesurent
- * par rapport à lui.
+ * par rapport à lui. Il ne compte pas tant que l'on relève l'existant sur un plan importé.
  *
  * Le résultat porte sur un dessin simplifié. Il ne vaut JAMAIS conformité à une réglementation.
  *
  * `quick` laisse de côté les contrôles liés aux meubles, plus longs : c'est ce qu'il faut pour
  * vérifier un enregistrement ou parcourir tous les logements d'un programme.
  */
-export function analyse(dwelling: Dwelling, settings: DesignSettings, reference: Dwelling | null = null, quick = false): Finding[] {
+export function analyse(dwelling: Dwelling, settings: DesignSettings, compared: Dwelling | null = null, quick = false): Finding[] {
   const { shell, plan } = dwelling;
+  const reference = compared && isProject(compared.shell, shell) ? compared : null;
   const findings: Finding[] = [];
   const add: Add = (id, subject, message, target = null, softer = false) => {
     const { level, theme, source } = ruleFor(settings, id);
@@ -194,7 +198,7 @@ export function analyse(dwelling: Dwelling, settings: DesignSettings, reference:
   const glazing = windowsOf(shell).reduce((sum, o) => sum + o.width * o.height, 0);
   const ratio = (100 * glazing) / shell.area;
   if (ratio < limit("window-ratio") - 0.05)
-    add("window-ratio", "plan", `Fenêtres dessinées : ${measure(shown(glazing), "m²")}, soit ${measure(shown(ratio), "%")} de la surface habitable. Repère : ${measure(limit("window-ratio"), "%")}.`);
+    add("window-ratio", "plan", `Fenêtres dessinées : ${measure(shown(glazing), "m²")}, soit ${measure(shown(ratio), "%")} de la surface habitable. Repère : ${measure(limit("window-ratio"), "%")}.${shell.survey?.openings.some((o) => o.kind !== "entrance" && !o.heightGiven) ? " Certaines hauteurs de fenêtres sont supposées." : ""}`);
   const wet = rooms.filter(isWet);
   if (wet.length > 0) {
     const dry = main.filter((r) => !wet.includes(r));
@@ -264,8 +268,12 @@ function compareStructure(before: Interior, after: Interior, add: Add) {
   }
 }
 
-/** Les remarques bloquantes qui n'existaient pas dans le plan enregistré. Elles empêchent d'enregistrer. */
+/**
+ * Les remarques bloquantes qui n'existaient pas dans le plan enregistré. Elles empêchent d'enregistrer.
+ * Relever un logement existant n'est jamais bloqué : c'est un constat, pas un projet.
+ */
 export function newBlocking(before: Dwelling, after: Dwelling, settings: DesignSettings): Finding[] {
+  if (after.shell.survey && !isProject(before.shell, after.shell)) return [];
   const known = new Set(analyse(before, settings, null, true).filter((f) => f.level === "blocking").map((f) => f.key));
   return analyse(after, settings, before, true).filter((f) => f.level === "blocking" && !known.has(f.key));
 }

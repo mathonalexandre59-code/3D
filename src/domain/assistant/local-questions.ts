@@ -6,6 +6,7 @@ const UNSUPPORTED: [RegExp, UnsupportedTopic][] = [
   [/\b(?:reglement[a-z]*|normes?|pmr|plu|re ?2020|incendie|accessibilite)\b/, "regulation"],
   [/\b(?:pdf|ifc|dxf|dwg|bim)\b/, "documents"],
   // « Sur le plan financier » ne parle pas d'un dessin.
+  [/\bredessine[rz]?\b.*\b(?:logements?|appartements?|t[1-5])\b/, "documents"],
   [/\bplans?\b(?! (?:financi|economi|techni|soci|humain|energ|environn|thermi)[a-z]*)/, "documents"],
   [/\blogements [a-z]\d{3,4}\b/, "single_unit"],
   [

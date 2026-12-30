@@ -25,6 +25,11 @@ export const unitSchema = z.object({
    * à ses fenêtres garde la façade d'un T2. Toujours accompagné d'un plan enregistré.
    */
   envelope: z.enum(TYPOLOGIES).optional(),
+  /**
+   * Surface prévue avant que le logement soit redessiné sur un plan importé. Sa surface vient alors
+   * du relevé ; celle-ci garde sa place dans la maquette du bâtiment, et revient avec le plan de départ.
+   */
+  plannedArea: z.number().positive().max(LIMITS.maxUnitArea).optional(),
 });
 
 /**

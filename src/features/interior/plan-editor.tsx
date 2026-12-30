@@ -1,7 +1,7 @@
 "use client";
 
 import { clsx } from "clsx";
-import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { removedSpans } from "@/domain/design";
 import {
   addDoor,
@@ -14,13 +14,16 @@ import {
   FURNITURE,
   FURNITURE_TYPES,
   gapsBeside,
+  isAcross,
   isBearing,
   itemArea,
   lengthOf,
+  metersPerUnit,
   moveDoor,
   moveFixture,
   moveItem,
   moveWall,
+  openingPoint,
   placeDoors,
   pointOn,
   resizeWall,
@@ -37,16 +40,18 @@ import {
   type Interior,
   type Point,
   type Span,
+  type Survey,
 } from "@/domain/interior";
 import { formatArea, formatNumber } from "@/domain/program";
 import { FurnitureSymbol } from "./furniture-symbol";
 import { DoorLeaf, EntranceLeaf, Envelope, FixtureSymbol, FloorPatterns, FormerWalls, itemTransform, marginOf, rect, RoomFloor, Walls } from "./plan-drawing";
+import type { Underlay } from "./use-underlay";
 import type { OpenStudio, Selection } from "./use-studio";
 
 const BLUE = "#1d5bbf";
-/** Pas de déplacement : les cotes restent rondes. */
+/** Pas de déplacement : les cotes restent rondes. Sur un plan importé, on suit le dessin au centimètre. */
 const STEP = 0.05;
-const round = (v: number) => Math.round(v / STEP) * STEP;
+const FINE_STEP = 0.01;
 /** « 3,42 m » */
 export const meters = (value: number) => `${formatNumber(Math.round(value * 100) / 100)} m`;
 
@@ -54,17 +59,22 @@ export const DRAG_TYPE = "application/x-archi-meuble";
 
 type Drag =
   | { kind: "pan"; start: { x: number; y: number }; center: Point }
-  | { kind: "draw"; from: Point }
+  /** `start` : l'endroit de l'écran où le geste a commencé. */
+  | { kind: "draw"; from: Point; start: { x: number; y: number } }
   | { kind: "item" | "wall" | "door" | "fixture"; id: string; from: Point; plan: Interior; origin: Point; moved: boolean }
   | { kind: "end"; id: string; end: "from" | "to"; plan: Interior };
 
 /** Le plan vu de dessus, que l'on modifie à la souris, au doigt ou au clavier. */
-export function PlanEditor({ studio }: { studio: OpenStudio }) {
-  const { shell, plan, settled, rooms, selection, tool } = studio;
+export function PlanEditor({ studio, underlay = null }: { studio: OpenStudio; underlay?: { image: NonNullable<Underlay["image"]>; opacity: number } | null }) {
+  const { shell, plan, settled, rooms, selection, tool, tracing } = studio;
+  const step = tracing ? FINE_STEP : STEP;
+  const round = (v: number) => Math.round(v / step) * step;
   const patternId = useId();
   const svg = useRef<SVGSVGElement>(null);
   const drag = useRef<Drag | null>(null);
   const [sketch, setSketch] = useState<Span | null>(null);
+  /** Une cloison se trace en tirant, ou en deux clics : ceci est le premier. */
+  const [anchor, setAnchor] = useState<Point | null>(null);
   const [size, setSize] = useState({ width: 900, height: 600 });
   const [zoom, setZoom] = useState(1);
   const [center, setCenter] = useState<Point | null>(null);
@@ -77,27 +87,21 @@ export function PlanEditor({ studio }: { studio: OpenStudio }) {
   const scale = base * zoom;
   const px = (n: number) => n / scale;
   const view = { width: size.width / scale, height: size.height / scale };
-  const middle = center ?? { x: shell.width / 2, y: (shell.depth + margin.bottom - margin.top) / 2 };
+  const home = { x: shell.width / 2, y: (shell.depth + margin.bottom - margin.top) / 2 };
+  const middle = center ?? home;
   const viewBox = `${middle.x - view.width / 2} ${middle.y - view.height / 2} ${view.width} ${view.height}`;
 
   useEffect(() => {
-    const element = svg.current!;
     const observer = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect;
       if (width > 0 && height > 0) setSize({ width, height });
     });
-    observer.observe(element);
-    // La molette zoome sur le plan au lieu de faire défiler la page.
-    const onWheel = (event: WheelEvent) => {
-      event.preventDefault();
-      setZoom((z) => clamp(z * Math.exp(-event.deltaY * 0.0012), 1, 6));
-    };
-    element.addEventListener("wheel", onWheel, { passive: false });
-    return () => {
-      observer.disconnect();
-      element.removeEventListener("wheel", onWheel);
-    };
+    observer.observe(svg.current!);
+    return () => observer.disconnect();
   }, []);
+
+  // Changer d'outil abandonne une cloison commencée.
+  const from = tool === "wall" ? anchor : null;
 
   const toPlan = (event: { clientX: number; clientY: number }): Point => {
     const box = svg.current!.getBoundingClientRect();
@@ -107,10 +111,30 @@ export function PlanEditor({ studio }: { studio: OpenStudio }) {
     };
   };
 
+  const keepNear = ({ x, y }: Point): Point => ({ x: clamp(x, 0, shell.width), y: clamp(y, 0, shell.depth) });
+
+  // La molette zoome sur le plan au lieu de faire défiler la page, et garde sous le pointeur le même endroit.
+  const onWheel = useEffectEvent((event: WheelEvent) => {
+    event.preventDefault();
+    const next = clamp(zoom * Math.exp(-event.deltaY * 0.0012), 1, tracing ? 12 : 6);
+    const at = toPlan(event);
+    const ratio = zoom / next;
+    setZoom(next);
+    // Entièrement dézoomé, le plan reprend sa place au centre.
+    setCenter(next === 1 ? null : keepNear({ x: at.x - (at.x - middle.x) * ratio, y: at.y - (at.y - middle.y) * ratio }));
+  });
+  useEffect(() => {
+    const element = svg.current!;
+    const listener = (event: WheelEvent) => onWheel(event);
+    element.addEventListener("wheel", listener, { passive: false });
+    return () => element.removeEventListener("wheel", listener);
+  }, []);
+
   // ───────────── Gestes ─────────────
 
   const grab = (event: ReactPointerEvent, next: Drag) => {
-    if (event.button !== 0) return;
+    // Le bouton du milieu, ou la molette enfoncée, déplace le plan quel que soit l'outil.
+    if (event.button !== 0 && next.kind !== "pan") return;
     event.stopPropagation();
     svg.current!.setPointerCapture(event.pointerId);
     drag.current = next;
@@ -119,7 +143,10 @@ export function PlanEditor({ studio }: { studio: OpenStudio }) {
 
   const onBackground = (event: ReactPointerEvent) => {
     const at = toPlan(event);
-    if (tool === "wall") return grab(event, { kind: "draw", from: { x: clamp(at.x, 0, shell.width), y: clamp(at.y, 0, shell.depth) } });
+    const start = { x: event.clientX, y: event.clientY };
+    if (event.button === 1) return grab(event, { kind: "pan", start, center: middle });
+    if (event.button !== 0) return;
+    if (tool === "wall") return grab(event, { kind: "draw", from: from ?? keepNear(at), start });
     if (tool === "column" || tool === "shaft") {
       const added = addFixture(settled, shell, tool, { x: round(at.x), y: round(at.y) });
       if (!added) return;
@@ -129,24 +156,21 @@ export function PlanEditor({ studio }: { studio: OpenStudio }) {
     }
     const room = roomAt(rooms, at);
     studio.select(room ? { type: "room", id: room.id } : null);
-    grab(event, { kind: "pan", start: { x: event.clientX, y: event.clientY }, center: middle });
+    grab(event, { kind: "pan", start, center: middle });
   };
 
   const onMove = (event: ReactPointerEvent) => {
     const current = drag.current;
-    if (!current) return;
     const at = toPlan(event);
+    if (!current) return from ? setSketch(snapSpan(settled, shell, from, at, tracing)) : undefined;
     switch (current.kind) {
       case "pan":
         if (zoom > 1) {
-          setCenter({
-            x: clamp(current.center.x - (event.clientX - current.start.x) / scale, 0, shell.width),
-            y: clamp(current.center.y - (event.clientY - current.start.y) / scale, 0, shell.depth),
-          });
+          setCenter(keepNear({ x: current.center.x - (event.clientX - current.start.x) / scale, y: current.center.y - (event.clientY - current.start.y) / scale }));
         }
         return;
       case "draw":
-        return setSketch(snapSpan(settled, shell, current.from, at));
+        return setSketch(snapSpan(settled, shell, current.from, at, tracing));
       case "end": {
         const wall = current.plan.walls.find((w) => w.id === current.id)!;
         return studio.preview(resizeWall(current.plan, shell, current.id, current.end, round(spanOf(wall).vertical ? at.y : at.x)));
@@ -167,16 +191,23 @@ export function PlanEditor({ studio }: { studio: OpenStudio }) {
     studio.preview(moveWall(current.plan, shell, current.id, round(spanOf(wall).vertical ? to.x : to.y)));
   };
 
-  const onEnd = () => {
+  const onEnd = (event: ReactPointerEvent) => {
     const current = drag.current;
     drag.current = null;
     if (current?.kind === "draw") {
-      const drawn = sketch && drawWall(settled, sketch);
+      const isClick = Math.hypot(event.clientX - current.start.x, event.clientY - current.start.y) < 5;
+      // Un premier clic pose le départ ; le second termine la cloison.
+      if (isClick && !from) return setAnchor(current.from);
+      const traced = from ? snapSpan(settled, shell, from, toPlan(event), tracing) : sketch;
+      const drawn = traced && drawWall(settled, traced);
       setSketch(null);
+      setAnchor(null);
       if (!drawn) return;
       studio.edit(drawn.plan);
+      // En relevant un plan, on trace souvent plusieurs cloisons de suite.
+      if (tracing) return;
       studio.setTool("select");
-      studio.select({ type: "wall", id: drawn.wallId, along: (sketch.from + sketch.to) / 2 });
+      studio.select({ type: "wall", id: drawn.wallId, along: (traced.from + traced.to) / 2 });
       return;
     }
     if (current && current.kind !== "pan") studio.edit(plan);
@@ -185,6 +216,7 @@ export function PlanEditor({ studio }: { studio: OpenStudio }) {
   const onCancel = () => {
     drag.current = null;
     setSketch(null);
+    setAnchor(null);
     studio.preview(null);
   };
 
@@ -198,7 +230,7 @@ export function PlanEditor({ studio }: { studio: OpenStudio }) {
     const step = arrows[event.key];
     if (!step || !selection || selection.type === "room") return;
     event.preventDefault();
-    const by = event.shiftKey ? 0.5 : 0.1;
+    const by = tracing ? (event.shiftKey ? 0.1 : 0.01) : event.shiftKey ? 0.5 : 0.1;
     if (selection.type === "item") {
       const item = settled.items.find((i) => i.id === selection.id);
       if (item) studio.edit(moveItem(settled, shell, item.id, { x: item.x + step.x * by, y: item.y + step.y * by }, false));
@@ -244,8 +276,10 @@ export function PlanEditor({ studio }: { studio: OpenStudio }) {
   const selectedWall = selection?.type === "wall" ? plan.walls.find((w) => w.id === selection.id) : undefined;
   const selectedSection = selection?.type === "wall" ? (sections.find((s) => s.wall.id === selection.id && selection.along >= s.span.from && selection.along <= s.span.to) ?? sections.find((s) => s.wall.id === selection.id)) : undefined;
   const items = [...plan.items].sort((a, b) => Number(Boolean(FURNITURE[b.type].flat)) - Number(Boolean(FURNITURE[a.type].flat)));
-  const sketchWall = sketch && wallOf("trace", sketch);
-  const former = useMemo(() => (studio.dirty ? removedSpans(studio.saved.plan, plan) : []), [studio.dirty, studio.saved.plan, plan]);
+  const sketchWall = tool === "wall" ? sketch && wallOf("trace", sketch) : null;
+  const former = useMemo(() => (studio.comparable ? removedSpans(studio.saved.plan, plan) : []), [studio.comparable, studio.saved.plan, plan]);
+  /** Par-dessus le plan importé, le dessin reste transparent : on voit ce que l'on suit. */
+  const isOver = underlay !== null;
 
   return (
     <svg
@@ -263,9 +297,10 @@ export function PlanEditor({ studio }: { studio: OpenStudio }) {
       className={clsx("h-full w-full touch-none select-none", tool === "select" || tool === "door" ? "cursor-default" : "cursor-crosshair")}
     >
       <FloorPatterns id={patternId} />
+      {underlay && plan.survey && <ImportedPlan survey={plan.survey} {...underlay} />}
       <Outdoor studio={studio} px={px} />
       {rooms.map((room) => (
-        <g key={room.id}>
+        <g key={room.id} opacity={isOver ? 0.28 : undefined}>
           <RoomFloor room={room} patternId={patternId} selected={isSelected("room", room.id)} />
         </g>
       ))}
@@ -299,10 +334,12 @@ export function PlanEditor({ studio }: { studio: OpenStudio }) {
         </g>
       ))}
 
-      <Envelope shell={shell} />
-      <EntranceLeaf shell={shell} />
+      <g opacity={isOver ? 0.55 : undefined}>
+        <Envelope shell={shell} />
+        <EntranceLeaf shell={shell} />
+        <Walls plan={plan} />
+      </g>
       <FormerWalls spans={former} />
-      <Walls plan={plan} />
 
       {/* Zones sensibles des cloisons, plus larges que le trait pour être faciles à attraper. */}
       {sections.map(({ wall, span, along, label }) => (
@@ -466,6 +503,7 @@ export function PlanEditor({ studio }: { studio: OpenStudio }) {
         </g>
       )}
 
+      {from && <circle cx={from.x} cy={from.y} r={px(4.5)} fill={BLUE} stroke="#ffffff" strokeWidth={px(1.5)} pointerEvents="none" />}
       {sketch && sketchWall && lengthOf(sketch) > 0.05 && (
         <g pointerEvents="none">
           <rect {...rect(wallArea(sketchWall))} fill={BLUE} />
@@ -473,6 +511,24 @@ export function PlanEditor({ studio }: { studio: OpenStudio }) {
         </g>
       )}
     </svg>
+  );
+}
+
+/** Le plan importé, sous le logement et à son échelle. */
+function ImportedPlan({ survey: { scale, angle, origin }, image, opacity }: { survey: Survey; image: NonNullable<Underlay["image"]>; opacity: number }) {
+  const size = metersPerUnit(scale);
+  return (
+    <image
+      href={image.address}
+      x={image.x}
+      y={image.y}
+      width={image.width}
+      height={image.height}
+      transform={`scale(${size}) translate(${-origin.x} ${-origin.y}) rotate(${-angle})`}
+      preserveAspectRatio="none"
+      opacity={opacity}
+      pointerEvents="none"
+    />
   );
 }
 
@@ -516,8 +572,10 @@ function Dimension({ from, to, px, active = false }: { from: Point; to: Point; p
 }
 
 /** Le balcon, la terrasse ou le garde-corps, et le nom des côtés : ils situent le logement. */
-function Outdoor({ studio: { shell }, px }: { studio: OpenStudio; px: (n: number) => number }) {
+function Outdoor({ studio, px }: { studio: OpenStudio; px: (n: number) => number }) {
+  const { shell } = studio;
   const { outdoor, width, exterior } = shell;
+  if (outdoor.kind === "none") return <SurveyEntrance studio={studio} px={px} />;
   const depth = outdoor.kind === "railing" ? 0.35 : 1.45;
   const label = { terrace: "Terrasse", balcony: "Balcon", railing: null }[outdoor.kind];
   const text = { fontSize: px(11.5), textAnchor: "middle" as const, fill: "#607089" };
@@ -549,6 +607,26 @@ function Outdoor({ studio: { shell }, px }: { studio: OpenStudio; px: (n: number
         </text>
       )}
     </g>
+  );
+}
+
+/** Dans un logement redessiné, la porte d'entrée peut être sur n'importe quel côté. */
+function SurveyEntrance({ studio: { shell }, px }: { studio: OpenStudio; px: (n: number) => number }) {
+  const entrance = shell.openings.find((o) => o.kind === "entrance");
+  if (!entrance) return null;
+  const at = openingPoint(shell, entrance, -0.46);
+  return (
+    <text
+      x={at.x}
+      y={at.y + px(4)}
+      transform={isAcross(entrance.side) ? undefined : `rotate(-90 ${at.x} ${at.y})`}
+      fontSize={px(10.5)}
+      textAnchor="middle"
+      fill="#607089"
+      pointerEvents="none"
+    >
+      Entrée
+    </text>
   );
 }
 

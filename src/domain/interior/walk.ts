@@ -1,5 +1,5 @@
 import { FURNITURE } from "./catalogue";
-import { contains, fixtureArea, grow, itemArea, placeDoors, spanOf, thicknessOf, type Area, type Point } from "./geometry";
+import { contains, fixtureArea, grow, itemArea, placeDoors, spanOf, thicknessOf, voidsOf, type Area, type Point } from "./geometry";
 import { within, type Room } from "./rooms";
 import type { Interior } from "./schema";
 import { entranceOf, openingPoint, type Shell } from "./shell";
@@ -30,8 +30,12 @@ export function solidWalls(plan: Pick<Interior, "walls" | "doors">): Area[] {
   });
 }
 
-/** Tout ce qui arrête un visiteur : les cloisons, les poteaux et les gaines. */
-export const obstructions = (plan: Pick<Interior, "walls" | "doors" | "fixtures">): Area[] => [...solidWalls(plan), ...plan.fixtures.map(fixtureArea)];
+/** Tout ce qui arrête un visiteur : les cloisons, les poteaux, les gaines, et les limites du logement. */
+export const obstructions = (plan: Pick<Interior, "walls" | "doors" | "fixtures" | "survey">): Area[] => [
+  ...solidWalls(plan),
+  ...plan.fixtures.map(fixtureArea),
+  ...voidsOf(plan),
+];
 
 /** Le sol découpé en carreaux de 10 cm : 1 si une personne peut s'y tenir. */
 export interface Ground {

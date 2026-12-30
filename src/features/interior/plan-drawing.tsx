@@ -1,7 +1,11 @@
 import { memo, useId, type ReactNode } from "react";
 import {
+  edgeArea,
+  edgesOf,
   FLOOR_LABELS,
   fixtureArea,
+  isAcross,
+  openingLine,
   FURNITURE,
   placeDoors,
   solidWalls,
@@ -105,31 +109,37 @@ export function DoorLeaf({ placed: { door, span, from, to } }: { placed: PlacedD
 /** Une ouverture dans un mur extérieur, sous forme de rectangle dans l'épaisseur du mur. */
 export function openingArea(shell: Pick<Shell, "width" | "depth">, o: ShellOpening): Area {
   const [a, b] = [o.at - o.width / 2, o.at + o.width / 2];
+  const line = openingLine(shell, o);
   switch (o.side) {
     case "front":
-      return { x0: a, x1: b, y0: -OUTER, y1: 0 };
+      return { x0: a, x1: b, y0: line - OUTER, y1: line };
     case "back":
-      return { x0: a, x1: b, y0: shell.depth, y1: shell.depth + OUTER };
+      return { x0: a, x1: b, y0: line, y1: line + OUTER };
     case "left":
-      return { x0: -OUTER, x1: 0, y0: a, y1: b };
+      return { x0: line - OUTER, x1: line, y0: a, y1: b };
     case "right":
-      return { x0: shell.width, x1: shell.width + OUTER, y0: a, y1: b };
+      return { x0: line, x1: line + OUTER, y0: a, y1: b };
   }
 }
 
 /** Les murs que l'on ne peut pas modifier : façade, murs mitoyens, palier, fenêtres et porte d'entrée. */
 export const Envelope = memo(function Envelope({ shell }: { shell: Shell }) {
-  const { width: w, depth: d } = shell;
+  const { width: w, depth: d, voids } = shell;
   return (
     <g>
-      <path
-        d={`M${-OUTER} ${-OUTER} H${w + OUTER} V${d + OUTER} H${-OUTER} Z M0 0 V${d} H${w} V0 Z`}
-        fill={INK}
-        fillRule="evenodd"
-      />
+      {voids.length === 0 ? (
+        <path
+          d={`M${-OUTER} ${-OUTER} H${w + OUTER} V${d + OUTER} H${-OUTER} Z M0 0 V${d} H${w} V0 Z`}
+          fill={INK}
+          fillRule="evenodd"
+        />
+      ) : (
+        // Un trait très fin de la même couleur évite les jours entre deux murs.
+        edgesOf(shell).map((edge, i) => <rect key={i} {...rect(edgeArea(edge, OUTER))} fill={INK} stroke={INK} strokeWidth={0.008} />)
+      )}
       {shell.openings.map((o, i) => {
         const area = openingArea(shell, o);
-        const horizontal = o.side === "front" || o.side === "back";
+        const horizontal = isAcross(o.side);
         const middle = horizontal ? (area.y0 + area.y1) / 2 : (area.x0 + area.x1) / 2;
         if (o.kind === "entrance") return <rect key={i} {...rect(area)} fill="#ffffff" />;
         return (
@@ -145,15 +155,17 @@ export const Envelope = memo(function Envelope({ shell }: { shell: Shell }) {
 
 /** Le battant de la porte palière, qui s'ouvre vers l'intérieur. */
 export function EntranceLeaf({ shell }: { shell: Shell }) {
-  const o = shell.openings.find((e) => e.kind === "entrance")!;
+  const o = shell.openings.find((e) => e.kind === "entrance");
+  if (!o) return null;
   const [a, b] = [o.at - o.width / 2, o.at + o.width / 2];
   const r = o.width;
-  const d =
-    o.side === "back"
-      ? `M${a} ${shell.depth} V${shell.depth - r} A${r} ${r} 0 0 1 ${b} ${shell.depth}`
-      : o.side === "left"
-        ? `M0 ${a} H${r} A${r} ${r} 0 0 1 0 ${b}`
-        : `M${shell.width} ${a} H${shell.width - r} A${r} ${r} 0 0 0 ${shell.width} ${b}`;
+  const line = openingLine(shell, o);
+  const d = {
+    front: `M${a} ${line} V${line + r} A${r} ${r} 0 0 0 ${b} ${line}`,
+    back: `M${a} ${line} V${line - r} A${r} ${r} 0 0 1 ${b} ${line}`,
+    left: `M${line} ${a} H${line + r} A${r} ${r} 0 0 1 ${line} ${b}`,
+    right: `M${line} ${a} H${line - r} A${r} ${r} 0 0 0 ${line} ${b}`,
+  }[o.side];
   return <path d={d} stroke="#51617a" strokeWidth={0.02} fill="none" />;
 }
 
@@ -197,7 +209,7 @@ export const FormerWalls = memo(function FormerWalls({ spans }: { spans: readonl
 });
 
 /** Autour du logement : la place du balcon et des cotes. */
-export const marginOf = (shell: Shell) => ({ side: 1, top: shell.outdoor.kind === "railing" ? 1.1 : 2.2, bottom: 1.3 });
+export const marginOf = (shell: Shell) => ({ side: 1, top: shell.outdoor.kind === "railing" || shell.outdoor.kind === "none" ? 1.1 : 2.2, bottom: 1.3 });
 
 /** Le plan en image : pour comparer, et en vignette. `framed` : même cadrage que l'éditeur. */
 export function PlanPicture({ shell, plan, rooms, framed = false, className, label, children }: {

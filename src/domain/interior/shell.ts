@@ -12,13 +12,14 @@ import {
 } from "../building";
 import type { Typology } from "../program";
 import { cm, type Area, type Point } from "./geometry";
+import type { Side } from "./outline";
+import type { Survey } from "./schema";
 import { ENTRANCE_WIDTH, entranceAt } from "./template";
-
-/** front : la façade · back : le palier (ou la façade arrière) · left et right : les côtés. */
-export type Side = "front" | "back" | "left" | "right";
 
 export interface ShellOpening {
   side: Side;
+  /** Retrait du mur qui la porte, dans un décrochement du contour. */
+  inset?: number;
   /** Centre, le long du mur : `x` sur la façade et le palier, `y` sur les côtés. */
   at: number;
   width: number;
@@ -29,7 +30,8 @@ export interface ShellOpening {
 
 /**
  * L'enveloppe d'un logement : ce que l'éditeur ne peut pas modifier (murs extérieurs, murs
- * mitoyens, fenêtres, porte palière). Elle vient de la maquette, donc du programme.
+ * mitoyens, fenêtres, porte palière). Elle vient de la maquette, donc du programme, sauf si le
+ * logement a été redessiné sur un plan importé (`shellFor`).
  */
 export interface Shell {
   unitId: string;
@@ -44,9 +46,14 @@ export interface Shell {
   depth: number;
   flipped: boolean;
   openings: ShellOpening[];
+  /** Parties du rectangle qui ne sont pas dans le logement. */
+  voids: readonly Area[];
+  /** Le relevé dont vient l'enveloppe, si le logement a été redessiné sur un plan importé. */
+  survey: Survey | null;
   /** Côtés qui donnent dehors. */
   exterior: Record<Side, boolean>;
-  outdoor: { kind: "terrace" | "balcony" | "railing"; at: number; width: number };
+  /** none : rien n'est indiqué. */
+  outdoor: { kind: "terrace" | "balcony" | "railing" | "none"; at: number; width: number };
   /** Passe d'un point du logement à un point du bâtiment. */
   toBuilding: (point: Point) => { x: number; z: number };
   /** Le même logement, d'un autre type. `envelope` : le type pour lequel sa façade est dessinée. */
@@ -101,6 +108,8 @@ export function unitShell(layout: BuildingLayout, unit: PlacedUnit): Shell {
     depth,
     flipped,
     openings,
+    voids: [],
+    survey: null,
     exterior: { front: true, back: throughUnit, ...gable },
     outdoor: { kind: outdoorSpace(unit), at: cm(localX(living.x)), width: living.width },
     toBuilding: ({ x, y }) => (front ? { x: right - x, z: face - y } : { x: left + x, z: face + y }),
@@ -109,24 +118,29 @@ export function unitShell(layout: BuildingLayout, unit: PlacedUnit): Shell {
 }
 
 /** Profondeur du balcon ou de la terrasse ; un simple garde-corps ne dépasse presque pas. */
-export const outdoorDepth = ({ outdoor }: Pick<Shell, "outdoor">) => (outdoor.kind === "railing" ? 0.08 : BALCONY_DEPTH);
+export const outdoorDepth = ({ outdoor }: Pick<Shell, "outdoor">) => ({ none: 0, railing: 0.08, balcony: BALCONY_DEPTH, terrace: BALCONY_DEPTH })[outdoor.kind];
 
 export const hasSideEntrance = (shell: Shell) => entranceOf(shell).side !== "back";
 export const entranceOf = (shell: Shell) => shell.openings.find((o) => o.kind === "entrance")!;
 export const windowsOf = (shell: Shell) => shell.openings.filter((o) => o.kind !== "entrance");
 
+/** La face intérieure du mur qui porte une ouverture. */
+export function openingLine({ width, depth }: Pick<Shell, "width" | "depth">, { side, inset = 0 }: Pick<ShellOpening, "side" | "inset">): number {
+  return side === "back" ? depth - inset : side === "right" ? width - inset : inset;
+}
 /** L'espace devant une ouverture, à l'intérieur du logement, sur la profondeur donnée. */
-export function openingFront({ width, depth }: Pick<Shell, "width" | "depth">, o: ShellOpening, reach: number): Area {
+export function openingFront(shell: Pick<Shell, "width" | "depth">, o: ShellOpening, reach: number): Area {
   const [a, b] = [o.at - o.width / 2, o.at + o.width / 2];
+  const line = openingLine(shell, o);
   switch (o.side) {
     case "front":
-      return { x0: a, x1: b, y0: 0, y1: reach };
+      return { x0: a, x1: b, y0: line, y1: line + reach };
     case "back":
-      return { x0: a, x1: b, y0: depth - reach, y1: depth };
+      return { x0: a, x1: b, y0: line - reach, y1: line };
     case "left":
-      return { y0: a, y1: b, x0: 0, x1: reach };
+      return { y0: a, y1: b, x0: line, x1: line + reach };
     case "right":
-      return { y0: a, y1: b, x0: width - reach, x1: width };
+      return { y0: a, y1: b, x0: line - reach, x1: line };
   }
 }
 /** Le milieu d'une ouverture, à la distance donnée vers l'intérieur. */

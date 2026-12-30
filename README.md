@@ -3,11 +3,13 @@
 Copilote de programmation immobilière : un assistant conversationnel, un programme de
 logements et une maquette 3D, synchronisés.
 
-**État : conception des logements** — on modifie le programme en écrivant une phrase. La proposition s'affiche dans la
+**État : relevé d'un plan importé** — on modifie le programme en écrivant une phrase. La proposition s'affiche dans la
 maquette et dans les chiffres avant validation, puis on accepte ou on refuse. Un projet peut contenir
 plusieurs scénarios, proposés par l'assistant ou créés à la main, que l'on compare côte à côte avant de
 choisir le principal. Chacun a son historique. Les demandes courantes sont comprises sans IA. Des plans
-(PDF ou images) s'importent et se consultent à côté des chiffres ; l'application ne les lit pas.
+(PDF ou images) s'importent et se consultent à côté des chiffres ; l'application ne les lit pas. On peut redessiner un
+logement par-dessus un plan, comme sur un calque : les dimensions viennent de l'échelle et des tracés de l'utilisateur.
+Un plan fictif pour s'exercer : [docs/exemples/plan-exemple.pdf](docs/exemples/plan-exemple.pdf).
 On entre aussi dans chaque logement : on déplace les cloisons, on place des portes et des meubles, on choisit les sols et
 les couleurs, puis on visite à hauteur d'œil. Ces plans intérieurs sont indicatifs.
 « Transforme ce T2 en T3 » ou « Optimise cet appartement » donne plusieurs plans, avec leurs avantages et leurs

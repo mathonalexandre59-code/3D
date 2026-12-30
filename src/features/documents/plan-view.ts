@@ -31,6 +31,12 @@ export const fitZoom = (page: Size, frame: Size) =>
 /** De quoi lire les plus petites cotes d'un très grand plan. */
 export const maxZoom = (page: Size, frame: Size) => Math.max(8, fitZoom(page, frame) * 8);
 
+/** L'endroit de la page qui se trouve sous un point de l'écran, en unités de la page. */
+export const pagePointAt = (view: PlanView, page: Size, at: Point): Point => ({
+  x: clamp((at.x - view.x) / view.zoom, 0, page.width),
+  y: clamp((at.y - view.y) / view.zoom, 0, page.height),
+});
+
 /** Ramène une vue dans les limites : la page ne peut pas sortir du cadre. */
 export function placeView(view: PlanView, page: Size, frame: Size): PlanView {
   const zoom = clamp(view.zoom, fitZoom(page, frame), maxZoom(page, frame));

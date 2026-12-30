@@ -4,13 +4,18 @@ import { analyse, newBlocking, type Dwelling, type Goal, type Variant } from "@/
 import {
   fitPlan,
   interiorOf,
+  isProject,
+  isSurveyed,
+  isTracing,
   removeDoor,
   removeFixture,
   removeItem,
   removeWallAt,
   roomsOf,
+  shellFor,
   type FixtureKind,
   type Interior,
+  type Surveyed,
 } from "@/domain/interior";
 import type { Program, Typology } from "@/domain/program";
 
@@ -74,12 +79,14 @@ export function useStudio(program: Program, layout: BuildingLayout, initialUnitI
   const interior = useMemo(() => (unitId ? interiorOf(program, unitId, layout) : null), [program, layout, unitId]);
   const own = draft && interior && draft.unitId === interior.shell.unitId && draft.typology === interior.shell.typology ? draft : null;
   const [typology, envelope] = own ? [own.now.typology, own.now.envelope] : [undefined, undefined];
-  const shell = useMemo(() => {
+  const drawn = own?.now.plan;
+  const base = useMemo(() => {
     if (!interior) return null;
     const { shell } = interior;
     return typology && (typology !== shell.typology || envelope !== shell.envelope) ? shell.as(typology, envelope) : shell;
   }, [interior, typology, envelope]);
-  const drawn = own?.now.plan;
+  // Un logement redessiné apporte sa propre enveloppe.
+  const shell = useMemo(() => base && shellFor(base, drawn ?? null), [base, drawn]);
   const settled = useMemo(() => {
     if (!interior || !shell) return null;
     return drawn ? fitPlan(drawn, shell) : interior.plan;
@@ -88,7 +95,8 @@ export function useStudio(program: Program, layout: BuildingLayout, initialUnitI
   // Les meubles ne changent pas les pièces : pas besoin de les recalculer quand on en déplace un.
   const walls = plan?.walls;
   const labels = plan?.rooms;
-  const rooms = useMemo(() => (walls && labels && shell ? roomsOf({ walls, rooms: labels }, shell) : []), [walls, labels, shell]);
+  const fixtures = plan?.fixtures;
+  const rooms = useMemo(() => (walls && labels && fixtures && shell ? roomsOf({ walls, rooms: labels, fixtures }, shell) : []), [walls, labels, fixtures, shell]);
 
   /** Le logement tel qu'il est enregistré : les conséquences d'une modification se mesurent par rapport à lui. */
   const saved = useMemo((): Dwelling | null => interior && { shell: interior.shell, plan: interior.plan }, [interior]);
@@ -100,6 +108,10 @@ export function useStudio(program: Program, layout: BuildingLayout, initialUnitI
     () => (dirty && saved && settled && shell ? newBlocking(saved, { shell, plan: settled }, design) : []),
     [dirty, saved, settled, shell, design],
   );
+
+  const tracing = shell !== null && isTracing(shell);
+  /** Vrai si l'avant et l'après se comparent. Faux tant que l'on relève l'existant. */
+  const comparable = useMemo(() => dirty && saved !== null && shell !== null && isProject(saved.shell, shell), [dirty, saved, shell]);
 
   const reset = useCallback(() => {
     setLive(null);
@@ -172,6 +184,8 @@ export function useStudio(program: Program, layout: BuildingLayout, initialUnitI
     findings,
     blocking,
     dirty,
+    tracing,
+    comparable,
     mode,
     tool,
     tab,
@@ -180,7 +194,7 @@ export function useStudio(program: Program, layout: BuildingLayout, initialUnitI
     options,
     /** La variante que montre le brouillon. */
     shownVariantId: options?.variants.find((v) => v.plan === own?.now.plan)?.id ?? null,
-    showsBefore: showsBefore && dirty,
+    showsBefore: showsBefore && comparable,
     /** Vrai quand on regarde sans pouvoir modifier. */
     readOnly: false,
     canUndo: (own?.past.length ?? 0) > 0,
@@ -193,6 +207,22 @@ export function useStudio(program: Program, layout: BuildingLayout, initialUnitI
     preview: setLive,
     open,
     close,
+    /** Ouvre un logement avec le plan que l'on vient de tracer sur un document. Rien n'est encore enregistré. */
+    begin: (id: string, plan: Surveyed, typology: Typology) => {
+      const target = interiorOf(program, id, layout);
+      if (!target) return;
+      const { shell } = target;
+      open(id, "plan");
+      setTool("wall");
+      setTab("rooms");
+      const base: Sketch = { plan: target.plan, typology: shell.typology, envelope: shell.envelope };
+      const envelope = typology === shell.typology ? shell.envelope : typology;
+      setDraft({ unitId: id, typology: shell.typology, base, now: { plan, typology, envelope }, past: [], future: [] });
+    },
+    /** Le relevé est terminé, ou repris : la suite est alors un projet, ou une correction. */
+    setFinished: (finished: boolean) => {
+      if (settled && isSurveyed(settled)) edit({ ...settled, survey: { ...settled.survey, finished } });
+    },
     visitRoom: (roomId: string) => {
       setMode("walk");
       setSelection({ type: "room", id: roomId });

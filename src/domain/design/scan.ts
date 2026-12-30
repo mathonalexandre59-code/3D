@@ -1,5 +1,5 @@
 import type { BuildingLayout } from "../building";
-import { emptyPlan, fitPlan, savedPlanOf, unitShell } from "../interior";
+import { emptyPlan, fitPlan, savedPlanOf, shellFor, unitShell } from "../interior";
 import type { Program } from "../program";
 import { analyse, type Finding } from "./analyse";
 import type { Level } from "./settings";
@@ -19,8 +19,8 @@ export function scanProgram(program: Program, layout: BuildingLayout): ProgramAl
   const known = new Map<string, Finding[]>();
   const alerts = new Map<string, ProgramAlert>();
   for (const unit of layout.units) {
-    const shell = unitShell(layout, unit);
     const saved = savedPlanOf(program.plans, unit.unitId);
+    const shell = shellFor(unitShell(layout, unit), saved);
     const key = saved ? unit.unitId : JSON.stringify([shell.typology, shell.envelope, shell.area, shell.width, shell.depth, shell.flipped, shell.openings]);
     let findings = known.get(key);
     if (!findings) {

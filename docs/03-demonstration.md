@@ -12,6 +12,7 @@ automatique (`tests/e2e/demonstration.spec.ts`) : écrivez-les telles quelles.
    Le projet repart de 40 logements, sans conversation. Vos autres projets ne sont pas touchés.
 3. **Faites tout le parcours une fois**, sur l'ordinateur et l'écran du rendez-vous. Puis remettez à zéro à nouveau.
 4. Si vous comptez montrer un plan, préparez un PDF sans information confidentielle et essayez de l'importer.
+   Pour montrer le relevé, redessinez un logement la veille dans un autre projet, car la Résidence Horizon repart de zéro.
 
 Utilisez un ordinateur et une version récente de Chrome ou d'Edge. `F11` met le navigateur en plein écran.
 
@@ -106,9 +107,9 @@ En bas à droite de la maquette, cliquez sur **Agrandir la maquette**. `Échap` 
 | Question | Réponse honnête |
 |---|---|
 | Est-ce de l'IA ? | Oui, pour comprendre les phrases libres : l'application interroge alors OpenAI, pour bien moins d'un centime par demande. Les demandes courantes sont comprises par des règles, sans IA. (Avant la présentation, cliquez sur « Tester l'IA » dans Paramètres.) Dans tous les cas, l'IA n'interprète que la phrase : le moteur calcule. |
-| Lit-elle nos plans ? | Non. Elle les conserve et les affiche à côté des chiffres. Elle n'en déduit aucune surface. |
+| Lit-elle nos plans ? | Pas toute seule. Elle les affiche, et vous redessinez un logement par-dessus : vous donnez l'échelle avec deux points, puis vous tracez les murs, les portes et les fenêtres. Toutes les dimensions viennent de vos tracés, aucune n'est devinée. |
 | La maquette est-elle le vrai projet ? | Non, c'est une volumétrie indicative, générée à partir du programme. Elle ne remplace pas le travail de l'architecte. |
-| Le plan des logements est-il celui de l'architecte ? | Non. L'application propose un plan de départ pour chaque type, que l'on modifie. Les surfaces des pièces sont indicatives. Les murs extérieurs, les fenêtres et la porte d'entrée viennent de la maquette. |
+| Le plan des logements est-il celui de l'architecte ? | Non, sauf si vous l'avez redessiné sur le plan importé. Sinon, l'application propose un plan de départ pour chaque type, que l'on modifie. Les surfaces des pièces sont indicatives. Les murs extérieurs, les fenêtres et la porte d'entrée viennent de la maquette. |
 | Peut-on mettre nos propres meubles ? | Pas encore : le catalogue contient des meubles courants, sans marque ni prix. |
 | Vérifie-t-elle le PLU, l'accessibilité, l'incendie ? | Pas le PLU ni l'incendie. Dans les logements, quelques repères sont contrôlés (surfaces, largeur des portes et des couloirs, fenêtres), avec un lien vers le texte officiel quand il y en a un. Ils se règlent par projet et aident à concevoir : ils ne valent jamais conformité. |
 | Sait-elle où sont les murs porteurs ? | Non, et elle le dit. Vous les indiquez sur le plan, avec les poteaux et les gaines. Ensuite, elle ne les déplace plus. |

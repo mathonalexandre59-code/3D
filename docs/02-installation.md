@@ -22,7 +22,7 @@ Vous devez voir la Résidence Horizon et le message « Mode démonstration ». R
 enregistré à ce stade : c'est normal. Si Supabase est déjà relié, c'est la page **Connexion** qui s'affiche.
 
 Ensuite, chaque version envoyée sur GitHub met l'application en ligne à jour, sans rien faire. Elle
-s'exécute à Paris (réglage `regions` du fichier `vercel.json`).
+s'exécute à Dublin, au plus près de la base de données (réglage `regions` du fichier `vercel.json`).
 
 ## Étape 2 — Créer la base de données
 

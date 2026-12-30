@@ -248,7 +248,7 @@ Le champ « Brief » est enregistré, mais il n'est pas encore analysé. Le prix
 renseignent à la création du projet et ne se modifient pas ensuite : sans eux, les scénarios ne se
 comparent pas sur les montants.
 
-L'application est en ligne sur Vercel, à Paris, et reliée à un projet Supabase hébergé. La page de connexion
-contrôle que la base est installée. Les tests utilisent PostgreSQL et les services d'authentification,
+L'application est en ligne sur Vercel et reliée à un projet Supabase hébergé, tous deux en Irlande. La base y
+est installée, identique à celle des tests ; la page de connexion le contrôle. Les tests utilisent PostgreSQL et les services d'authentification,
 d'API et de stockage de Supabase, exécutés localement, avec des plans fabriqués pour l'occasion : aucun
 plan d'architecte réel n'a encore été essayé.

@@ -1,0 +1,58 @@
+import type { Metadata } from "next";
+import { Button } from "@/components/ui/button";
+import { RecreateDemoButton } from "@/features/dashboard/recreate-demo-button";
+import { signOut } from "@/server/auth/actions";
+import { requireSession } from "@/server/auth/session";
+import packageJson from "../../../../package.json";
+
+export const metadata: Metadata = { title: "Paramètres" };
+
+const STORAGE = {
+  supabase: ["Base de données en ligne", "Vos projets sont enregistrés dans Supabase. Seule votre organisation y a accès."],
+  local: ["Fichiers sur cet ordinateur", "Aucun compte n'est nécessaire. Ce mode est réservé au développement."],
+  demo: ["Démonstration, sans enregistrement", "Connectez Supabase pour créer des projets et des comptes."],
+} as const;
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="grid gap-3 border-t border-line py-7 sm:grid-cols-[14rem_1fr]">
+      <h2 className="font-semibold">{title}</h2>
+      <div className="space-y-3 text-sm text-ink-soft">{children}</div>
+    </section>
+  );
+}
+
+export default async function SettingsPage() {
+  const { mode, email } = await requireSession();
+  const [storageTitle, storageText] = STORAGE[mode];
+  return (
+    <>
+      <h1 className="font-display mb-8 text-2xl font-bold sm:text-3xl">Paramètres</h1>
+      {email && (
+        <Section title="Compte">
+          <p className="font-medium text-ink">{email}</p>
+          <form action={signOut}>
+            <Button type="submit" variant="secondary">Se déconnecter</Button>
+          </form>
+        </Section>
+      )}
+      <Section title="Enregistrement des projets">
+        <p className="font-medium text-ink">{storageTitle}</p>
+        <p>{storageText}</p>
+      </Section>
+      <Section title="Assistant IA">
+        <p className="font-medium text-ink">Pas encore connecté</p>
+        <p>Il sera ajouté à la prochaine étape. Aucune donnée n&apos;est envoyée à un service d&apos;IA, et aucun coût n&apos;est engagé.</p>
+      </Section>
+      {mode !== "demo" && (
+        <Section title="Projet de démonstration">
+          <p>Ajoute une nouvelle copie de la Résidence Horizon à vos projets.</p>
+          <RecreateDemoButton />
+        </Section>
+      )}
+      <Section title="Version">
+        <p>ARCHI CHAT AI {packageJson.version}</p>
+      </Section>
+    </>
+  );
+}

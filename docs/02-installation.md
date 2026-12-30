@@ -1,0 +1,72 @@
+# Mettre l'application en ligne
+
+Trois comptes gratuits suffisent : GitHub (déjà fait), Vercel et Supabase.
+Les libellés des boutons peuvent changer légèrement : cherchez l'équivalent le plus proche.
+
+**Quelques mots de vocabulaire**
+
+- **Dépôt** : le dossier du projet sur GitHub.
+- **Déployer** : rendre l'application accessible par une adresse web.
+- **Variable d'environnement** : un réglage confié au serveur, comme une clé, qui n'apparaît pas dans le code.
+
+## Étape 1 — Voir l'application en ligne (sans base de données)
+
+1. Allez sur <https://vercel.com> et cliquez sur **Sign Up**, puis **Continue with GitHub**.
+2. Cliquez sur **Add New…**, puis **Project**.
+3. Trouvez le dépôt **3D** et cliquez sur **Import**. S'il n'apparaît pas, cliquez sur le lien
+   proposé pour autoriser Vercel à y accéder.
+4. Ne changez aucun réglage. Cliquez sur **Deploy**.
+5. Une fois le déploiement terminé, cliquez sur l'image de l'application pour l'ouvrir.
+
+Vous devez voir la Résidence Horizon et le message « Mode démonstration ». Rien n'est
+enregistré à ce stade : c'est normal.
+
+## Étape 2 — Créer la base de données
+
+1. Allez sur <https://supabase.com>, cliquez sur **Start your project** et connectez-vous avec GitHub.
+2. Cliquez sur **New project**.
+   - **Name** : `archi-chat-ai`
+   - **Database Password** : cliquez sur **Generate**, et gardez ce mot de passe dans un endroit sûr.
+   - **Region** : une région de l'Union européenne, Paris si elle est proposée.
+3. Attendez la fin de la création.
+4. Dans le menu de gauche, ouvrez **SQL Editor**.
+5. Sur GitHub, ouvrez `supabase/migrations/20261230000001_initial_schema.sql`, cliquez sur l'icône
+   **Copy raw file**, puis collez le contenu dans l'éditeur.
+6. Cliquez sur **Run**. Le message attendu est **Success. No rows returned**.
+
+N'exécutez ce fichier qu'une seule fois. En cas d'erreur, envoyez-moi le message exact.
+
+## Étape 3 — Relier les deux
+
+1. Dans Supabase, ouvrez **Project Settings**, puis **API Keys**. Repérez la clé **Publishable key**.
+   ⚠️ N'utilisez jamais la clé **Secret key** ou **service_role** : elle contourne toutes les protections.
+2. L'adresse du projet (**Project URL**, de la forme `https://xxxx.supabase.co`) se trouve dans
+   **Project Settings**, puis **Data API**.
+3. Dans Vercel, ouvrez le projet, puis **Settings**, puis **Environment Variables**. Ajoutez :
+
+   | Name | Value |
+   |---|---|
+   | `SUPABASE_URL` | l'adresse du projet |
+   | `SUPABASE_PUBLISHABLE_KEY` | la clé Publishable |
+
+4. Dans Vercel, ouvrez **Deployments**, cliquez sur **⋯** à côté du dernier, puis **Redeploy**.
+   Les variables ne sont prises en compte qu'après cette étape.
+5. Dans Supabase, ouvrez **Authentication**, puis **URL Configuration** :
+   - **Site URL** : l'adresse de votre application, par exemple `https://3d-xxxx.vercel.app`
+   - **Redirect URLs** : la même adresse suivie de `/auth/callback`
+
+## Étape 4 — Vérifier
+
+1. Ouvrez l'application : la page **Connexion** doit s'afficher.
+2. Cliquez sur **Créer un compte**, avec l'adresse e-mail de votre compte Supabase.
+3. Ouvrez l'e-mail reçu et cliquez sur le lien, dans le même navigateur.
+4. La Résidence Horizon apparaît. Créez un projet, puis rechargez la page : il doit être encore là.
+
+**L'e-mail n'arrive pas ?** Le service d'envoi fourni par Supabase est prévu pour les essais : il est
+très limité et peut n'écrire qu'aux membres de votre équipe Supabase. Il faudra un service d'envoi
+professionnel avant d'inviter des clients.
+
+## Règles de sécurité
+
+- N'envoyez jamais une clé ou un mot de passe dans une conversation, un e-mail ou un fichier du dépôt.
+- Si une clé secrète a été divulguée, régénérez-la immédiatement dans Supabase.

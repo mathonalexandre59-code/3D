@@ -1,0 +1,64 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+
+  /* Encres : du texte principal au texte secondaire. */
+  --color-ink: #0e1b2e;
+  --color-ink-soft: #42526a;
+  --color-ink-muted: #607089;
+
+  /* Surfaces. */
+  --color-canvas: #f3f5f8;
+  --color-surface: #ffffff;
+  --color-line: #dfe5ec;
+  --color-line-strong: #c3ccd8;
+
+  /* Bleu de la marque. */
+  --color-navy: #14305a;
+  --color-navy-deep: #0c2142;
+  --color-tint: #e9eff8;
+
+  --color-danger: #b3261e;
+  --color-danger-tint: #fdeeed;
+  --color-warning-ink: #7a4d00;
+  --color-warning-tint: #fdf4e0;
+  --color-good: #0b7a3b;
+
+  --shadow-float: 0 1px 2px rgb(14 27 46 / 0.06), 0 6px 20px rgb(14 27 46 / 0.08);
+}
+
+@layer base {
+  html {
+    background: var(--color-canvas);
+    color: var(--color-ink);
+  }
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid #1d5bbf;
+    outline-offset: 2px;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+}
+
+/* Titres légèrement élargis : la police Archivo a un axe de largeur. */
+@utility font-display {
+  font-stretch: 112%;
+  letter-spacing: -0.012em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

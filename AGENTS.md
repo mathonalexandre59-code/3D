@@ -1,0 +1,28 @@
+# ARCHI CHAT AI — règles du projet
+
+- L'utilisateur est débutant et francophone : interface, documentation et commentaires en français, identifiants en anglais.
+- Le programme (`src/domain/program/schema.ts`) est la seule source de vérité. Les chiffres viennent de `computeMetrics`, les volumes de `layoutBuilding`. Ne jamais dupliquer un calcul dans l'interface.
+- `src/domain` reste pur : ni React, ni Next.js, ni réseau, ni IA.
+- L'IA interprète, le moteur calcule, l'utilisateur valide. Aucune modification appliquée sans validation.
+- Une modification ajoute une ligne à `program_revisions` ; on ne réécrit jamais une version.
+- Toute nouvelle table a ses règles RLS et un test d'isolation dans `tests/integration`.
+- Aucune donnée de marché ou règle réglementaire inventée. Une fonction non disponible est annoncée comme telle.
+- Avant de livrer : `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:integration`, `npm run build`, `npm run test:e2e`, `npm run test:e2e:supabase`.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

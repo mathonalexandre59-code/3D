@@ -1,0 +1,40 @@
+import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { defineConfig } from "@playwright/test";
+
+/**
+ * Tests de bout en bout : un vrai navigateur utilise l'application compilée.
+ *  - projet « local » : stockage en fichiers, sans compte ;
+ *  - projet « supabase » : comptes et base réelle, si SUPABASE_URL est défini
+ *    (voir `npm run test:e2e:supabase`).
+ */
+const withSupabase = Boolean(process.env.SUPABASE_URL);
+const port = withSupabase ? 3202 : 3201;
+const preinstalled = "/opt/pw-browsers/chromium";
+
+export default defineConfig({
+  testDir: "tests/e2e",
+  outputDir: `test-results/${withSupabase ? "supabase" : "local"}`,
+  testMatch: withSupabase ? "supabase.spec.ts" : "local.spec.ts",
+  fullyParallel: true,
+  workers: 3,
+  timeout: 40_000,
+  expect: { timeout: 10_000 },
+  reporter: "list",
+  use: {
+    baseURL: `http://127.0.0.1:${port}`,
+    locale: "fr-FR",
+    viewport: { width: 1440, height: 900 },
+    launchOptions: existsSync(preinstalled) ? { executablePath: preinstalled } : {},
+  },
+  webServer: {
+    command: `node node_modules/next/dist/bin/next start -p ${port}`,
+    url: `http://127.0.0.1:${port}/connexion`,
+    reuseExistingServer: false,
+    env: {
+      ARCHI_STORAGE: "local",
+      ARCHI_DATA_DIR: path.join(tmpdir(), `archi-e2e-${process.pid}`),
+    },
+  },
+});

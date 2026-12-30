@@ -1,0 +1,138 @@
+"use client";
+
+import { CameraControls } from "@react-three/drei";
+import { Canvas, useThree } from "@react-three/fiber";
+import { useCallback, useEffect, useImperativeHandle, useRef, type Ref } from "react";
+import type { PerspectiveCamera } from "three";
+import { GEOMETRY } from "@/domain/building";
+import { BuildingModel, type BuildingModelProps } from "./building-model";
+import { fitDistance } from "./geometry";
+import { Surroundings } from "./surroundings";
+
+export type CameraView = "perspective" | "facade" | "top";
+
+export interface ViewerHandle {
+  show: (view: CameraView) => void;
+  zoom: (direction: "in" | "out") => void;
+}
+
+/** Direction depuis laquelle on regarde le bâtiment (vecteurs de longueur 1). */
+const DIRECTIONS: Record<CameraView, [number, number, number]> = {
+  perspective: normalize([0.95, 0.56, 1]),
+  facade: normalize([0, 0.06, 1]),
+  top: normalize([0, 1, 0.02]),
+};
+
+/** Plus plongeante, pour lire le plan de l'étage étudié. */
+const FLOOR_DIRECTION = normalize([0.5, 1.15, 1]);
+
+function normalize([x, y, z]: [number, number, number]): [number, number, number] {
+  const length = Math.hypot(x, y, z);
+  return [x / length, y / length, z / length];
+}
+
+function CameraRig({
+  layout,
+  activeFloor,
+  ref,
+}: Pick<BuildingModelProps, "layout" | "activeFloor"> & { ref?: Ref<ViewerHandle> }) {
+  const controls = useRef<CameraControls>(null);
+  const camera = useThree((s) => s.camera) as PerspectiveCamera;
+  const aspect = useThree((s) => s.size.width / Math.max(s.size.height, 1));
+  const view = useRef<CameraView>("perspective");
+  const isFirst = useRef(true);
+  const { width, depth, height } = layout.size;
+
+  const show = useCallback(
+    (next: CameraView) => {
+      view.current = next;
+      const visibleHeight =
+        activeFloor === null ? height : (activeFloor + 1) * GEOMETRY.floorHeight;
+      const direction =
+        next === "perspective" && activeFloor !== null ? FLOOR_DIRECTION : DIRECTIONS[next];
+      const half: [number, number, number] = [width / 2 + 1.5, visibleHeight / 2 + 1, depth / 2 + 2];
+      const distance = fitDistance(half, direction, camera.fov, aspect) * 1.06;
+      const target = [0, visibleHeight / 2, 0] as const;
+      const smooth =
+        !isFirst.current && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      isFirst.current = false;
+      void controls.current?.setLookAt(
+        target[0] + direction[0] * distance,
+        target[1] + direction[1] * distance,
+        target[2] + direction[2] * distance,
+        ...target,
+        smooth,
+      );
+    },
+    [activeFloor, aspect, camera, depth, height, width],
+  );
+
+  // Recadre au démarrage, au redimensionnement et quand le bâtiment change de taille.
+  useEffect(() => show(view.current), [show]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      show,
+      zoom: (direction) => {
+        const c = controls.current;
+        if (c) void c.dolly(c.distance * (direction === "in" ? 0.22 : -0.28), true);
+      },
+    }),
+    [show],
+  );
+
+  return (
+    <CameraControls
+      ref={controls}
+      makeDefault
+      minDistance={8}
+      maxDistance={Math.max(width, depth, height) * 5 + 40}
+      maxPolarAngle={Math.PI / 2 - 0.02}
+      smoothTime={0.35}
+    />
+  );
+}
+
+export default function Viewer({
+  ref,
+  onClearSelection,
+  ...model
+}: BuildingModelProps & { ref?: Ref<ViewerHandle>; onClearSelection: () => void }) {
+  const { width, depth, height } = model.layout.size;
+  const reach = Math.hypot(width, depth, height) / 2 + 14;
+
+  return (
+    <Canvas
+      // `flat` : pas de correction de teinte, les couleurs restent celles de la légende.
+      flat
+      shadows="percentage"
+      // N'affiche une image que si quelque chose change : économise la batterie.
+      frameloop="demand"
+      dpr={[1, 2]}
+      camera={{ fov: 32, near: 1, far: 2500, position: [40, 30, 60] }}
+      onPointerMissed={(event) => event.type === "click" && onClearSelection()}
+      role="img"
+      aria-label="Maquette 3D du bâtiment. Le tableau « Logements » donne accès aux mêmes informations au clavier."
+    >
+      <color attach="background" args={["#eef2f6"]} />
+      <hemisphereLight args={["#ffffff", "#cfd8e3", 1.7]} />
+      <directionalLight
+        position={[-reach * 0.55, reach * 1.15, reach * 0.9]}
+        intensity={2.1}
+        castShadow
+        shadow-mapSize={[2048, 2048]}
+        shadow-camera-left={-reach}
+        shadow-camera-right={reach}
+        shadow-camera-top={reach}
+        shadow-camera-bottom={-reach}
+        shadow-camera-far={reach * 4}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.06}
+      />
+      <Surroundings layout={model.layout} />
+      <BuildingModel {...model} />
+      <CameraRig ref={ref} layout={model.layout} activeFloor={model.activeFloor} />
+    </Canvas>
+  );
+}

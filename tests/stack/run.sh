@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Démarre le mini-Supabase, applique les migrations, puis exécute la commande donnée.
+# Exemple : tests/stack/run.sh npx vitest run --project integration
+set -euo pipefail
+tries=0
+cd "$(dirname "$0")"
+root="$(cd ../.. && pwd)"
+stop() { docker compose down --volumes --timeout 1 >/dev/null 2>&1; }
+
+stop || true
+trap stop EXIT
+docker compose up --detach --quiet-pull
+sql() { docker compose exec -T db psql -U postgres -v ON_ERROR_STOP=1 -q "$@"; }
+
+# Le service d'authentification crée lui-même ses tables au démarrage.
+until curl -fsS http://127.0.0.1:54399/auth/v1/health >/dev/null 2>&1; do
+  ((++tries > 60)) && { docker compose logs auth | tail -20; exit 1; }
+  sleep 0.5
+done
+for file in "$root"/supabase/migrations/*.sql; do sql < "$file"; done
+sql -c "notify pgrst, 'reload schema'"
+until curl -fsS -o /dev/null http://127.0.0.1:54399/rest/v1/ 2>/dev/null; do sleep 0.3; done
+
+# Clé publique : un jeton signé portant le rôle « anon », comme chez Supabase.
+key="$(node -e '
+  const { createHmac } = require("node:crypto");
+  const b64 = (v) => Buffer.from(JSON.stringify(v)).toString("base64url");
+  const body = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ role: "anon", exp: 4102444800 })}`;
+  const secret = "test-secret-with-at-least-32-characters";
+  console.log(`${body}.${createHmac("sha256", secret).update(body).digest("base64url")}`);
+')"
+cd "$root"
+SUPABASE_URL=http://127.0.0.1:54399 SUPABASE_PUBLISHABLE_KEY="$key" "$@"

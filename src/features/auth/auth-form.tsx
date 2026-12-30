@@ -37,7 +37,7 @@ function Credentials({ mode }: { mode: "signIn" | "signUp" }) {
     <form action={action} className="mt-6 space-y-5">
       {isSignUp && (
         <Field id="organization" label="Organisation" hint="Vos projets lui seront rattachés.">
-          {(props) => <TextInput {...props} name="organization" autoComplete="organization" required maxLength={120} />}
+          {(props) => <TextInput {...props} name="organization" autoComplete="organization" required maxLength={120} defaultValue={state.organization} />}
         </Field>
       )}
       <Field id="email" label="Adresse e-mail">

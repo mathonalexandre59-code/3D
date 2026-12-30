@@ -11,6 +11,12 @@ async function signUp(page: Page, organization: string) {
   await page.getByRole("button", { name: "Créer un compte" }).click();
   await page.getByLabel("Organisation").fill(organization);
   await page.getByLabel("Adresse e-mail").fill(email);
+  // Un refus ne fait pas perdre le reste de la saisie.
+  await page.getByLabel("Mot de passe").fill("court");
+  await page.getByRole("button", { name: "Créer le compte" }).click();
+  await expect(page.getByText("au moins 10 caractères")).toBeVisible();
+  await expect(page.getByLabel("Organisation")).toHaveValue(organization);
+  await expect(page.getByLabel("Adresse e-mail")).toHaveValue(email);
   await page.getByLabel("Mot de passe").fill(password);
   await page.getByRole("button", { name: "Créer le compte" }).click();
   await expect(page.getByRole("heading", { name: "Projets", exact: true })).toBeVisible();

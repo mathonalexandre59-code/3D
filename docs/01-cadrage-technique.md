@@ -224,7 +224,7 @@ dépendent surtout de vos retours et de l'ouverture des comptes.
 | Phase | Contenu | Terminée quand… |
 |---|---|---|
 | **1. Socle** ✅ | Projet, design, moteur, base, maquette 3D | Un projet se crée, s'enregistre et s'affiche en 3D |
-| **2. IA** ✅ sauf essai réel d'OpenAI | OpenAI, conversation, instructions structurées, suivi des coûts | Les exemples du cahier des charges donnent la bonne instruction |
+| **2. IA** ✅ | OpenAI, conversation, instructions structurées, suivi des coûts | Les exemples du cahier des charges donnent la bonne instruction |
 | **3. Synchronisation** ✅ | Aperçu 3D avant validation, logements modifiés mis en évidence, historique, annulation, conversation conservée | « Remplace cinq T2 par cinq T3 » donne 5 / 25 / 10, et s'annule |
 | **4. Scénarios** ✅ | Variantes, comparaison, scénario principal | Trois variantes se comparent côte à côte |
 | **4 bis. Documents** ✅ | Import et consultation de PDF et d'images | Un plan importé se relit depuis le projet |
@@ -258,22 +258,22 @@ moins cher encore, [est arrêté depuis le 11 décembre 2026](https://developers
 
 - Les règles gratuites passent toujours en premier : tourner, zoomer, sélectionner, poser une question simple
   ou faire une demande courante coûte **0 $**.
-- Une demande à l'IA envoie environ 4 000 jetons, dont 3 500 de consignes toujours identiques. OpenAI
+- Une demande à l'IA envoie environ 3 600 jetons, dont 3 000 de consignes toujours identiques. OpenAI
   [les garde 30 minutes en mémoire](https://developers.openai.com/api/docs/guides/prompt-caching) et les relit dix
-  fois moins cher. **Estimation : 0,07 centime de dollar pour la première demande, 0,03 centime pour les
-  suivantes**, et 0,2 centime au maximum.
-- C'est un calcul, pas une mesure. Le bouton **Tester l'IA** de la page Paramètres affiche le coût réel.
+  fois moins cher. **Mesuré le 30 décembre 2026 : 0,045 centime de dollar pour la première demande, 0,015 centime en
+  moyenne pour les quatre suivantes**, en 2 secondes. Le maximum possible est d'environ 0,2 centime.
+- Le bouton **Tester l'IA** de la page Paramètres refait cette mesure à tout moment.
 
 Trois protections : un budget mensuel par organisation (5 $ par défaut), 10 appels par minute et par
 personne, et le plafond bloquant à régler chez OpenAI (voir le guide d'installation).
 
 ## 8. Ce qui est réellement fonctionnel
 
-| Fonctionne et testé | Écrit, testé avec un faux serveur seulement | Absent |
+| Fonctionne et testé | À confirmer à l'usage | Absent |
 |---|---|---|
-| Tableau de bord, création de projet, comptes, isolation entre clients | Interprétation par OpenAI, dans le programme et dans les logements : aucun appel réel n'a encore été fait. À vérifier avec **Tester l'IA** | Lecture automatique des plans, formats DXF, DWG et IFC |
+| Tableau de bord, création de projet, comptes, isolation entre clients | | Lecture automatique des plans, formats DXF, DWG et IFC |
 | Calculs, répartition par niveau, contrôles, maquette 3D | | Analyse de marché |
-| Conversation : demandes courantes et questions, sans IA. Elle est conservée | | Invitations, mot de passe oublié |
+| Conversation : demandes courantes et questions, sans IA. Elle est conservée | Demandes libres avec OpenAI : connexion réelle vérifiée, quatre phrases essayées seulement | Invitations, mot de passe oublié |
 | Prix, budget et parties communes donnés par l'utilisateur, montant estimatif | | |
 | Démonstration remise à zéro en un clic, maquette en grand pour une projection | | |
 | Proposition montrée dans la maquette et les chiffres ; accepter, modifier, refuser | | |

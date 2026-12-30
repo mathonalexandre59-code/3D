@@ -106,7 +106,7 @@ dépenses doivent pouvoir être comptées.
    Vous voyez la réponse, la durée et le coût de chacune, ou la raison du refus (clé, crédit, plafond).
 
 **Ce que cela coûte** : l'achat minimum chez OpenAI est de 5 $, valable un an et non remboursable. Une demande
-coûte environ 0,03 à 0,07 centime ([détail](01-cadrage-technique.md#le-coût-de-lia)). Un abonnement ChatGPT Plus ne
+coûte environ 0,01 à 0,05 centime ([détail](01-cadrage-technique.md#le-coût-de-lia)). Un abonnement ChatGPT Plus ne
 donne pas de crédit pour l'API ; [les abonnements Pro et Business, si](https://help.openai.com/en/articles/20001626-api-credits-benefit-for-eligible-chatgpt-subscriptions).
 
 **Données envoyées** : votre message, les quatre derniers échanges, les chiffres du programme, les noms

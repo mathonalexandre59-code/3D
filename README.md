@@ -10,8 +10,8 @@ choisir le principal. Chacun a son historique. Les demandes courantes sont compr
 (PDF ou images) s'importent et se consultent à côté des chiffres ; l'application ne les lit pas.
 On entre aussi dans chaque logement : on déplace les cloisons, on place des portes et des meubles, on choisit les sols et
 les couleurs, puis on visite à hauteur d'œil. Ces plans intérieurs sont indicatifs.
-L'IA d'OpenAI, facultative, traduit les demandes plus libres, pour le programme comme pour les logements. Elle n'a
-encore été essayée qu'avec un faux serveur : le bouton « Tester l'IA » des Paramètres vérifie la vraie connexion.
+L'IA d'OpenAI, facultative, traduit les demandes plus libres, pour le programme comme pour les logements. Le bouton
+« Tester l'IA » des Paramètres vérifie la connexion, la qualité et le coût.
 
 | Document | Contenu |
 |---|---|

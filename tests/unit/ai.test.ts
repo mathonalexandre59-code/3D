@@ -148,9 +148,17 @@ describe("« Tester l'IA »", () => {
       expect(judge({ kind: "history", action: "undo", versions: [] }).ok, text).toBe(false);
     }
     const [families] = testCases().cases;
-    const changes = { T1: 0, T2: 0, T3: 0, T4: 6, T5: 0 };
-    const added = { kind: "change" as const, assumption: null, request: { operations: [{ action: "update_typology_distribution" as const, changes }], preserveTotalUnits: false } };
-    expect(families.judge(added).ok).toBe(false); // des familles, oui, mais 6 logements de trop
+    const change = (changes: Partial<Record<"T1" | "T2" | "T3" | "T4" | "T5", number>>) => ({
+      kind: "change" as const,
+      assumption: null,
+      request: {
+        operations: [{ action: "update_typology_distribution" as const, changes: { T1: 0, T2: 0, T3: 0, T4: 0, T5: 0, ...changes } }],
+        preserveTotalUnits: false,
+      },
+    });
+    expect(families.judge(change({ T3: -4, T4: 2, T5: 2 })).ok).toBe(true); // la première vraie réponse de GPT-6 Luna
+    expect(families.judge(change({ T4: 6 })).ok).toBe(false); // des familles, oui, mais 6 logements de trop
+    expect(families.judge(change({ T4: -4, T2: 4 })).ok).toBe(false); // plus petit
   });
   it("s'arrête à la première demande si le service est injoignable ou le budget atteint", async () => {
     const down = services("http://127.0.0.1:1/v1");

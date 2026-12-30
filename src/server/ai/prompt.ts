@@ -39,7 +39,7 @@ ${INTERIOR_FORMS.map((form) => `- ${form}`).join("\n")}
 {sol} : ${INTERIOR_WORDS.sol.join(", ")}.
 {usage} : ${INTERIOR_WORDS.usage.join(", ")}.
 {meuble} : ${INTERIOR_WORDS.meuble.map((m) => `« ${m} »`).join(", ")}.
-Conseils : traduis l'intention par peu de gestes, tous utiles. Avant d'ajouter un meuble dans une pièce bien remplie, enlève celui qu'il remplace. « Vide » puis « Meuble » remet le mobilier courant de la pièce. Ne donne une distance que si l'utilisateur en donne une ; sinon « Agrandis » ou « Réduis ». Les murs extérieurs, les fenêtres et la porte d'entrée ne se modifient pas.
+Conseils : traduis l'intention par peu de gestes, tous utiles. Pour une ambiance, associe deux à quatre gestes : les murs, le sol, un ou deux meubles qui manquent. Avant d'ajouter un meuble dans une pièce bien remplie, enlève celui qu'il remplace. « Vide » puis « Meuble » remet le mobilier courant de la pièce. Ne donne une distance que si l'utilisateur en donne une ; sinon « Agrandis » ou « Réduis ». Les murs extérieurs, les fenêtres et la porte d'entrée ne se modifient pas.
 note : si tu as fait un choix, ton intention en une phrase courte, sans annoncer de résultat ni de conformité à une norme ; dis-y aussi ce que tu as dû remplacer (par exemple, la couleur d'un meuble ne se choisit pas). Sinon null.
 
 8. "unsupported" : la demande sort de ce que tu sais traduire. topic : single_unit (l'intérieur d'un logement alors qu'aucun n'est ouvert, l'orientation d'un logement, sa place dans l'étage), regulation (réglementation), market (prix ou données de marché), documents (importer, ouvrir ou lire un plan ou un fichier), building (façades, balcons, parkings, ascenseurs, matériaux), other (tout le reste).

@@ -3,7 +3,7 @@ import { applyInteriorSteps, describeOpenUnit, replyTo, type Interpretation, typ
 import { layoutBuilding } from "@/domain/building";
 import { applyChange } from "@/domain/changes";
 import { interiorOf, roomsOf } from "@/domain/interior";
-import { computeMetrics } from "@/domain/program";
+import { computeMetrics, TYPOLOGIES } from "@/domain/program";
 import { HORIZON_BRIEF, programFromBrief } from "@/domain/projects";
 import type { AiConfig } from "./config";
 import { interpretWithAi, type AiFailure } from "./interpret";
@@ -41,7 +41,8 @@ export function testCases(): { program: ReturnType<typeof programFromBrief>; ope
     (interpretation) => ({ ok: expected(interpretation), answer: answerTo(interpretation) });
 
   const before = computeMetrics(program);
-  const large = (metrics: typeof before) => metrics.byTypology.T3.count + metrics.byTypology.T4.count + metrics.byTypology.T5.count;
+  /** Le nombre total de pièces : à nombre de logements égal, il dit si le programme est plus familial. */
+  const roomCount = ({ byTypology }: typeof before) => TYPOLOGIES.reduce((sum, t, i) => sum + byTypology[t].count * (i + 1), 0);
   return {
     program,
     openUnit: describeOpenUnit(open),
@@ -53,7 +54,7 @@ export function testCases(): { program: ReturnType<typeof programFromBrief>; ope
           const result = applyChange(program, i.request);
           if (!result.ok) return false;
           const after = computeMetrics(result.program);
-          return after.totalUnits === before.totalUnits && large(after) > large(before);
+          return after.totalUnits === before.totalUnits && roomCount(after) > roomCount(before);
         }),
       },
       {

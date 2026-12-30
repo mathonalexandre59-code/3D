@@ -3,11 +3,13 @@
 Copilote de programmation immobilière : un assistant conversationnel, un programme de
 logements et une maquette 3D, synchronisés.
 
-**État : phase 5, prêt pour une démonstration** — on modifie le programme en écrivant une phrase. La proposition s'affiche dans la
+**État : phase 6, on entre dans les logements** — on modifie le programme en écrivant une phrase. La proposition s'affiche dans la
 maquette et dans les chiffres avant validation, puis on accepte ou on refuse. Un projet peut contenir
 plusieurs scénarios, proposés par l'assistant ou créés à la main, que l'on compare côte à côte avant de
 choisir le principal. Chacun a son historique. Les demandes courantes sont comprises sans IA. Des plans
 (PDF ou images) s'importent et se consultent à côté des chiffres ; l'application ne les lit pas.
+On entre aussi dans chaque logement : on déplace les cloisons, on place des portes et des meubles, on choisit les sols et
+les couleurs, puis on visite à hauteur d'œil. Ces plans intérieurs sont indicatifs.
 Le module OpenAI est écrit, mais n'a été testé qu'avec un faux serveur.
 
 | Document | Contenu |

@@ -1,4 +1,4 @@
-import type { Operation } from "../changes";
+import type { SpokenOperation } from "../changes";
 import {
   byTypology,
   computeMetrics,
@@ -187,7 +187,7 @@ function interpretChange(sentence: string, metrics: ProgramMetrics): Interpretat
   let keptNumber: number | null = null;
   let redistributedOver: number | null = null;
   let floorCount: number | null = null;
-  const operations: Operation[] = [];
+  const operations: SpokenOperation[] = [];
   const assumptions: string[] = [];
   /** Verbe qui reste valable pour la suite d'une énumération. */
   let ongoing = null as "add" | "remove" | "area" | null;

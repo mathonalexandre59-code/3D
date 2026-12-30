@@ -1,14 +1,17 @@
 "use client";
 
 import { clsx } from "clsx";
-import { Building2, Eye, EyeOff, Maximize2, Minimize2, Minus, PanelTop, Plus, Rotate3d, X } from "lucide-react";
+import { Building2, DoorOpen, Eye, EyeOff, Maximize2, Minimize2, Minus, PanelTop, Plus, Rotate3d, Sofa, X } from "lucide-react";
 import dynamic from "next/dynamic";
-import { Component, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { Component, useMemo, useRef, useState, type ReactNode } from "react";
 import { ProgramElevation } from "@/components/charts/program-elevation";
 import { Swatch } from "@/components/charts/swatch";
 import type { BuildingLayout, PlacedUnit } from "@/domain/building";
+import { Button } from "@/components/ui/button";
+import { interiorOf } from "@/domain/interior";
 import { TYPOLOGIES, floorLabel, formatArea, type Program, type ProgramMetrics } from "@/domain/program";
 import { COMMON_COLOR } from "@/components/typology-colors";
+import { useWebgl } from "./use-webgl";
 import type { CameraView, ViewerHandle } from "./viewer";
 
 const Loading = () => (
@@ -16,10 +19,6 @@ const Loading = () => (
 );
 // Three.js est lourd : il n'est téléchargé que sur l'écran qui l'utilise.
 const Viewer = dynamic(() => import("./viewer"), { ssr: false, loading: Loading });
-
-let webglSupport: boolean | undefined;
-const hasWebgl = () => (webglSupport ??= Boolean(document.createElement("canvas").getContext("webgl2")));
-const noSubscription = () => () => {};
 
 /** Si la 3D échoue, le reste de l'écran continue de fonctionner. */
 class ViewerBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
@@ -52,6 +51,8 @@ export interface ViewerPanelProps {
   onSelectFloor: (floor: number | null) => void;
   onToggleFloor: (floor: number) => void;
   onSelectUnit: (unitId: string | null) => void;
+  /** Ouvre l'intérieur d'un logement. `null` quand un autre programme que l'actuel est affiché. */
+  onEnterUnit: ((unitId: string) => void) | null;
   /** Vrai quand les panneaux latéraux sont masqués. */
   expanded: boolean;
   onToggleExpanded: () => void;
@@ -60,8 +61,17 @@ export interface ViewerPanelProps {
 export function ViewerPanel(props: ViewerPanelProps) {
   const { program, layout, metrics, activeFloor, hiddenFloors, selectedUnitId } = props;
   const viewer = useRef<ViewerHandle>(null);
-  const webgl = useSyncExternalStore(noSubscription, hasWebgl, () => null);
+  const webgl = useWebgl();
   const selected = layout.units.find((u) => u.unitId === selectedUnitId);
+  /** À l'étage étudié, les logements sont ouverts et meublés, ou montrés comme des volumes pleins. */
+  const [furnished, setFurnished] = useState(true);
+  const interiors = useMemo(
+    () =>
+      furnished && activeFloor !== null
+        ? layout.units.filter((u) => u.floor === activeFloor).flatMap((u) => interiorOf(program, u.unitId, layout) ?? [])
+        : null,
+    [furnished, activeFloor, layout, program],
+  );
   const hasResidual = layout.commons.some((c) => c.kind === "residual");
 
   const fallback = (
@@ -89,6 +99,7 @@ export function ViewerPanel(props: ViewerPanelProps) {
             hiddenFloors={hiddenFloors}
             highlightedUnitIds={props.highlightedUnitIds}
             selectedUnitId={selectedUnitId}
+            interiors={interiors}
             onSelectUnit={props.onSelectUnit}
             onClearSelection={() => props.onSelectUnit(null)}
           />
@@ -121,12 +132,18 @@ export function ViewerPanel(props: ViewerPanelProps) {
         onToggleFloor={props.onToggleFloor}
       />
 
-      {selected && <UnitCard unit={selected} onClose={() => props.onSelectUnit(null)} />}
+      {selected && <UnitCard unit={selected} onEnter={props.onEnterUnit} onClose={() => props.onSelectUnit(null)} />}
 
       {webgl && (
         <div className="pointer-events-none absolute inset-x-3 bottom-3 z-30 flex items-end justify-between gap-3">
           <p className="hidden text-xs text-ink-muted sm:block">Volumétrie indicative, générée à partir du programme.</p>
           <div role="group" aria-label="Commandes de la maquette" className={clsx(floating, "pointer-events-auto ml-auto flex p-1")}>
+            {activeFloor !== null && (
+              <>
+                <ToolButton label="Intérieur des logements" icon={Sofa} pressed={furnished} onClick={() => setFurnished(!furnished)} />
+                <span className="mx-1 my-1.5 w-px bg-line" />
+              </>
+            )}
             <ToolButton label="Zoomer" icon={Plus} onClick={() => viewer.current?.zoom("in")} />
             <ToolButton label="Dézoomer" icon={Minus} onClick={() => viewer.current?.zoom("out")} />
             <span className="mx-1 my-1.5 w-px bg-line" />
@@ -149,14 +166,15 @@ export function ViewerPanel(props: ViewerPanelProps) {
   );
 }
 
-function ToolButton({ label, icon: Icon, onClick }: { label: string; icon: typeof Plus; onClick: () => void }) {
+function ToolButton({ label, icon: Icon, pressed, onClick }: { label: string; icon: typeof Plus; pressed?: boolean; onClick: () => void }) {
   return (
     <button
       type="button"
       onClick={onClick}
       aria-label={label}
       title={label}
-      className="grid size-9 place-items-center rounded-lg text-ink-soft transition-colors hover:bg-tint hover:text-navy"
+      aria-pressed={pressed}
+      className="grid size-9 place-items-center rounded-lg text-ink-soft transition-colors hover:bg-tint hover:text-navy aria-pressed:bg-navy aria-pressed:text-white"
     >
       <Icon className="size-[18px]" aria-hidden />
     </button>
@@ -217,7 +235,7 @@ function FloorPicker({
   );
 }
 
-function UnitCard({ unit, onClose }: { unit: PlacedUnit; onClose: () => void }) {
+function UnitCard({ unit, onEnter, onClose }: { unit: PlacedUnit; onEnter: ViewerPanelProps["onEnterUnit"]; onClose: () => void }) {
   const rows = [
     ["Surface habitable", formatArea(unit.area)],
     ["Niveau", floorLabel(unit.floor)],
@@ -246,6 +264,12 @@ function UnitCard({ unit, onClose }: { unit: PlacedUnit; onClose: () => void }) 
           </div>
         ))}
       </dl>
+      {onEnter && (
+        <Button className="mt-4 w-full" onClick={() => onEnter(unit.unitId)}>
+          <DoorOpen className="size-4" aria-hidden />
+          Entrer dans le logement
+        </Button>
+      )}
     </section>
   );
 }

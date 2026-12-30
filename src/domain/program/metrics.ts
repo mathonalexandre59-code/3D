@@ -31,6 +31,8 @@ export interface ProgramMetrics {
   /** Surface habitable × prix au m², uniquement si le prix est renseigné. */
   estimatedAmount: number | null;
   budget: number | null;
+  /** Logements dont l'intérieur a été modifié dans l'éditeur. */
+  arrangedUnits: number;
 }
 
 const average = (units: readonly Unit[]) =>
@@ -38,7 +40,7 @@ const average = (units: readonly Unit[]) =>
 
 /** Tous les chiffres affichés dans l'application viennent d'ici, et de nulle part ailleurs. */
 export function computeMetrics(program: Program): ProgramMetrics {
-  const { units, floorCount, commonArea, pricePerSqm, budget } = program;
+  const { units, floorCount, commonArea, pricePerSqm, budget, plans } = program;
   const habitableArea = sumAreas(units.map((u) => u.area));
 
   return {
@@ -68,5 +70,6 @@ export function computeMetrics(program: Program): ProgramMetrics {
     pricePerSqm,
     estimatedAmount: pricePerSqm === null ? null : roundTo2(habitableArea * pricePerSqm),
     budget,
+    arrangedUnits: plans.reduce((n, p) => n + p.unitIds.length, 0),
   };
 }

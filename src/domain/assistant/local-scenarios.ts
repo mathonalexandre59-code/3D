@@ -1,4 +1,4 @@
-import { proposeVariantsToward, type ChangeRequest, type Operation } from "../changes";
+import { proposeVariantsToward, type SpokenOperation, type SpokenRequest } from "../changes";
 import { byTypology, type ProgramMetrics, type Typology } from "../program";
 import { nextScenarioNames, sameName } from "../projects";
 import type { Interpretation, ScenarioCommand } from "./interpretation";
@@ -68,7 +68,7 @@ const command = (action: ScenarioCommand["action"], names: string[] = []): Inter
   action,
   names,
 });
-const variants = (count: number, items: { title: string | null; request: ChangeRequest | null }[]): Interpretation => ({
+const variants = (count: number, items: { title: string | null; request: SpokenRequest | null }[]): Interpretation => ({
   kind: "variants",
   count,
   items,
@@ -157,7 +157,7 @@ function interpretContent(
     }
     const wanted = byTypology((t) => parts.reduce((sum, [type, n]) => sum + (type === t ? n : 0), 0));
     const changes = byTypology((t) => wanted[t] - metrics.byTypology[t].count);
-    const operations: Operation[] = [{ action: "update_typology_distribution", changes }];
+    const operations: SpokenOperation[] = [{ action: "update_typology_distribution", changes }];
     if (mix.floors) operations.push({ action: "set_floor_count", floorCount: Number(mix.floors) });
     return variants(1, [{ title: null, request: { operations, preserveTotalUnits: false } }]);
   }

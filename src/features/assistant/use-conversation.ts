@@ -59,6 +59,8 @@ export function useConversation({
   onDecision,
   onScenarioOpened,
   onCompare,
+  onInterior,
+  interiorExamples,
 }: {
   projectId: string;
   initialEntries: Entry[];
@@ -70,6 +72,10 @@ export function useConversation({
   /** Un autre scénario est maintenant affiché. */
   onScenarioOpened: () => void;
   onCompare: () => void;
+  /** Traite une demande sur l'intérieur d'un logement. `null` si ce n'en est pas une. */
+  onInterior: (text: string) => { text: string; suggestions: string[] } | null;
+  /** Des demandes possibles pour le logement ouvert. `null` si l'on regarde le bâtiment. */
+  interiorExamples: string[] | null;
 }) {
   const { scenarios, active, revision, history, load, commit, committing } = state;
   const [entries, setEntries] = useState<Entry[]>(() => reconcileEntries(initialEntries, history, scenarios));
@@ -79,7 +85,8 @@ export function useConversation({
   const [savedEntries, setSavedEntries] = useState(entries);
   const [saveFailed, setSaveFailed] = useState(false);
   const busy = thinking || committing;
-  const examples = useMemo(() => exampleRequests(computeMetrics(revision.program)), [revision]);
+  const programExamples = useMemo(() => exampleRequests(computeMetrics(revision.program)), [revision]);
+  const examples = interiorExamples ?? programExamples;
 
   /** La seule décision que l'on peut encore prendre : elle porte sur la version affichée. */
   const pending =
@@ -146,6 +153,9 @@ export function useConversation({
     setError(null);
     const decision = interpretDecision(text);
     if (decision) return decide(decision);
+    // L'intérieur des logements se traite entièrement dans le navigateur, sans IA.
+    const interior = onInterior(text);
+    if (interior) return note(interior.text, interior.suggestions);
     setThinking(true);
     try {
       // D'abord les règles gratuites, dans le navigateur. L'IA n'est appelée qu'ensuite.
@@ -255,7 +265,7 @@ export function useConversation({
 
   const isSaved = savedEntries === entries;
   return {
-    entries, examples, pending, thinking, busy, error, isSaved, saveFailed,
+    entries, examples, placeholder: `${interiorExamples?.[0] ?? "Ajoute 3 T4"}…`, pending, thinking, busy, error, isSaved, saveFailed,
     send, accept, acceptApart, createVariants, refuse, clear, note, reportConflict,
   };
 }

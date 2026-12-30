@@ -2,6 +2,7 @@
 
 import { CameraControls } from "@react-three/drei";
 import { Canvas, useThree } from "@react-three/fiber";
+import { clsx } from "clsx";
 import {
   useCallback,
   useEffect,
@@ -127,8 +128,9 @@ function buildingLabels(
   activeFloor: number | null,
   bubbleUnitId: string | null,
   highlightedUnitIds: ReadonlySet<string> | null,
+  isOpen: boolean,
 ): Label[] {
-  const top = (floor: number) => floorBase(floor) + SLAB + WALL_HEIGHT;
+  const top = (floor: number) => floorBase(floor) + SLAB + (isOpen ? 0.6 : WALL_HEIGHT);
   const labels = layout.units
     .filter((unit) => unit.floor === activeFloor)
     .map((unit): Label => ({
@@ -136,14 +138,20 @@ function buildingLabels(
       position: [unit.x, top(unit.floor), unit.z],
       content: (
         <span
-          className="block text-center text-[11px] leading-tight font-semibold whitespace-nowrap select-none"
-          // Sur un logement éclairci, seul un texte foncé reste lisible.
-          style={{
-            color: !highlightedUnitIds || highlightedUnitIds.has(unit.unitId) ? TYPOLOGY_COLORS[unit.typology].text : "#42526a",
-          }}
+          className={clsx(
+            "block text-center text-[11px] leading-tight font-semibold whitespace-nowrap select-none",
+            isOpen && "rounded-md px-1.5 py-0.5 shadow-sm",
+          )}
+          // Sur un logement éclairci, seul un texte foncé reste lisible. Sur des meubles, il faut un fond.
+          style={
+            !highlightedUnitIds || highlightedUnitIds.has(unit.unitId)
+              ? { color: TYPOLOGY_COLORS[unit.typology].text, background: isOpen ? TYPOLOGY_COLORS[unit.typology].fill : undefined }
+              : { color: "#42526a", background: isOpen ? "#ffffff" : undefined }
+          }
         >
           {unit.typology}
-          <span className="block text-[10px] font-normal">{formatArea(unit.area)}</span>
+          {/* La surface laisse la place aux meubles. Elle reste affichée au survol. */}
+          {!isOpen && <span className="block text-[10px] font-normal">{formatArea(unit.area)}</span>}
         </span>
       ),
     }));
@@ -168,6 +176,7 @@ export default function Viewer({
   ...model
 }: BuildingModelProps & { ref?: Ref<ViewerHandle>; onClearSelection: () => void }) {
   const { layout, activeFloor, highlightedUnitIds } = model;
+  const isOpen = model.interiors !== null;
   const { width, depth, height } = layout.size;
   const reach = Math.hypot(width, depth, height) / 2 + 14;
   const [hoveredUnitId, setHoveredUnitId] = useState<string | null>(null);
@@ -175,8 +184,8 @@ export default function Viewer({
   // Le logement sélectionné a déjà sa fiche : pas de bulle en double.
   const bubbleUnitId = hoveredUnitId === model.selectedUnitId ? null : hoveredUnitId;
   const labels = useMemo(
-    () => buildingLabels(layout, activeFloor, bubbleUnitId, highlightedUnitIds),
-    [layout, activeFloor, bubbleUnitId, highlightedUnitIds],
+    () => buildingLabels(layout, activeFloor, bubbleUnitId, highlightedUnitIds, isOpen),
+    [layout, activeFloor, bubbleUnitId, highlightedUnitIds, isOpen],
   );
 
   return (

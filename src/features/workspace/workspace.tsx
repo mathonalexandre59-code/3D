@@ -2,11 +2,14 @@
 
 import { clsx } from "clsx";
 import { Box, ChartColumn, MessageSquare } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { Entry } from "@/domain/assistant";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { interiorExamples, interpretInterior, type Entry } from "@/domain/assistant";
 import { layoutBuilding } from "@/domain/building";
 import { describeUnitChanges, unitChanges } from "@/domain/changes";
 import type { ProjectDocument } from "@/domain/documents";
+import { interiorOf, roomsOf, type Interior } from "@/domain/interior";
 import { checkProgram, computeMetrics } from "@/domain/program";
 import {
   actionTo,
@@ -24,7 +27,11 @@ import { AssistantPanel } from "../assistant/assistant-panel";
 import { useConversation } from "../assistant/use-conversation";
 import { DocumentView } from "../documents/document-view";
 import { useDocuments } from "../documents/use-documents";
+import { Inspector } from "../interior/inspector";
+import { StudioPanel } from "../interior/studio";
+import { isOpen, useStudio, type StudioMode } from "../interior/use-studio";
 import { ScenarioComparison, type ComparedScenario } from "../scenarios/scenario-comparison";
+import { useWebgl } from "../viewer3d/use-webgl";
 import { ViewerPanel } from "../viewer3d/viewer-panel";
 import { DataPanel } from "./data-panel";
 import { ProposalBar, VersionBar } from "./preview-bar";
@@ -47,6 +54,9 @@ const CURRENT: View = { type: "current" };
 /** Ce qui recouvre la maquette : la comparaison des scénarios, ou un plan importé. */
 type Overlay = { type: "comparison" } | { type: "document"; id: string };
 
+/** Un autre logement, le bâtiment (`null`) ou la liste des projets. */
+type Destination = { unitId: string | null; mode?: StudioMode } | "projects";
+
 /**
  * Écran principal : conversation, maquette et données.
  *
@@ -61,6 +71,7 @@ export function Workspace({
   history: initialHistory,
   documents: initialDocuments,
   documentId,
+  unitId,
   conversation: initialEntries,
   aiEnabled,
   canSave,
@@ -73,6 +84,8 @@ export function Workspace({
   documents: ProjectDocument[];
   /** Le plan à afficher en arrivant, s'il y en a un. */
   documentId: string | null;
+  /** Le logement dont on montre l'intérieur en arrivant. Ignoré s'il n'existe pas. */
+  unitId: string | null;
   conversation: Entry[];
   aiEnabled: boolean;
   /** Faux en mode démonstration : les modifications restent à l'écran. */
@@ -120,6 +133,29 @@ export function Workspace({
     setTab("model");
   }, []);
 
+  const [chosenFloor, setChosenFloor] = useState<number | null>(null);
+  const [hiddenFloors, setHiddenFloors] = useState<ReadonlySet<number>>(new Set());
+  const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
+  /** Où aller une fois le brouillon abandonné. */
+  const [leavingTo, setLeavingTo] = useState<Destination | null>(null);
+  const router = useRouter();
+  const [studioError, setStudioError] = useState<string | null>(null);
+
+  const currentLayout = useMemo(() => layoutBuilding(revision.program), [revision.program]);
+  const studio = useStudio(revision.program, currentLayout, unitId);
+  const webgl = useWebgl();
+  /** L'intérieur d'un logement recouvre la maquette, sauf quand on regarde autre chose. */
+  const interior = showsModel && view.type === "current" && isOpen(studio) ? studio : null;
+  useUrlParam("logement", interior?.unitId ?? null, canSave);
+  // Fermer l'onglet ou recharger la page : le navigateur demande confirmation.
+  const { dirty } = studio;
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty]);
+
   const conversation = useConversation({
     projectId: project.id,
     initialEntries,
@@ -136,6 +172,8 @@ export function Workspace({
       setOverlay(null);
     },
     onCompare: showComparison,
+    onInterior: (text) => answerInterior(text),
+    interiorExamples: interior && interiorExamples(interior),
   });
   const { pending, busy } = conversation;
 
@@ -157,13 +195,11 @@ export function Workspace({
   const metrics = useMemo(() => computeMetrics(program), [program]);
   const warnings = useMemo(() => checkProgram(metrics), [metrics]);
   const layout = useMemo(() => layoutBuilding(program), [program]);
+  const arrangedUnitIds = useMemo(() => new Set(program.plans.flatMap((p) => p.unitIds)), [program]);
   const activeIds = useMemo(() => activeRevisionIds(history, revision), [history, revision]);
 
-  const [chosenFloor, setChosenFloor] = useState<number | null>(null);
   // L'étage étudié peut ne pas exister dans tous les programmes que l'on compare.
   const activeFloor = chosenFloor !== null && chosenFloor < program.floorCount ? chosenFloor : null;
-  const [hiddenFloors, setHiddenFloors] = useState<ReadonlySet<number>>(new Set());
-  const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
 
   const selectFloor = useCallback(
     (floor: number | null) => {
@@ -241,6 +277,94 @@ export function Workspace({
     ];
   }, [scenarios, active.id, pending, previews]);
 
+  // ───────────── Intérieur d'un logement ─────────────
+
+  const goToUnit = (unitId: string | null, mode?: StudioMode) => {
+    setStudioError(null);
+    if (unitId === null) return studio.close();
+    setView(CURRENT);
+    setOverlay(null);
+    setSelectedUnitId(unitId);
+    studio.open(unitId, mode);
+    setTab("model");
+  };
+  /** Demande confirmation si le brouillon serait perdu. */
+  const leaveStudio = (unitId: string | null, mode?: StudioMode) => {
+    if (studio.dirty && unitId !== studio.unitId) setLeavingTo({ unitId, mode });
+    else goToUnit(unitId, mode);
+  };
+  const stepUnit = (direction: 1 | -1) => {
+    const units = currentLayout.units;
+    const index = units.findIndex((u) => u.unitId === studio.unitId);
+    leaveStudio(units[(index + direction + units.length) % units.length].unitId);
+  };
+  const shell = studio.shell;
+  const similarUnits = shell
+    ? currentLayout.units.filter((u) => u.unitId !== shell.unitId && u.typology === shell.typology && u.area === shell.area)
+    : [];
+  /** Enregistre l'aménagement : le clic sur « Enregistrer » vaut validation. */
+  const saveInterior = async (plan: Interior | null, toSimilar: boolean) => {
+    if (!shell) return;
+    setStudioError(null);
+    const unitIds = [shell.unitId, ...(toSimilar ? similarUnits.map((u) => u.unitId) : [])];
+    const request = { operations: [{ action: "set_unit_plan" as const, unitIds, plan }], preserveTotalUnits: false };
+    const result = await commit({ type: "change", request }, null);
+    if (result.status === "saved") {
+      studio.discard();
+      conversation.note(`${result.revision.summary}. C'est enregistré (version ${result.revision.number}) ; vous pouvez annuler à tout moment.`);
+    } else if (result.status === "conflict") {
+      setStudioError("Le programme vient d'être modifié ailleurs. Vérifiez votre aménagement, puis enregistrez à nouveau.");
+    } else setStudioError(result.message);
+  };
+
+  const examplesFor = (unitId: string) => {
+    const { shell, plan } = interiorOf(revision.program, unitId, currentLayout)!;
+    return interiorExamples({ plan, rooms: roomsOf(plan, shell) }).slice(0, 3);
+  };
+  /** Les demandes sur l'intérieur modifient le brouillon à l'écran : l'utilisateur l'enregistre ensuite. */
+  function answerInterior(text: string): { text: string; suggestions: string[] } | null {
+    const open = interior && {
+      shell: interior.shell,
+      plan: interior.settled,
+      rooms: interior.rooms,
+      roomId: interior.selection?.type === "room" ? interior.selection.id : null,
+    };
+    const reply = interpretInterior(text, currentLayout.units, open);
+    if (!reply) return null;
+    const say = (message: string, suggestions: string[] = []) => ({ text: message, suggestions });
+    switch (reply.kind) {
+      case "message":
+        return say(reply.text, reply.suggestions);
+      case "open": {
+        const label = currentLayout.units.find((u) => u.unitId === reply.unitId)!.label;
+        leaveStudio(reply.unitId, reply.walk ? "walk" : undefined);
+        return studio.dirty && reply.unitId !== studio.unitId
+          ? say(`Le logement ${studio.shell?.label} a des modifications non enregistrées. Que voulez-vous en faire ?`)
+          : say(`Vous êtes dans le logement ${label}. Que voulez-vous changer ?`, examplesFor(reply.unitId));
+      }
+      case "close":
+        leaveStudio(null);
+        return say(studio.dirty ? "Ce logement a des modifications non enregistrées. Que voulez-vous en faire ?" : "Retour au bâtiment.");
+      case "visit":
+        studio.visitRoom(reply.roomId);
+        return say(reply.text);
+      case "undo":
+        // Rien à défaire dans le logement : « annule » vise alors la dernière version du programme.
+        if (!studio.canUndo) return null;
+        studio.undo();
+        return say("Dernier geste annulé dans le logement.");
+      case "save":
+        if (!interior || !studio.dirty) return say("Il n'y a rien à enregistrer : l'aménagement est à jour.");
+        void saveInterior(interior.settled, false);
+        return say("J'enregistre l'aménagement de ce logement.");
+      case "edit": {
+        interior!.edit(reply.plan);
+        // Le rappel n'est utile qu'au premier geste.
+        return say(studio.dirty ? reply.text : `${reply.text} Rien n'est enregistré tant que vous ne cliquez pas sur « Enregistrer ».`);
+      }
+    }
+  }
+
   const undo = undoTarget(history, revision);
   const undoLast =
     undo &&
@@ -259,6 +383,10 @@ export function Workspace({
         comparing={comparing}
         undo={undo}
         redo={redo}
+        onLeave={() => {
+          if (dirty) setLeavingTo("projects");
+          return !dirty;
+        }}
         onOpenScenario={(id) => void openScenario(id)}
         onDuplicate={() => void duplicate()}
         onToggleComparison={(show) => (show ? showComparison() : showModel())}
@@ -333,7 +461,21 @@ export function Workspace({
                 />
               </div>
             )}
-            <div className="isolate h-full" inert={!showsModel}>
+            {interior && (
+              <div className="absolute inset-0 z-10">
+                <StudioPanel
+                  studio={interior}
+                  similarCount={similarUnits.length}
+                  busy={busy}
+                  error={studioError}
+                  webgl={webgl === true}
+                  onSave={(toSimilar) => void saveInterior(interior.settled, toSimilar)}
+                  onClose={() => leaveStudio(null)}
+                  onStep={stepUnit}
+                />
+              </div>
+            )}
+            <div className="isolate h-full" inert={!showsModel || interior !== null}>
               <ViewerPanel
                 program={program}
                 layout={layout}
@@ -345,6 +487,7 @@ export function Workspace({
                 onSelectFloor={selectFloor}
                 onToggleFloor={toggleFloor}
                 onSelectUnit={setSelectedUnitId}
+                onEnterUnit={showsOther ? null : (id) => leaveStudio(id)}
                 expanded={expanded}
                 onToggleExpanded={() => setExpanded(!expanded)}
               />
@@ -355,41 +498,68 @@ export function Workspace({
           aria-label="Données du projet"
           className={clsx("min-h-0 border-line bg-surface lg:border-l", comparing || expanded ? "lg:hidden" : "lg:block", tab !== "data" && "hidden")}
         >
-          <DataPanel
-            layout={layout}
-            metrics={metrics}
-            lockedTotalUnits={program.lockedTotalUnits}
-            warnings={warnings}
-            previewNotice={
-              viewed
-                ? `Chiffres de la version ${viewed.number}. La version actuelle est la ${revision.number}.`
-                : (preview?.notice ?? null)
-            }
-            history={{
-              history,
-              currentId: revision.id,
-              viewedId: viewed?.id ?? null,
-              activeIds,
-              onView: (id) => void viewVersion(id),
-            }}
-            plans={{
-              documents,
-              openId: openDocument?.id ?? null,
-              onOpen: (id) => {
-                setOverlay({ type: "document", id });
-                setTab("model");
-              },
-            }}
-            activeFloor={activeFloor}
-            selectedUnitId={selectedUnitId}
-            onSelectFloor={(floor) => {
-              selectFloor(floor);
-              setOverlay(null);
-            }}
-            onLocateUnit={locateUnit}
-          />
+          {interior ? (
+            <Inspector
+              studio={interior}
+              similarCount={similarUnits.length}
+              onReset={() => void saveInterior(null, false)}
+              onApplyToSimilar={() => void saveInterior(interior.settled, true)}
+            />
+          ) : (
+            <DataPanel
+              layout={layout}
+              metrics={metrics}
+              lockedTotalUnits={program.lockedTotalUnits}
+              warnings={warnings}
+              previewNotice={
+                viewed
+                  ? `Chiffres de la version ${viewed.number}. La version actuelle est la ${revision.number}.`
+                  : (preview?.notice ?? null)
+              }
+              history={{
+                history,
+                currentId: revision.id,
+                viewedId: viewed?.id ?? null,
+                activeIds,
+                onView: (id) => void viewVersion(id),
+              }}
+              plans={{
+                documents,
+                openId: openDocument?.id ?? null,
+                onOpen: (id) => {
+                  setOverlay({ type: "document", id });
+                  setTab("model");
+                },
+              }}
+              activeFloor={activeFloor}
+              arrangedUnitIds={arrangedUnitIds}
+              selectedUnitId={selectedUnitId}
+              onSelectFloor={(floor) => {
+                selectFloor(floor);
+                setOverlay(null);
+              }}
+              onLocateUnit={locateUnit}
+            />
+          )}
         </aside>
       </div>
+
+      <ConfirmDialog
+        open={leavingTo !== null}
+        onClose={() => setLeavingTo(null)}
+        title="Quitter sans enregistrer ?"
+        cancelLabel="Continuer l'aménagement"
+        confirmLabel="Quitter sans enregistrer"
+        pendingLabel="Fermeture…"
+        onConfirm={async () => {
+          studio.discard();
+          if (leavingTo === "projects") router.push("/");
+          else goToUnit(leavingTo?.unitId ?? null, leavingTo?.mode);
+          return {};
+        }}
+      >
+        Les modifications faites dans le logement {shell?.label} ne sont pas enregistrées. Elles seront perdues.
+      </ConfirmDialog>
 
       <nav aria-label="Panneaux" className="grid shrink-0 grid-cols-3 border-t border-line bg-surface lg:hidden">
         {TABS.map(({ id, label, icon: Icon }) => (

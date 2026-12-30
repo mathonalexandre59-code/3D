@@ -1,11 +1,11 @@
 import { TYPOLOGIES, byTypology, computeMetrics, type Program, type ProgramMetrics, type Typology } from "../program";
 import { applyChange } from "./apply";
-import type { ChangeRequest } from "./schema";
+import type { SpokenRequest } from "./schema";
 
 /** Une piste de programmation : une modification prête à être calculée, avec son intention. */
 export interface VariantIdea {
   title: string;
-  request: ChangeRequest;
+  request: SpokenRequest;
 }
 
 type Move = { from: Typology; to: Typology; count: number };
@@ -60,7 +60,7 @@ export function proposeVariants(program: Program, count: number, existing: reado
     const changes = byTypology((t) =>
       moves.reduce((n, m) => n + (m.to === t ? m.count : 0) - (m.from === t ? m.count : 0), 0),
     );
-    const request: ChangeRequest = {
+    const request: SpokenRequest = {
       operations: [{ action: "update_typology_distribution", changes }],
       preserveTotalUnits: true,
     };

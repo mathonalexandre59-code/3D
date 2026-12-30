@@ -1,0 +1,423 @@
+import { FURNITURE } from "./catalogue";
+import {
+  FACING,
+  TOUCH,
+  WALL_THICKNESS,
+  around,
+  cm,
+  doorClearance,
+  freeId,
+  frontArea,
+  isTurned,
+  itemArea,
+  overlaps,
+  placeDoors,
+  wallArea,
+  type Area,
+  type Point,
+} from "./geometry";
+import { roomsOf, within, type Room } from "./rooms";
+import type { FurnitureType, Interior, Item, Rotation } from "./schema";
+import { entranceOf, openingFront, openingPoint, windowsOf, type Shell } from "./shell";
+import { groundOf, reachable } from "./walk";
+
+/*
+ * Ameublement automatique. Chaque meuble est essayé contre tous les murs de sa pièce, et la
+ * meilleure position qui respecte les règles est gardée : ne rien chevaucher, laisser les portes
+ * s'ouvrir, ne pas masquer une fenêtre, garder de la place devant, et pouvoir circuler partout.
+ */
+
+type Draft = Omit<Item, "id">;
+/** Un mur vu de l'intérieur d'une pièce : sa position, et le sens d'un meuble qui s'y adosse. */
+export interface Face {
+  rotation: Rotation;
+  line: number;
+  from: number;
+  to: number;
+}
+interface Candidate {
+  item: Draft;
+  area: Area;
+  face: Face;
+  along: number;
+}
+type Score = (candidate: Candidate) => number;
+
+const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+const OPPOSITE: Record<Rotation, Rotation> = { 0: 180, 90: 270, 180: 0, 270: 90 };
+
+/** Les murs d'une pièce, vus de l'intérieur. */
+export function facesOf(room: Pick<Room, "cells">, shell: Pick<Shell, "width" | "depth">): Face[] {
+  const faces: Face[] = [];
+  const add = (rotation: Rotation, line: number, from: number, to: number, outside: Point) => {
+    if (within(room.cells, outside)) return;
+    const limit = isTurned(rotation) ? shell.width : shell.depth;
+    const inset = line < TOUCH || line > limit - TOUCH ? 0 : WALL_THICKNESS / 2;
+    const inward = rotation === 0 || rotation === 270 ? 1 : -1;
+    faces.push({ rotation, line: line + inward * inset, from, to });
+  };
+  for (const c of room.cells) {
+    const middle = { x: (c.x0 + c.x1) / 2, y: (c.y0 + c.y1) / 2 };
+    add(0, c.y0, c.x0, c.x1, { x: middle.x, y: c.y0 - 0.05 });
+    add(180, c.y1, c.x0, c.x1, { x: middle.x, y: c.y1 + 0.05 });
+    add(270, c.x0, c.y0, c.y1, { x: c.x0 - 0.05, y: middle.y });
+    add(90, c.x1, c.y0, c.y1, { x: c.x1 + 0.05, y: middle.y });
+  }
+  // Réunit les morceaux d'un même mur.
+  const merged: Face[] = [];
+  for (const face of faces.sort((a, b) => a.rotation - b.rotation || a.line - b.line || a.from - b.from)) {
+    const last = merged.at(-1);
+    if (last && last.rotation === face.rotation && Math.abs(last.line - face.line) < TOUCH && face.from - last.to < TOUCH) {
+      last.to = Math.max(last.to, face.to);
+    } else merged.push({ ...face });
+  }
+  return merged;
+}
+
+/** Un meuble dos au mur, centré à la position `along`. */
+function against(type: FurnitureType, { rotation, line }: Pick<Face, "rotation" | "line">, along: number): Draft {
+  const { x, y } = FACING[rotation];
+  const half = FURNITURE[type].depth / 2;
+  return x === 0
+    ? { type, rotation, x: cm(along), y: cm(line + y * half) }
+    : { type, rotation, x: cm(line + x * half), y: cm(along) };
+}
+
+export class Furnisher {
+  readonly items: Item[];
+  private readonly walls: Area[];
+  /** Zones où aucun meuble ne doit se trouver : portes, porte-fenêtre. */
+  private readonly keepFree: Area[];
+  private readonly fronts: Area[] = [];
+  private readonly checkpoints: Point[];
+  private readonly start: Point;
+
+  constructor(
+    private readonly plan: Interior,
+    private readonly shell: Shell,
+    kept: Item[],
+  ) {
+    this.items = [...kept];
+    this.walls = plan.walls.map(wallArea);
+    const doors = placeDoors(plan);
+    const entrance = entranceOf(shell);
+    this.keepFree = [
+      ...doors.flatMap(doorClearance),
+      openingFront(shell, entrance, 1),
+      ...windowsOf(shell).filter((o) => o.kind === "french").map((o) => openingFront(shell, o, 0.7)),
+    ];
+    this.start = openingPoint(shell, entrance, 0.4);
+    const sides = doors.flatMap((d) =>
+      [-0.32, 0.32].map((s) => (d.span.vertical ? { x: d.center.x + s, y: d.center.y } : { x: d.center.x, y: d.center.y + s })),
+    );
+    const reached = reachable(groundOf({ ...plan, items: [] }, shell), this.start, sides);
+    this.checkpoints = sides.filter((_, i) => reached[i]);
+  }
+
+  /** Le meuble respecte-t-il les règles ? Le passage est vérifié à part, car c'est plus long. */
+  fits(room: Room, item: Draft, strict = true): boolean {
+    const model = FURNITURE[item.type];
+    const area = itemArea(item);
+    const inset = 0.01;
+    const corners = [
+      { x: area.x0 + inset, y: area.y0 + inset },
+      { x: area.x1 - inset, y: area.y0 + inset },
+      { x: area.x0 + inset, y: area.y1 - inset },
+      { x: area.x1 - inset, y: area.y1 - inset },
+    ];
+    if (!corners.every((c) => within(room.cells, c))) return false;
+    if (this.walls.some((w) => overlaps(w, area, 0.012))) return false;
+    if (model.flat) return true;
+    const solid = this.items.filter((i) => !FURNITURE[i.type].flat).map(itemArea);
+    if (solid.some((o) => overlaps(o, area, 0.012))) return false;
+    if (this.keepFree.some((k) => overlaps(k, area, 0.03))) return false;
+    if (this.fronts.some((f) => overlaps(f, area, 0.03))) return false;
+    if (model.height > 0.9 && windowsOf(this.shell).some((o) => overlaps(openingFront(this.shell, o, 0.4), area))) return false;
+    if (!strict || model.front === 0) return true;
+    const front = frontArea(item, model.front);
+    if (front.x0 < -TOUCH || front.y0 < -TOUCH || front.x1 > this.shell.width + TOUCH || front.y1 > this.shell.depth + TOUCH) return false;
+    return ![...this.walls, ...solid].some((o) => overlaps(o, front, 0.03));
+  }
+
+  /** Peut-on toujours passer toutes les portes ? */
+  private leavesPassage(item: Draft): boolean {
+    const items = [...this.items, { ...item, id: "essai" }];
+    return reachable(groundOf({ ...this.plan, items }, this.shell), this.start, this.checkpoints).every(Boolean);
+  }
+
+  add(item: Draft): Item {
+    const added = { ...item, id: freeId("m", this.items) };
+    this.items.push(added);
+    const { front } = FURNITURE[item.type];
+    if (front > 0) this.fronts.push(frontArea(item, front * 0.8));
+    return added;
+  }
+
+  /** Pose le premier candidat acceptable, du meilleur au moins bon. */
+  private best(candidates: { item: Draft; score: number }[]): Item | null {
+    candidates.sort((a, b) => b.score - a.score);
+    let tries = 0;
+    for (const { item } of candidates) {
+      if (FURNITURE[item.type].flat || this.leavesPassage(item)) return this.add(item);
+      if (++tries >= 25) return null;
+    }
+    return null;
+  }
+
+  candidates(room: Room, type: FurnitureType): Candidate[] {
+    const { width } = FURNITURE[type];
+    return facesOf(room, this.shell).flatMap((face) => {
+      const turned = isTurned(face.rotation);
+      const half = width / 2;
+      const [low, high] = [face.from + half, face.to - half];
+      if (high < low - TOUCH) return [];
+      const positions = [low, high, low + WALL_THICKNESS / 2, high - WALL_THICKNESS / 2, (low + high) / 2];
+      for (let p = low; p < high; p += 0.1) positions.push(p);
+      for (const other of this.items) {
+        const o = itemArea(other);
+        positions.push((turned ? o.y1 : o.x1) + half, (turned ? o.y0 : o.x0) - half);
+      }
+      return positions
+        .filter((p) => p >= low - TOUCH && p <= high + TOUCH)
+        .map((along) => {
+          const item = against(type, face, along);
+          return { item, area: itemArea(item), face, along };
+        })
+        .filter(({ item }) => this.fits(room, item));
+    });
+  }
+
+  /** Essaie plusieurs modèles, du plus grand au plus petit. */
+  place(room: Room, types: FurnitureType[], score: Score, accepts: (c: Candidate) => boolean = () => true): Item | null {
+    for (const type of types) {
+      const placed = this.best(this.candidates(room, type).filter(accepts).map((c) => ({ item: c.item, score: score(c) })));
+      if (placed) return placed;
+    }
+    return null;
+  }
+
+  /** Un meuble au milieu de la pièce, le plus près possible du point donné. */
+  placeFree(room: Room, types: FurnitureType[], target: Point): Item | null {
+    for (const type of types) {
+      const { width, depth } = FURNITURE[type];
+      const found: { item: Draft; score: number }[] = [];
+      for (const rotation of [0, 90] as const) {
+        const [w, d] = isTurned(rotation) ? [depth, width] : [width, depth];
+        for (let x = room.bounds.x0 + w / 2; x <= room.bounds.x1 - w / 2; x += 0.1)
+          for (let y = room.bounds.y0 + d / 2; y <= room.bounds.y1 - d / 2; y += 0.1) {
+            const item: Draft = { type, rotation, x: cm(x), y: cm(y) };
+            if (!this.fits(room, item)) continue;
+            const roomy = around(item, w + 0.9, d + 0.9);
+            const tight = [...this.walls, ...this.items.map(itemArea)].filter((o) => overlaps(o, roomy)).length;
+            found.push({ item, score: -distance(item, target) - tight * 0.35 });
+          }
+      }
+      const placed = this.best(found);
+      if (placed) return placed;
+    }
+    return null;
+  }
+
+  // ───────────── Règles de placement ─────────────
+
+  /** Reste-t-il, juste à côté et contre le même mur, la place d'un autre meuble ? */
+  hasNeighbour(room: Room, { item, face, along }: Candidate, type: FurnitureType): boolean {
+    const offset = (FURNITURE[item.type].width + FURNITURE[type].width) / 2 + 0.01;
+    return [-offset, offset].some((o) => this.fits(room, against(type, face, along + o)));
+  }
+
+  /** Dans un angle, ou contre un autre meuble. */
+  corner = ({ along, face, item }: Candidate) => {
+    const half = FURNITURE[item.type].width / 2;
+    const turned = isTurned(item.rotation);
+    const gaps = [along - half - face.from, face.to - along - half];
+    for (const other of this.items) {
+      const o = itemArea(other);
+      gaps.push(Math.abs((turned ? o.y1 : o.x1) - (along - half)), Math.abs((turned ? o.y0 : o.x0) - (along + half)));
+    }
+    return -Math.min(...gaps.filter((g) => g >= -TOUCH), 1.5);
+  };
+  centered = ({ along, face }: Candidate) => -Math.abs(along - (face.from + face.to) / 2);
+  near = (point: Point) => (c: Candidate) => -distance(c.item, point);
+  farFromDoors = ({ item }: Candidate) =>
+    Math.min(3, ...this.checkpoints.map((p) => distance(p, item)));
+  underWindow = ({ area }: Candidate) =>
+    windowsOf(this.shell).some((o) => overlaps(openingFront(this.shell, o, 0.3), area)) ? 1 : 0;
+
+  /** Le canapé et la télévision face à face. */
+  placeLounge(room: Room, target: Point): Item | null {
+    const pairs: { item: Draft; tv: Draft | null; score: number }[] = [];
+    for (const type of ["sofa", "sofa_small"] as const) {
+      const faces = facesOf(room, this.shell).filter((f) => f.to - f.from >= FURNITURE.tv.width);
+      for (const sofa of this.candidates(room, type)) {
+        const base = -distance(sofa.item, target) * 0.7 + (type === "sofa" ? 0.8 : 0) - (this.underWindow(sofa) ? 0.2 : 0);
+        for (const face of faces) {
+          if (face.rotation !== OPPOSITE[sofa.item.rotation]) continue;
+          const gap = Math.abs(face.line - sofa.face.line) - FURNITURE[type].depth - FURNITURE.tv.depth;
+          if (gap < 1.4 || gap > 4.2) continue;
+          const tv = against("tv", face, sofa.along);
+          if (!this.fits(room, tv)) continue;
+          const { x, y } = FACING[sofa.item.rotation];
+          const between = around(
+            { x: (sofa.item.x + tv.x) / 2, y: (sofa.item.y + tv.y) / 2 },
+            x === 0 ? 1.4 : gap - 0.1,
+            y === 0 ? 1.4 : gap - 0.1,
+          );
+          const crossed = this.keepFree.some((k) => overlaps(k, between)) ? 1 : 0;
+          const hidden = this.items.some((i) => overlaps(itemArea(i), between)) ? 3 : 0;
+          pairs.push({ item: sofa.item, tv, score: base + 2 - Math.abs(gap - 2.4) * 0.8 - crossed - hidden });
+        }
+        pairs.push({ item: sofa.item, tv: null, score: base });
+      }
+    }
+    pairs.sort((a, b) => b.score - a.score);
+    for (const { item, tv } of pairs.slice(0, 40)) {
+      if (!this.leavesPassage(item)) continue;
+      const sofa = this.add(item);
+      if (tv && this.fits(room, tv) && this.leavesPassage(tv)) this.add(tv);
+      return sofa;
+    }
+    return null;
+  }
+}
+
+/** Un point devant un meuble, à la distance donnée de son bord, décalé de `side` sur le côté. */
+function inFrontOf({ type, x, y, rotation }: Item, reach: number, side = 0): Point {
+  const facing = FACING[rotation];
+  const d = FURNITURE[type].depth / 2 + reach;
+  return { x: cm(x + facing.x * d - facing.y * side), y: cm(y + facing.y * d + facing.x * side) };
+}
+
+function furnishLiving(f: Furnisher, room: Room, shell: Shell) {
+  const label = (kind: string) => room.labels.find((l) => l.kind === kind);
+  const kitchen = label("kitchen");
+  const target: Point = label("living") ?? room.center;
+  const studio = shell.typology === "T1";
+  if (kitchen) furnishKitchen(f, room, kitchen);
+  if (studio) {
+    // Un studio : le lit partage le séjour, et passe avant le reste.
+    f.place(room, room.area > 24 ? ["bed_double", "bed_single"] : ["bed_single"], (c) => f.corner(c) * 1.5 + f.farFromDoors(c) - f.underWindow(c));
+    f.place(room, ["wardrobe_small"], (c) => f.corner(c) - f.farFromDoors(c) * 0.3);
+  }
+  const sofa = f.placeLounge(room, target);
+  if (sofa) {
+    const free = (type: FurnitureType, point: Point, rotation: Rotation) => {
+      const item: Draft = { type, rotation, ...point };
+      return f.fits(room, item, false) ? f.add(item) : null;
+    };
+    // Le tapis est posé en premier : les autres meubles viennent par-dessus.
+    free("rug", inFrontOf(sofa, 0.62), sofa.rotation);
+    const table = free("coffee_table", inFrontOf(sofa, 0.72), sofa.rotation);
+    if (table && room.area > 24 && !studio) {
+      const turn = (by: number) => ((sofa.rotation + by) % 360) as Rotation;
+      void (free("armchair", inFrontOf(sofa, 0.85, 1.35), turn(270)) ?? free("armchair", inFrontOf(sofa, 0.85, -1.35), turn(90)));
+    }
+  }
+  const dining = kitchen ? { x: (kitchen.x + target.x) / 2, y: (kitchen.y * 1.2 + target.y * 0.8) / 2 } : room.center;
+  f.placeFree(room, studio ? ["dining_2"] : room.area > 27 ? ["dining_6", "dining_4", "dining_2"] : ["dining_4", "dining_2"], dining);
+  f.place(room, ["bookshelf"], (c) => f.corner(c) + f.near(target)(c) * 0.4);
+  f.place(room, ["plant"], (c) => f.corner(c) * 2 + f.near(openingPoint(shell, windowsOf(shell)[0], 0.4))(c));
+  if (sofa) f.place(room, ["lamp"], (c) => f.corner(c) + f.near(sofa)(c) * 1.5);
+}
+
+function furnishKitchen(f: Furnisher, room: Room, target: Point) {
+  const score: Score = (c) => f.near(target)(c) + f.corner(c) * 0.6;
+  // Le plus grand modèle qui laisse la place du réfrigérateur à côté de lui.
+  const unit =
+    f.place(room, ["kitchen_large", "kitchen", "kitchen_small"], score, (c) => f.hasNeighbour(room, c, "fridge")) ??
+    f.place(room, ["kitchen", "kitchen_small"], score);
+  if (unit) f.place(room, ["fridge"], (c) => f.near(unit)(c) + f.corner(c) * 2);
+}
+
+function furnishBedroom(f: Furnisher, room: Room, main: boolean) {
+  const bed = f.place(room, main ? ["bed_double", "bed_single"] : ["bed_single"], (c) =>
+    main
+      ? f.centered(c) * 0.8 + f.farFromDoors(c) * 0.4 - f.underWindow(c) * 0.5
+      : f.corner(c) + f.farFromDoors(c) * 0.4 - f.underWindow(c) * 0.3,
+  );
+  f.place(room, main ? ["wardrobe", "wardrobe_small"] : ["wardrobe_small"], (c) => f.corner(c) - f.farFromDoors(c) * 0.3);
+  if (bed) {
+    const offset = FURNITURE[bed.type].width / 2 + FURNITURE.nightstand.width / 2 + 0.04;
+    const back = FURNITURE.nightstand.depth - FURNITURE[bed.type].depth;
+    for (const side of [-1, 1]) {
+      const at = inFrontOf(bed, back / 2 - FURNITURE[bed.type].depth / 2, side * offset);
+      const item: Draft = { type: "nightstand", rotation: bed.rotation, ...at };
+      if (f.fits(room, item, false)) f.add(item);
+    }
+  }
+  if (!main || room.area > 13) f.place(room, ["desk"], (c) => f.corner(c) + f.underWindow(c) * 0.8);
+  if (main) f.place(room, ["dresser"], (c) => f.corner(c) * 0.5 + f.farFromDoors(c) * 0.2);
+}
+
+function furnishBathroom(f: Furnisher, room: Room, needs: { bath: boolean; toilet: boolean; washer: boolean }) {
+  f.place(room, needs.bath ? ["bathtub", "shower"] : ["shower"], (c) => f.corner(c) * 2 + f.farFromDoors(c) - f.underWindow(c));
+  // Le WC passe avant la vasque : il est indispensable.
+  if (needs.toilet) f.place(room, ["toilet"], (c) => f.corner(c) + f.farFromDoors(c) * 0.5);
+  f.place(room, ["washbasin"], (c) => f.corner(c) * 0.3 + f.centered(c) * 0.3);
+  if (needs.washer) f.place(room, ["washer"], (c) => f.corner(c) * 2);
+}
+
+/**
+ * Meuble tout le logement, ou seulement les pièces données : leur mobilier est alors remplacé.
+ * Le résultat est toujours le même pour un même plan.
+ */
+export function furnish(plan: Interior, shell: Shell, roomIds?: readonly string[]): Interior {
+  const rooms = roomsOf(plan, shell);
+  const chosen = rooms.filter((r) => !roomIds || roomIds.includes(r.id));
+  const kept = plan.items.filter((i) => rooms.some((r) => within(r.cells, i) && !chosen.includes(r)));
+  const f = new Furnisher(plan, shell, kept);
+
+  const has = (kind: string) => rooms.some((r) => r.labels.some((l) => l.kind === kind));
+  const bedrooms = rooms.filter((r) => r.kind === "bedroom");
+  const mainBedroom = bedrooms.reduce<Room | null>((a, b) => (a && a.area >= b.area ? a : b), null);
+  const bathrooms = rooms.filter((r) => r.kind === "bathroom");
+  const mainBathroom = bathrooms.reduce<Room | null>((a, b) => (a && a.area >= b.area ? a : b), null);
+
+  for (const room of chosen) {
+    switch (room.kind) {
+      case "living":
+        furnishLiving(f, room, shell);
+        break;
+      case "kitchen":
+        furnishKitchen(f, room, room.center);
+        if (room.area > 9) f.placeFree(room, ["dining_4"], room.center);
+        break;
+      case "bedroom":
+        furnishBedroom(f, room, room === mainBedroom);
+        break;
+      case "bathroom":
+        furnishBathroom(f, room, {
+          bath: room === mainBathroom && shell.typology !== "T1",
+          toilet: room === mainBathroom && !has("toilet"),
+          washer: room === mainBathroom && !has("laundry"),
+        });
+        break;
+      case "toilet":
+        f.place(room, ["toilet"], (c) => f.centered(c) + f.farFromDoors(c) * 2);
+        break;
+      case "entrance":
+        f.place(room, ["console"], (c) => f.corner(c));
+        break;
+      case "office":
+        f.place(room, ["desk"], (c) => f.underWindow(c) + f.corner(c) * 0.5);
+        f.place(room, ["bookshelf"], (c) => f.corner(c));
+        f.place(room, ["armchair"], (c) => f.corner(c));
+        f.place(room, ["plant"], (c) => f.corner(c) * 2);
+        break;
+      case "dressing":
+        for (let i = 0; i < 3; i++) f.place(room, ["wardrobe", "wardrobe_small"], (c) => f.corner(c));
+        break;
+      case "laundry":
+        f.place(room, ["washer"], (c) => f.corner(c) * 2 + f.farFromDoors(c));
+        f.place(room, ["shelf"], (c) => f.corner(c));
+        break;
+      case "storage":
+        f.place(room, ["shelf"], (c) => f.corner(c));
+        f.place(room, ["shelf"], (c) => f.corner(c));
+        break;
+      case "other":
+        break;
+    }
+  }
+  return { ...plan, items: f.items };
+}

@@ -7,6 +7,9 @@ async function openHorizon(page: Page) {
   await expect(page.getByRole("heading", { level: 1, name: "Résidence Horizon" })).toBeVisible();
 }
 
+/** Les étiquettes des logements, dans la maquette. */
+const modelLabels = (page: Page) => page.locator("[data-model-labels]");
+
 async function fillBrief(page: Page, name: string) {
   await page.goto("/projets/nouveau");
   await page.getByLabel("Nom du projet").fill(name);
@@ -37,7 +40,7 @@ test("la maquette 3D s'affiche et réagit au clic", async ({ page }) => {
 
   // En vue de dessus d'un étage, chaque logement porte une étiquette : on clique sous l'une d'elles.
   await page.getByRole("button", { name: "Étudier le niveau R+1" }).click();
-  const labels = page.getByRole("main").getByText(/^T[1-5]\d+ m²$/);
+  const labels = modelLabels(page).getByText(/^T[1-5]$/);
   await expect(labels).toHaveCount(14);
   await page.getByRole("button", { name: "Vue de dessus" }).click();
   await page.waitForTimeout(1500); // fin du mouvement de caméra
@@ -55,7 +58,7 @@ test("la maquette 3D s'affiche et réagit au clic", async ({ page }) => {
 test("les vues changent le point de vue, même sans animation", async ({ page }) => {
   await openHorizon(page);
   await page.getByRole("button", { name: "Étudier le niveau R+1" }).click();
-  const label = page.getByRole("main").getByText(/^T[1-5]\d+ m²$/).first();
+  const label = modelLabels(page).getByText(/^T[1-5]$/).first();
   let last = await label.boundingBox();
   for (const name of ["Vue de dessus", "Vue de face", "Recentrer la maquette"]) {
     await page.getByRole("button", { name }).click();
@@ -85,7 +88,10 @@ test("les niveaux se masquent et s'isolent", async ({ page }) => {
   // Étudier un niveau masqué le fait réapparaître.
   await floors.getByRole("button", { name: "Étudier le niveau R+2" }).click();
   await expect(hide).toHaveAttribute("aria-pressed", "false");
-  await expect(page.getByRole("main").getByText(/^T[1-5]\d+ m²$/)).toHaveCount(13);
+  await expect(modelLabels(page).getByText(/^T[1-5]$/)).toHaveCount(13);
+  // Sans les meubles, les volumes portent aussi la surface.
+  await page.getByRole("button", { name: "Intérieur des logements" }).click();
+  await expect(modelLabels(page).getByText(/^T[1-5]\d+ m²$/)).toHaveCount(13);
 });
 
 test("un logement se retrouve depuis le tableau, au clavier", async ({ page }) => {
@@ -140,7 +146,7 @@ test.describe("assistant", () => {
     page.on("pageerror", (e) => errors.push(e.message));
     await createHorizonCopy(page);
     await page.getByRole("button", { name: "Étudier le niveau R+1" }).click();
-    const t2Labels = page.getByRole("main").getByText(/^T247 m²$/);
+    const t2Labels = modelLabels(page).getByText("T2", { exact: true });
     await expect(t2Labels).toHaveCount(4);
 
     await send(page, DEMO_REQUEST);

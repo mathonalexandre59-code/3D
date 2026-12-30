@@ -1,0 +1,102 @@
+import { z } from "zod";
+
+/*
+ * L'intérieur d'un logement, tel qu'il est enregistré dans le programme.
+ *
+ * Repère, en mètres et vu de dessus : la façade principale est en haut (y = 0), le palier en
+ * bas (y = depth) ; x va de gauche à droite. Ce fichier ne dépend de rien d'autre : le schéma
+ * du programme s'appuie dessus.
+ */
+
+export const ROOM_KINDS = [
+  "living", "kitchen", "bedroom", "bathroom", "toilet", "entrance",
+  "office", "dressing", "laundry", "storage", "other",
+] as const;
+export type RoomKind = (typeof ROOM_KINDS)[number];
+
+export const FLOORS = ["oak", "walnut", "tile", "stone", "carpet"] as const;
+export type FloorFinish = (typeof FLOORS)[number];
+export const PAINTS = ["white", "linen", "sage", "sky", "clay", "navy"] as const;
+export type Paint = (typeof PAINTS)[number];
+
+export const FURNITURE_TYPES = [
+  "sofa", "sofa_small", "armchair", "coffee_table", "tv", "rug", "bookshelf", "plant", "lamp",
+  "dining_2", "dining_4", "dining_6", "kitchen_large", "kitchen", "kitchen_small", "fridge", "island",
+  "bed_double", "bed_single", "bunk_bed", "crib", "nightstand", "wardrobe", "wardrobe_small", "dresser", "desk",
+  "bathtub", "shower", "washbasin", "toilet", "washer", "console", "shelf",
+] as const;
+export type FurnitureType = (typeof FURNITURE_TYPES)[number];
+
+export const ROTATIONS = [0, 90, 180, 270] as const;
+export type Rotation = (typeof ROTATIONS)[number];
+
+const id = z.string().min(1).max(16);
+const position = z.number().min(-5).max(500);
+
+/** Cloison, toujours parallèle ou perpendiculaire à la façade. */
+export const wallSchema = z
+  .object({ id, x1: position, y1: position, x2: position, y2: position })
+  .refine((w) => (w.x1 === w.x2) !== (w.y1 === w.y2), "Une cloison doit être droite.");
+export type Wall = z.infer<typeof wallSchema>;
+
+export const doorSchema = z.object({
+  id,
+  wallId: id,
+  /** Centre de la porte, mesuré depuis le début de la cloison. */
+  at: position,
+  width: z.number().min(0.6).max(4),
+  /** hinged : battante · sliding : coulissante · opening : passage sans porte. */
+  kind: z.enum(["hinged", "sliding", "opening"]),
+  /** Côté des gonds, et côté vers lequel la porte s'ouvre. */
+  hinge: z.enum(["start", "end"]),
+  swing: z.union([z.literal(1), z.literal(-1)]),
+});
+export type Door = z.infer<typeof doorSchema>;
+
+/**
+ * Nom d'une pièce, posé sur le plan comme une étiquette. Les pièces elles-mêmes sont DÉDUITES
+ * des cloisons : si l'on en supprime une, les deux étiquettes se retrouvent dans la même pièce.
+ */
+export const roomLabelSchema = z.object({
+  id,
+  kind: z.enum(ROOM_KINDS),
+  /** Nom choisi par l'utilisateur, sinon le nom courant du type de pièce. */
+  name: z.string().trim().min(1).max(40).nullable(),
+  x: position,
+  y: position,
+  floor: z.enum(FLOORS).nullable(),
+  paint: z.enum(PAINTS).nullable(),
+});
+export type RoomLabel = z.infer<typeof roomLabelSchema>;
+
+export const itemSchema = z.object({
+  id,
+  type: z.enum(FURNITURE_TYPES),
+  /** Centre du meuble. */
+  x: position,
+  y: position,
+  /** Sens des aiguilles d'une montre. À 0, le dos est vers la façade. */
+  rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
+});
+export type Item = z.infer<typeof itemSchema>;
+
+export const interiorSchema = z.object({
+  /** Dimensions du logement pour lequel le plan a été dessiné. Il est adapté si elles changent. */
+  width: z.number().positive().max(500),
+  depth: z.number().positive().max(100),
+  /** Vrai si le séjour est à gauche. */
+  flipped: z.boolean(),
+  walls: z.array(wallSchema).max(60),
+  doors: z.array(doorSchema).max(60),
+  rooms: z.array(roomLabelSchema).max(40),
+  items: z.array(itemSchema).max(150),
+});
+export type Interior = z.infer<typeof interiorSchema>;
+
+export const MAX_PLANS = 80;
+/** Un plan enregistré, et les logements qui le partagent. */
+export const savedPlanSchema = z.object({
+  unitIds: z.array(z.string().min(1).max(64)).min(1).max(600),
+  plan: interiorSchema,
+});
+export type SavedPlan = z.infer<typeof savedPlanSchema>;

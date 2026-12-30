@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { interiorSchema } from "../interior/schema";
 import { LIMITS, TYPOLOGIES, type ByTypology } from "../program";
 
 /**
@@ -63,7 +64,18 @@ const setFigure = z.object({
   value: z.number().positive().max(LIMITS.maxBudget).nullable(),
 });
 
-export const operationSchema = z.union([
+/**
+ * Enregistre le plan intérieur dessiné dans l'éditeur, ou revient au plan de départ (`null`).
+ * Cette instruction vient de l'éditeur, jamais de l'IA : elle n'est pas dans `spokenRequestSchema`.
+ */
+const setPlan = z.object({
+  action: z.literal("set_unit_plan"),
+  /** Les logements qui reçoivent ce plan : un seul, ou tous ceux du même modèle. */
+  unitIds: z.array(z.string().min(1).max(64)).min(1).max(LIMITS.maxUnits),
+  plan: interiorSchema.nullable(),
+});
+
+const spokenOperations = [
   updateDistribution,
   setArea,
   adjustArea,
@@ -71,13 +83,20 @@ export const operationSchema = z.union([
   setFloorCount,
   lockTotal,
   setFigure,
-]);
+] as const;
+export const operationSchema = z.union([...spokenOperations, setPlan]);
 
-export const changeRequestSchema = z.object({
-  operations: z.array(operationSchema).min(1).max(8),
-  /** La demande doit laisser le nombre total de logements inchangé. */
-  preserveTotalUnits: z.boolean(),
+/** La demande doit laisser le nombre total de logements inchangé. */
+const preserveTotalUnits = z.boolean();
+
+export const changeRequestSchema = z.object({ operations: z.array(operationSchema).min(1).max(8), preserveTotalUnits });
+/** Ce qu'une phrase peut demander, à l'assistant ou à l'IA. */
+export const spokenRequestSchema = z.object({
+  operations: z.array(z.union(spokenOperations)).min(1).max(8),
+  preserveTotalUnits,
 });
 
 export type Operation = z.infer<typeof operationSchema>;
 export type ChangeRequest = z.infer<typeof changeRequestSchema>;
+export type SpokenOperation = z.infer<(typeof spokenOperations)[number]>;
+export type SpokenRequest = z.infer<typeof spokenRequestSchema>;

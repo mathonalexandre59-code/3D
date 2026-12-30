@@ -1,5 +1,11 @@
 import {
+  BALCONY_DEPTH,
+  GABLE_WINDOWS,
   GEOMETRY,
+  facadeOpenings,
+  livingBay,
+  outdoorSpace,
+  rearOpenings,
   type BuildingLayout,
   type Cage,
   type PlacedUnit,
@@ -55,13 +61,6 @@ const emptyFloor = (): FloorDetails => ({
 /** Débord des dalles et des refends par rapport au mur : c'est lui qui dessine la façade. */
 const RELIEF = 0.12;
 
-/** Le séjour (porte-fenêtre, balcon ou terrasse) est placé côté extérieur du bâtiment. */
-function livingRoom(unit: PlacedUnit) {
-  const width = Math.min(unit.width * 0.46, 4.4);
-  const outward = unit.x < 0 ? -1 : 1;
-  return { width, outward, x: unit.x + outward * (unit.width / 2 - width / 2 - 0.25) };
-}
-
 /** Un choix varié mais toujours identique pour un même endroit : la maquette ne change pas toute seule. */
 const varies = (...values: number[]) => {
   const n = Math.sin(values.reduce((sum, v, i) => sum + v * (12.9898 + i * 65.233), 0)) * 43758.5453;
@@ -86,15 +85,9 @@ function addFacade(out: FloorDetails, unit: PlacedUnit, direction: 1 | -1, withB
     }
   };
 
-  const { width: living, outward, x: livingX } = livingRoom(unit);
-  opening(livingX, 0.06, Math.max(living - 1.1, 0.9), 2.15);
-
-  const rest = unit.width - living - 0.5;
-  const windows = Math.floor(rest / 2.1);
-  const restStart = unit.x - outward * (unit.width / 2 - 0.25);
-  for (let i = 0; i < windows; i++) {
-    opening(restStart + (outward * rest * (i + 0.5)) / windows, 0.85, 1.15, 1.36);
-  }
+  const { width: living, x: livingX } = livingBay(unit);
+  const isRear = (unit.side === "front" ? 1 : -1) !== direction;
+  for (const { x, bottom, width, height } of isRear ? rearOpenings(unit) : facadeOpenings(unit)) opening(x, bottom, width, height);
 
   for (const side of [-1, 1]) {
     out.fins.push({
@@ -105,13 +98,13 @@ function addFacade(out: FloorDetails, unit: PlacedUnit, direction: 1 | -1, withB
 
   if (!withBalcony || unit.floor === 0) return;
   const height = 1;
-  if (unit.typology === "T1") {
+  if (outdoorSpace(unit) === "railing") {
     // Simple garde-corps devant la porte-fenêtre.
     out.railings.push({ position: [livingX, base + 0.52, face + direction * 0.2], size: [living - 0.8, 0.95, 0.05] });
     out.handrails.push({ position: [livingX, base + height, face + direction * 0.2], size: [living - 0.7, 0.06, 0.08] });
     return;
   }
-  const depth = 1.45;
+  const depth = BALCONY_DEPTH;
   const z = face + (direction * depth) / 2;
   out.slabs.push({ position: [livingX, base - 0.11, z], size: [living, 0.22, depth] });
   const front = face + direction * (depth - 0.04);
@@ -127,12 +120,13 @@ function addFacade(out: FloorDetails, unit: PlacedUnit, direction: 1 | -1, withB
 }
 
 function addGable(out: FloorDetails, unit: PlacedUnit, direction: 1 | -1) {
-  const y = floorBase(unit.floor) + SLAB + 1.53;
+  const { from, width, bottom, height } = GABLE_WINDOWS;
+  const y = floorBase(unit.floor) + SLAB + bottom + height / 2;
   const x = unit.x + (direction * unit.width) / 2;
-  for (const offset of [-1.7, 1.7]) {
-    const z = unit.z + offset;
-    out.frames.push({ position: [x + direction * 0.03, y, z], size: [0.1, 1.52, 1.31] });
-    out.glazing.push({ position: [x + direction * 0.06, y, z], size: [0.1, 1.36, 1.15] });
+  for (const distance of from) {
+    const z = unit.z + (unit.side === "front" ? 1 : -1) * (unit.depth / 2 - distance);
+    out.frames.push({ position: [x + direction * 0.03, y, z], size: [0.1, height + 0.16, width + 0.16] });
+    out.glazing.push({ position: [x + direction * 0.06, y, z], size: [0.1, height, width] });
   }
 }
 
@@ -219,6 +213,19 @@ export function floorDetails(layout: BuildingLayout, floor: number): FloorDetail
   return out;
 }
 
+/** Coupe un niveau à la hauteur donnée au-dessus de son sol : on voit alors l'intérieur des logements. */
+export function cutFloor(details: FloorDetails, floor: number, height: number): FloorDetails {
+  const base = floorBase(floor) + SLAB;
+  const cutAt = (top: number) => (boxes: Box[]) =>
+    boxes.flatMap(({ position: [x, y, z], size: [w, h, d] }): Box[] => {
+      const [low, high] = [y - h / 2, Math.min(y + h / 2, top)];
+      return high - low > 0.005 ? [{ position: [x, (low + high) / 2, z], size: [w, high - low, d] }] : [];
+    });
+  const cut = Object.fromEntries(Object.entries(details).map(([part, boxes]) => [part, cutAt(base + height)(boxes)])) as unknown as FloorDetails;
+  // Les couloirs sont pleins dans la maquette : on n'en garde que le sol.
+  return { ...cut, corridors: cutAt(base + 0.03)(details.corridors) };
+}
+
 /** Toiture-terrasse d'une cage : étanchéité, acrotères, édicule de l'escalier et sorties techniques. */
 export function roofBoxes({ footprint, core, levels }: Cage): { light: Box[]; surface: Box[]; dark: Box[] } {
   const base = floorBase(levels);
@@ -294,7 +301,7 @@ export function siteOf({ size, cages, units }: BuildingLayout): Site {
     // Jardin privatif des logements du rez-de-chaussée : une terrasse, et une haie sur trois côtés.
     const direction = unit.side === "front" ? 1 : -1;
     const face = unit.z + (direction * unit.depth) / 2;
-    const living = livingRoom(unit);
+    const living = livingBay(unit);
     paving.push({ position: [living.x, 0.04, face + direction * 1.1], size: [living.width, 0.08, 2.1] });
     hedge(unit.x, face + direction * GARDEN_DEPTH, unit.width - 0.5, 0.5);
     for (const side of [-1, 1]) {

@@ -3,6 +3,7 @@ import { DEMO_REQUEST, createHorizonCopy, dataPanel, expectMix, proposalBar, sen
 
 /** Le déroulé de docs/03-demonstration.md, phrase par phrase. Si l'un change, l'autre aussi. */
 test("la présentation se déroule comme le guide l'annonce", async ({ page }) => {
+  test.setTimeout(90_000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await createHorizonCopy(page);
@@ -22,30 +23,49 @@ test("la présentation se déroule comme le guide l'annonce", async ({ page }) =
   await expectMix(page, { T2: 5, T3: 25, T4: 10 });
   await expect(dataPanel(page)).toContainText(/2\s680 m²/);
 
-  // 4. Le prix
+  // 4. Dans un logement
+  const studio = page.getByRole("region", { name: /^Intérieur du logement/ });
+  await send(page, "Visite un T3");
+  await expect(studio.getByText(/^Vous êtes dans : Séjour/)).toBeAttached({ timeout: 20_000 });
+  await studio.getByRole("button", { name: "Chambre 1", exact: true }).click();
+  await expect(studio.getByText("Vous êtes dans : Chambre 1")).toBeAttached({ timeout: 20_000 });
+  await studio.getByRole("button", { name: "Fin de journée" }).click();
+  await send(page, "Peins le séjour en vert");
+  await expect(log).toContainText("vert sauge");
+  await studio.getByRole("button", { name: "Plan", exact: true }).click();
+  await send(page, "Ferme la cuisine");
+  await expect(log).toContainText("Une cloison et une porte séparent maintenant le séjour et la cuisine.");
+  await studio.getByRole("checkbox", { name: "Aussi pour les 24 autres T3 identiques" }).check();
+  await studio.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(banner).toContainText("Version 3");
+  await studio.getByRole("button", { name: "Bâtiment" }).click();
+  await page.getByRole("button", { name: "Étudier le niveau R+1" }).click();
+  await expect(page.getByRole("button", { name: "Intérieur des logements" })).toHaveAttribute("aria-pressed", "true");
+
+  // 5. Le prix
   await send(page, "Le prix est de 3 000 € par m²");
   await accept();
-  await expect(banner).toContainText("Version 3");
+  await expect(banner).toContainText("Version 4");
   await expect(dataPanel(page)).toContainText(/Montant estimatif8\s040\s000\s€/);
   await send(page, "Réduis la surface des T2 à 45 m²");
   await expect(log.getByRole("region").last()).toContainText(/8\s010\s000\s€/);
   await accept();
-  await expect(banner).toContainText("Version 4");
+  await expect(banner).toContainText("Version 5");
 
-  // 5. Les variantes
+  // 6. Les variantes
   await send(page, "Propose-moi trois variantes");
   await page.getByRole("button", { name: "Créer les 3 scénarios" }).click();
   await expect(comparison.getByRole("columnheader")).toHaveCount(4);
   await expect(comparison.getByRole("row", { name: /^Montant estimatif/ })).toBeVisible();
   await comparison.getByRole("button", { name: "Voir la maquette" }).click();
 
-  // 6. Le retour en arrière
+  // 7. Le retour en arrière
   await send(page, "Reviens à la version 1");
   await accept();
-  await expect(banner).toContainText("Version 5");
+  await expect(banner).toContainText("Version 6");
   await expectMix(page, { T2: 10, T3: 20, T4: 10 });
 
-  // 7. Une question à laquelle l'application ne sait pas répondre
+  // 8. Une question à laquelle l'application ne sait pas répondre
   await send(page, "Quel est le prix du marché dans ce quartier ?");
   await expect(log).toContainText("Je n'ai pas encore de données de marché");
 

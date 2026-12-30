@@ -14,6 +14,7 @@ export function WorkspaceHeader({
   comparing,
   undo,
   redo,
+  onLeave,
   onOpenScenario,
   onDuplicate,
   onToggleComparison,
@@ -29,6 +30,8 @@ export function WorkspaceHeader({
   /** Les versions où mènent « Annuler » et « Rétablir », s'il y en a. */
   undo: RevisionInfo | null;
   redo: RevisionInfo | null;
+  /** Appelé avant de quitter le projet. `false` retient l'utilisateur. */
+  onLeave: () => boolean;
   onOpenScenario: (id: string) => void;
   onDuplicate: () => void;
   onToggleComparison: (show: boolean) => void;
@@ -40,6 +43,9 @@ export function WorkspaceHeader({
       <Link
         href="/"
         aria-label="Retour aux projets"
+        onNavigate={(event) => {
+          if (!onLeave()) event.preventDefault();
+        }}
         className="grid size-9 shrink-0 place-items-center rounded-lg text-ink-soft transition-colors hover:bg-canvas"
       >
         <ArrowLeft className="size-5" aria-hidden />

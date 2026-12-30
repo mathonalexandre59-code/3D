@@ -1,6 +1,6 @@
 # Présenter l'application
 
-Un déroulé de huit minutes environ, à dire et à montrer. Chaque phrase de ce guide est vérifiée par un test
+Un déroulé de dix minutes environ, à dire et à montrer. Chaque phrase de ce guide est vérifiée par un test
 automatique (`tests/e2e/demonstration.spec.ts`) : écrivez-les telles quelles.
 
 ## La veille
@@ -44,25 +44,38 @@ Remplace cinq T2 par cinq T3, conserve le nombre total de logements et répartis
 > « Rien n'a changé avant mon accord. Et ce n'est pas une IA qui calcule : c'est un moteur vérifiable,
 > qui donne toujours le même résultat. »
 
-### 4. Le prix (1 minute)
+### 4. Dans un logement (2 minutes)
+
+- Écrivez `Visite un T3`. Vous êtes dans le séjour : faites glisser pour regarder, cliquez au sol pour avancer.
+  En haut, cliquez sur **Chambre 1**, puis en bas à droite sur **Fin de journée**.
+- Écrivez `Peins le séjour en vert` : retournez dans le séjour, le mur a changé.
+- Cliquez sur **Plan**. Faites glisser une cloison : les surfaces des pièces suivent.
+- Écrivez `Ferme la cuisine` : une cloison et une porte apparaissent.
+- Cochez **Aussi pour les 24 autres T3 identiques**, puis cliquez sur **Enregistrer**.
+- Cliquez sur **Bâtiment**, puis sur **R+1** : tout l'étage est meublé, avec vos T3 modifiés.
+
+> « Du bâtiment à la chambre, c'est le même programme. Les pièces, elles, sont un plan de travail indicatif :
+> l'architecte garde la main. »
+
+### 5. Le prix (1 minute)
 
 Écrivez `Le prix est de 3 000 € par m²`, puis **Accepter** : le montant estimatif est de 8 040 000 €.
 Écrivez ensuite `Réduis la surface des T2 à 45 m²` : la carte annonce 8 010 000 €. Acceptez.
 
 > « Ce prix est une hypothèse que je donne moi-même. L'application n'en invente jamais. »
 
-### 5. Les variantes (2 minutes)
+### 6. Les variantes (2 minutes)
 
 Écrivez `Propose-moi trois variantes`, puis cliquez sur **Créer les 3 scénarios**. Le tableau compare les
 logements, les surfaces et les montants. Montrez qu'on peut choisir le scénario principal, puis cliquez sur
 **Voir la maquette**.
 
-### 6. Le retour en arrière (30 secondes)
+### 7. Le retour en arrière (30 secondes)
 
 Écrivez `Reviens à la version 1`, puis **Accepter**. Ouvrez l'onglet **Historique** : chaque étape est conservée,
 avec la phrase qui l'a demandée.
 
-### 7. La conclusion (30 secondes)
+### 8. La conclusion (30 secondes)
 
 En bas à droite de la maquette, cliquez sur **Agrandir la maquette**. `Échap` rend les panneaux.
 
@@ -75,7 +88,9 @@ En bas à droite de la maquette, cliquez sur **Agrandir la maquette**. `Échap` 
 | Est-ce de l'IA ? | Aujourd'hui, les demandes courantes sont comprises par des règles, sans IA. OpenAI est prévu pour les phrases plus libres ; le module est écrit, mais pas encore essayé en réel. Dans tous les cas, l'IA n'interprète que la phrase : le moteur calcule. |
 | Lit-elle nos plans ? | Non. Elle les conserve et les affiche à côté des chiffres. Elle n'en déduit aucune surface. |
 | La maquette est-elle le vrai projet ? | Non, c'est une volumétrie indicative, générée à partir du programme. Elle ne remplace pas le travail de l'architecte. |
-| Vérifie-t-elle le PLU, l'accessibilité, l'incendie ? | Non. Les contrôles portent sur la cohérence des données saisies. Aucune règle réglementaire n'est codée. |
+| Le plan des logements est-il celui de l'architecte ? | Non. L'application propose un plan de départ pour chaque type, que l'on modifie. Les surfaces des pièces sont indicatives. Les murs extérieurs, les fenêtres et la porte d'entrée viennent de la maquette. |
+| Peut-on mettre nos propres meubles ? | Pas encore : le catalogue contient des meubles courants, sans marque ni prix. |
+| Vérifie-t-elle le PLU, l'accessibilité, l'incendie ? | Non. Les contrôles portent sur la cohérence des données et des plans (une pièce sans porte, un meuble qui bloque un passage). Aucune règle réglementaire n'est codée. |
 | Connaît-elle les prix du marché ? | Pas encore, et elle le dit si on le lui demande. L'analyse de marché viendra avec des sources datées. |
 | Où sont nos données ? | Dans une base hébergée en Irlande. Chaque organisation ne voit que ses projets ; cette séparation est testée à chaque modification du code. |
 | Peut-on l'utiliser demain ? | Pour un essai avec un projet fictif, oui. Avant un pilote sur des données réelles, il reste les invitations, le mot de passe oublié, les sauvegardes et le cadrage RGPD. |

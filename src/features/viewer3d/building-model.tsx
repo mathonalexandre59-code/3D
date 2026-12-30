@@ -5,8 +5,10 @@ import { memo, useMemo } from "react";
 import { Color } from "three";
 import { COMMON_COLOR, TYPOLOGY_COLORS } from "@/components/typology-colors";
 import type { BuildingLayout, Cage, PlacedUnit } from "@/domain/building";
-import { SLAB, WALL_HEIGHT, floorBase, floorDetails, roofBoxes } from "./geometry";
+import type { UnitInterior } from "@/domain/interior";
+import { SLAB, WALL_HEIGHT, cutFloor, floorBase, floorDetails, roofBoxes } from "./geometry";
 import { InstancedBoxes } from "./instanced-boxes";
+import { INTERIOR_CUT, Interiors, floorTint } from "./interiors";
 
 const WHITE = "#f6f8fa";
 
@@ -18,10 +20,13 @@ const UnitVolume = memo(function UnitVolume({
   selected,
   hovered,
   muted,
+  open,
   onSelect,
   onHover,
 }: {
   unit: PlacedUnit;
+  /** Vrai si l'on voit l'intérieur : il ne reste du volume que le sol. */
+  open: boolean;
   selected: boolean;
   hovered: boolean;
   muted: boolean;
@@ -29,7 +34,8 @@ const UnitVolume = memo(function UnitVolume({
   onHover: (unitId: string | null) => void;
 }) {
   const fill = TYPOLOGY_COLORS[unit.typology].fill;
-  const y = floorBase(unit.floor) + SLAB + WALL_HEIGHT / 2;
+  const height = open ? 0.03 : WALL_HEIGHT;
+  const y = floorBase(unit.floor) + SLAB + height / 2;
 
   return (
     <mesh
@@ -47,9 +53,9 @@ const UnitVolume = memo(function UnitVolume({
         if (event.delta <= 5) onSelect(unit.unitId);
       }}
     >
-      <boxGeometry args={[unit.width - 0.05, WALL_HEIGHT, unit.depth - 0.02]} />
+      <boxGeometry args={[unit.width - 0.05, height, unit.depth - 0.02]} />
       <meshStandardMaterial
-        color={muted ? faded(fill) : fill}
+        color={open ? floorTint(fill, muted ? 0.9 : 0.7) : muted ? faded(fill) : fill}
         roughness={0.9}
         emissive={fill}
         emissiveIntensity={selected ? 0.42 : hovered ? 0.22 : 0}
@@ -63,6 +69,7 @@ const Floor = memo(function Floor({
   layout,
   floor,
   muted,
+  interiors,
   highlightedUnitIds,
   selectedUnitId,
   hoveredUnitId,
@@ -72,6 +79,8 @@ const Floor = memo(function Floor({
   layout: BuildingLayout;
   floor: number;
   muted: boolean;
+  /** Les logements meublés de ce niveau, ou `null` pour des volumes pleins. */
+  interiors: readonly UnitInterior[] | null;
   highlightedUnitIds: ReadonlySet<string> | null;
   /** `null` si le logement concerné est à un autre niveau : évite de redessiner celui-ci. */
   selectedUnitId: string | null;
@@ -79,16 +88,28 @@ const Floor = memo(function Floor({
   onSelectUnit: (unitId: string) => void;
   onHoverUnit: (unitId: string | null) => void;
 }) {
-  const details = useMemo(() => floorDetails(layout, floor), [layout, floor]);
+  const isOpen = interiors !== null;
+  const details = useMemo(() => {
+    const whole = floorDetails(layout, floor);
+    return isOpen ? cutFloor(whole, floor, INTERIOR_CUT) : whole;
+  }, [layout, floor, isOpen]);
   const units = useMemo(() => layout.units.filter((u) => u.floor === floor), [layout, floor]);
+
+  const isMuted = (unitId: string) => muted || (highlightedUnitIds !== null && !highlightedUnitIds.has(unitId));
+  const colorOf = (unitId: string) => {
+    const { fill } = TYPOLOGY_COLORS[units.find((u) => u.unitId === unitId)!.typology];
+    return isMuted(unitId) ? faded(fill) : fill;
+  };
 
   return (
     <group>
+      {interiors && <Interiors interiors={interiors} colorOf={colorOf} />}
       {units.map((unit) => (
         <UnitVolume
           key={unit.unitId}
           unit={unit}
-          muted={muted || (highlightedUnitIds !== null && !highlightedUnitIds.has(unit.unitId))}
+          open={isOpen}
+          muted={isMuted(unit.unitId)}
           selected={unit.unitId === selectedUnitId}
           hovered={unit.unitId === hoveredUnitId}
           onSelect={onSelectUnit}
@@ -168,6 +189,8 @@ export interface BuildingModelProps {
   /** Si renseigné, tous les autres logements sont éclaircis. */
   highlightedUnitIds: ReadonlySet<string> | null;
   selectedUnitId: string | null;
+  /** L'intérieur des logements de l'étage étudié, ou `null` pour ne montrer que les volumes. */
+  interiors: readonly UnitInterior[] | null;
   onSelectUnit: (unitId: string) => void;
 }
 
@@ -194,6 +217,7 @@ export function BuildingModel(
             layout={layout}
             floor={floor}
             muted={activeFloor !== null && floor < activeFloor}
+            interiors={floor === activeFloor ? props.interiors : null}
             highlightedUnitIds={props.highlightedUnitIds}
             selectedUnitId={ifOnFloor(selectedUnitId, floor)}
             hoveredUnitId={ifOnFloor(hoveredUnitId, floor)}

@@ -1,0 +1,66 @@
+"use client";
+
+import { useThree, type ThreeEvent } from "@react-three/fiber";
+import { memo, useEffect, useMemo } from "react";
+import { BoxGeometry, EdgesGeometry, type BufferGeometry } from "three";
+import { FURNITURE, type FurnitureType, type Item } from "@/domain/interior";
+import { finishMaterial, furnitureGeometry } from "./furniture-geometry";
+import { softShadow } from "./textures";
+
+/** Un contour bleu autour du meuble choisi. */
+function Outline({ type }: { type: FurnitureType }) {
+  const { width, depth, height } = FURNITURE[type];
+  const geometry = useMemo(() => {
+    const box = new BoxGeometry(width + 0.05, height + 0.04, depth + 0.05);
+    const edges: BufferGeometry = new EdgesGeometry(box);
+    box.dispose();
+    return edges;
+  }, [width, depth, height]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  return (
+    <lineSegments geometry={geometry} position-y={height / 2 + 0.02}>
+      <lineBasicMaterial color="#1d5bbf" />
+    </lineSegments>
+  );
+}
+
+export interface FurnitureModelProps {
+  item: Item;
+  selected: boolean;
+  /** Vrai quand la maquette est coupée : les éléments accrochés au mur au-dessus de la coupe disparaissent. */
+  cut: boolean;
+  onPress: (event: ThreeEvent<PointerEvent>, item: Item) => void;
+  onPick: (event: ThreeEvent<MouseEvent>, item: Item) => void;
+}
+
+export const FurnitureModel = memo(function FurnitureModel({ item, selected, cut, onPress, onPick }: FurnitureModelProps) {
+  const invalidate = useThree((s) => s.invalidate);
+  const { width, depth, flat } = FURNITURE[item.type];
+  return (
+    <group
+      position={[item.x, 0, item.y]}
+      // Le plan tourne dans le sens des aiguilles d'une montre, la 3D dans l'autre.
+      rotation-y={(-item.rotation * Math.PI) / 180}
+      onUpdate={() => invalidate()}
+      onPointerDown={(event) => onPress(event, item)}
+      onClick={(event) => onPick(event, item)}
+    >
+      {furnitureGeometry(item.type, cut ? "cut" : "full").map(([finish, geometry]) => (
+        <mesh
+          key={finish}
+          geometry={geometry}
+          material={finishMaterial(finish)}
+          castShadow={!flat && finish !== "glass"}
+          receiveShadow
+        />
+      ))}
+      {!flat && (
+        <mesh rotation-x={-Math.PI / 2} position-y={0.008} scale={[width * 1.52 + 0.16, depth * 1.52 + 0.16, 1]} renderOrder={1}>
+          <planeGeometry />
+          <meshBasicMaterial map={softShadow()} transparent depthWrite={false} />
+        </mesh>
+      )}
+      {selected && <Outline type={item.type} />}
+    </group>
+  );
+});

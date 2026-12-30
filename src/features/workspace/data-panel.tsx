@@ -1,7 +1,7 @@
 "use client";
 
 import { clsx } from "clsx";
-import { CircleCheck } from "lucide-react";
+import { CircleCheck, Sofa } from "lucide-react";
 import { useState, type ComponentProps } from "react";
 import { ChartTooltip, Swatch } from "@/components/charts/swatch";
 import { TypologyBar } from "@/components/charts/typology-bar";
@@ -34,6 +34,8 @@ interface DataPanelProps {
   history: ComponentProps<typeof HistoryList>;
   plans: ComponentProps<typeof DocumentList>;
   activeFloor: number | null;
+  /** Les logements dont l'intérieur a été modifié et enregistré. */
+  arrangedUnitIds: ReadonlySet<string>;
   selectedUnitId: string | null;
   onSelectFloor: (floor: number | null) => void;
   onLocateUnit: (unitId: string) => void;
@@ -244,7 +246,7 @@ function Summary({ metrics, lockedTotalUnits, warnings, activeFloor, onSelectFlo
   );
 }
 
-function UnitList({ layout, activeFloor, selectedUnitId, onSelectFloor, onLocateUnit }: DataPanelProps) {
+function UnitList({ layout, activeFloor, arrangedUnitIds, selectedUnitId, onSelectFloor, onLocateUnit }: DataPanelProps) {
   const floors = Array.from({ length: layout.floorCount }, (_, i) => i).filter(
     (floor) => activeFloor === null || floor === activeFloor,
   );
@@ -282,6 +284,12 @@ function UnitList({ layout, activeFloor, selectedUnitId, onSelectFloor, onLocate
                     <span className="flex items-center gap-2">
                       <Swatch typology={unit.typology} />
                       {unit.typology}
+                      {arrangedUnitIds.has(unit.unitId) && (
+                        <span title="Intérieur aménagé" className="text-ink-muted">
+                          <Sofa className="size-4" aria-hidden />
+                          <span className="sr-only">, intérieur aménagé</span>
+                        </span>
+                      )}
                     </span>
                     <span>{formatArea(unit.area)}</span>
                   </button>

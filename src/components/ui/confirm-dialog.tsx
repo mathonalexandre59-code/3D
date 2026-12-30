@@ -12,6 +12,7 @@ export function ConfirmDialog({
   children,
   confirmLabel,
   pendingLabel,
+  cancelLabel = "Conserver",
   onConfirm,
 }: {
   open: boolean;
@@ -21,6 +22,7 @@ export function ConfirmDialog({
   children: ReactNode;
   confirmLabel: string;
   pendingLabel: string;
+  cancelLabel?: string;
   onConfirm: () => Promise<{ error?: string }>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -61,7 +63,7 @@ export function ConfirmDialog({
       )}
       <div className="mt-6 flex justify-end gap-3">
         <Button variant="secondary" onClick={onClose}>
-          Conserver
+          {cancelLabel}
         </Button>
         <Button variant="danger" onClick={confirm} disabled={pending}>
           {pending ? pendingLabel : confirmLabel}

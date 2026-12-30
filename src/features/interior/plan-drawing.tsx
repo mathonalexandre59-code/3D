@@ -1,0 +1,168 @@
+import { memo } from "react";
+import {
+  FLOOR_LABELS,
+  FURNITURE,
+  placeDoors,
+  solidWalls,
+  type Area,
+  type FloorFinish,
+  type Interior,
+  type Item,
+  type PlacedDoor,
+  type Room,
+  type Shell,
+  type ShellOpening,
+} from "@/domain/interior";
+import { FurnitureSymbol } from "./furniture-symbol";
+import { ROOM_TINTS } from "./colors";
+
+/** Épaisseur dessinée des murs extérieurs et mitoyens, en mètres. */
+export const OUTER = 0.22;
+const INK = "#16263d";
+
+export const rect = (a: Area) => ({ x: a.x0, y: a.y0, width: a.x1 - a.x0, height: a.y1 - a.y0 });
+
+/** Motifs discrets : un sol en carrelage ou en parquet se reconnaît sur le plan. */
+export function FloorPatterns({ id }: { id: string }) {
+  const stroke = { stroke: "#0e1b2e", strokeOpacity: 0.09, strokeWidth: 0.01, fill: "none" };
+  const patterns: Record<Exclude<FloorFinish, "carpet">, { size: [number, number]; d: string }> = {
+    oak: { size: [1.2, 0.36], d: "M0 0H1.2M0 .18H1.2M.4 0V.18M1 .18V.36" },
+    walnut: { size: [1.2, 0.24], d: "M0 0H1.2M0 .12H1.2M.4 0V.12M1 .12V.24" },
+    tile: { size: [0.4, 0.4], d: "M0 0H.4M0 0V.4" },
+    stone: { size: [0.8, 0.8], d: "M0 0H.8M0 .4H.8M0 0V.4M.4 .4V.8" },
+  };
+  return (
+    <defs>
+      {Object.entries(patterns).map(([name, { size, d }]) => (
+        <pattern key={name} id={`${id}-${name}`} width={size[0]} height={size[1]} patternUnits="userSpaceOnUse">
+          <path d={d} {...stroke} />
+        </pattern>
+      ))}
+    </defs>
+  );
+}
+
+export const RoomFloor = memo(function RoomFloor({ room, patternId, selected = false }: { room: Room; patternId?: string; selected?: boolean }) {
+  return (
+    <>
+      {room.cells.map((c, i) => (
+        <g key={i}>
+          {/* Un léger débord évite les traits blancs entre deux rectangles voisins. */}
+          <rect {...rect({ x0: c.x0 - 0.005, y0: c.y0 - 0.005, x1: c.x1 + 0.005, y1: c.y1 + 0.005 })} fill={selected ? "#cfe0fb" : ROOM_TINTS[room.kind]} />
+          {patternId && room.floor !== "carpet" && <rect {...rect(c)} fill={`url(#${patternId}-${room.floor})`} />}
+        </g>
+      ))}
+      {patternId && <title>{`${room.name}, ${FLOOR_LABELS[room.floor].toLowerCase()}`}</title>}
+    </>
+  );
+});
+
+export const itemTransform = ({ x, y, rotation }: Pick<Item, "x" | "y" | "rotation">) => `translate(${x} ${y}) rotate(${rotation})`;
+
+export const Furniture = memo(function Furniture({ items }: { items: readonly Item[] }) {
+  // Les tapis d'abord : le reste est posé dessus.
+  const sorted = [...items].sort((a, b) => Number(Boolean(FURNITURE[b.type].flat)) - Number(Boolean(FURNITURE[a.type].flat)));
+  return (
+    <>
+      {sorted.map((item) => (
+        <g key={item.id} transform={itemTransform(item)}>
+          <FurnitureSymbol type={item.type} />
+        </g>
+      ))}
+    </>
+  );
+});
+
+/** Le battant d'une porte et l'arc de son débattement, dans le repère de la cloison. */
+export function DoorLeaf({ placed: { door, span, from, to } }: { placed: PlacedDoor }) {
+  const { kind, hinge, swing, width } = door;
+  const point = (along: number, across: number) => (span.vertical ? `${span.line + across} ${along}` : `${along} ${span.line + across}`);
+  const style = { stroke: "#51617a", strokeWidth: 0.02, fill: "none" };
+  if (kind === "opening") return <path d={`M${point(from, 0)} L${point(to, 0)}`} {...style} strokeDasharray="0.06 0.08" strokeWidth={0.014} />;
+  if (kind === "sliding") {
+    const slide = hinge === "start" ? -1 : 1;
+    return (
+      <path
+        d={`M${point(from, 0)} L${point(to, 0)} M${point(from + slide * width * 0.7, 0.06 * swing)} L${point(to + slide * width * 0.7, 0.06 * swing)}`}
+        {...style}
+      />
+    );
+  }
+  const [pivot, edge] = hinge === "start" ? [from, to] : [to, from];
+  // Le sens de l'arc dépend du côté des gonds, du côté d'ouverture et de l'axe de la cloison.
+  const sweep = (hinge === "start") === (swing === 1) ? 1 : 0;
+  return (
+    <>
+      <path d={`M${point(edge, 0)} A${width} ${width} 0 0 ${span.vertical ? 1 - sweep : sweep} ${point(pivot, swing * width)}`} {...style} strokeWidth={0.01} strokeOpacity={0.6} />
+      <path d={`M${point(pivot, 0)} L${point(pivot, swing * width)}`} {...style} strokeWidth={0.03} />
+    </>
+  );
+}
+
+/** Une ouverture dans un mur extérieur, sous forme de rectangle dans l'épaisseur du mur. */
+export function openingArea(shell: Pick<Shell, "width" | "depth">, o: ShellOpening): Area {
+  const [a, b] = [o.at - o.width / 2, o.at + o.width / 2];
+  switch (o.side) {
+    case "front":
+      return { x0: a, x1: b, y0: -OUTER, y1: 0 };
+    case "back":
+      return { x0: a, x1: b, y0: shell.depth, y1: shell.depth + OUTER };
+    case "left":
+      return { x0: -OUTER, x1: 0, y0: a, y1: b };
+    case "right":
+      return { x0: shell.width, x1: shell.width + OUTER, y0: a, y1: b };
+  }
+}
+
+/** Les murs que l'on ne peut pas modifier : façade, murs mitoyens, palier, fenêtres et porte d'entrée. */
+export const Envelope = memo(function Envelope({ shell }: { shell: Shell }) {
+  const { width: w, depth: d } = shell;
+  return (
+    <g>
+      <path
+        d={`M${-OUTER} ${-OUTER} H${w + OUTER} V${d + OUTER} H${-OUTER} Z M0 0 V${d} H${w} V0 Z`}
+        fill={INK}
+        fillRule="evenodd"
+      />
+      {shell.openings.map((o, i) => {
+        const area = openingArea(shell, o);
+        const horizontal = o.side === "front" || o.side === "back";
+        const middle = horizontal ? (area.y0 + area.y1) / 2 : (area.x0 + area.x1) / 2;
+        if (o.kind === "entrance") return <rect key={i} {...rect(area)} fill="#ffffff" />;
+        return (
+          <g key={i}>
+            <rect {...rect(area)} fill="#ffffff" stroke={INK} strokeWidth={0.02} />
+            <path d={horizontal ? `M${area.x0} ${middle} H${area.x1}` : `M${middle} ${area.y0} V${area.y1}`} stroke="#4f9be0" strokeWidth={0.06} />
+          </g>
+        );
+      })}
+    </g>
+  );
+});
+
+/** Le battant de la porte palière, qui s'ouvre vers l'intérieur. */
+export function EntranceLeaf({ shell }: { shell: Shell }) {
+  const o = shell.openings.find((e) => e.kind === "entrance")!;
+  const [a, b] = [o.at - o.width / 2, o.at + o.width / 2];
+  const r = o.width;
+  const d =
+    o.side === "back"
+      ? `M${a} ${shell.depth} V${shell.depth - r} A${r} ${r} 0 0 1 ${b} ${shell.depth}`
+      : o.side === "left"
+        ? `M0 ${a} H${r} A${r} ${r} 0 0 1 0 ${b}`
+        : `M${shell.width} ${a} H${shell.width - r} A${r} ${r} 0 0 0 ${shell.width} ${b}`;
+  return <path d={d} stroke="#51617a" strokeWidth={0.02} fill="none" />;
+}
+
+export const Walls = memo(function Walls({ plan }: { plan: Pick<Interior, "walls" | "doors"> }) {
+  return (
+    <>
+      {solidWalls(plan).map((area, i) => (
+        <rect key={i} {...rect(area)} fill={INK} />
+      ))}
+      {placeDoors(plan).map((placed) => (
+        <DoorLeaf key={placed.door.id} placed={placed} />
+      ))}
+    </>
+  );
+});

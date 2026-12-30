@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { changeRequestSchema } from "../changes";
+import { spokenRequestSchema } from "../changes";
 import { LIMITS, TYPOLOGIES } from "../program";
 
 /** Longueur maximale d'un message, en caractères. Borne aussi le coût d'un appel à l'IA. */
@@ -37,7 +37,7 @@ export type UnsupportedTopic = (typeof UNSUPPORTED_TOPICS)[number];
 export const interpretationSchema = z.union([
   z.object({
     kind: z.literal("change"),
-    request: changeRequestSchema,
+    request: spokenRequestSchema,
     /** Choix fait pour préciser une demande vague, à montrer à l'utilisateur. */
     assumption: z.string().max(300).nullable(),
   }),
@@ -61,7 +61,7 @@ export const interpretationSchema = z.union([
     /** Nombre de pistes à chercher par le moteur, si `items` est vide. */
     count: z.number().int().min(1).max(4),
     /** Les variantes décrites par la demande. `request` vaut `null` pour une simple copie. */
-    items: z.array(z.object({ title: z.string().max(60).nullable(), request: changeRequestSchema.nullable() })).max(4),
+    items: z.array(z.object({ title: z.string().max(60).nullable(), request: spokenRequestSchema.nullable() })).max(4),
   }),
   z.object({
     kind: z.literal("scenario"),

@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { layoutBuilding } from "../building";
+import { savedPlanOf } from "../interior";
 import {
   TYPOLOGIES,
   computeMetrics,
@@ -47,6 +49,7 @@ export function compareAll(programs: readonly Program[]): ComparedValue[] {
     ...Array.from({ length: floors }, (_, i) =>
       row(`floor-${i}`, `Logements ${floorLabel(i)}`, "count", (m) => m.byFloor[i]?.unitCount ?? null),
     ),
+    row("plans", "Logements aménagés", "count", (m) => m.arrangedUnits),
     row("common", "Parties communes", "area", (m) => m.commonArea),
     row("price", "Prix au m² habitable", "euro", (m) => m.pricePerSqm),
     row("amount", "Montant estimatif", "euro", (m) => m.estimatedAmount),
@@ -72,6 +75,8 @@ export interface UnitChanges {
   changed: string[];
   /** Même logement, à un autre niveau. */
   moved: string[];
+  /** Même logement, dont seul l'intérieur est différent. */
+  arranged: string[];
 }
 
 export function unitChanges(before: Program, after: Program): UnitChanges {
@@ -82,23 +87,28 @@ export function unitChanges(before: Program, after: Program): UnitChanges {
     removed: before.units.filter((u) => !next.has(u.id)).map((u) => u.id),
     changed: [],
     moved: [],
+    arranged: [],
   };
+  const samePlan = (id: string) =>
+    before.plans === after.plans || JSON.stringify(savedPlanOf(before.plans, id)) === JSON.stringify(savedPlanOf(after.plans, id));
   for (const unit of after.units) {
     const old = previous.get(unit.id);
     if (!old) result.added.push(unit.id);
     else if (old.typology !== unit.typology || old.area !== unit.area) result.changed.push(unit.id);
     else if (old.floor !== unit.floor) result.moved.push(unit.id);
+    else if (!samePlan(unit.id)) result.arranged.push(unit.id);
   }
   return result;
 }
 
 /** « 5 modifiés, 3 déplacés », ou `null` si aucun logement ne change. */
-export function describeUnitChanges({ added, removed, changed, moved }: UnitChanges): string | null {
+export function describeUnitChanges({ added, removed, changed, moved, arranged }: UnitChanges): string | null {
   const parts = [
     [changed, "modifié"],
     [added, "ajouté"],
     [removed, "retiré"],
     [moved, "déplacé"],
+    [arranged, "réaménagé"],
   ] as const;
   return parts.filter(([ids]) => ids.length > 0).map(([ids, word]) => plural(ids.length, word)).join(", ") || null;
 }
@@ -134,6 +144,13 @@ export function describeChange(before: Program, after: Program): string {
         ? "total de logements libéré"
         : `total fixé à ${plural(after.lockedTotalUnits, "logement")}`,
     );
+  }
+  const { arranged } = unitChanges(before, after);
+  if (arranged.length > 0) {
+    const labels = layoutBuilding(after).units.filter((u) => arranged.includes(u.unitId)).map((u) => u.label);
+    const back = arranged.every((id) => savedPlanOf(after.plans, id) === null);
+    const what = back ? "retour au plan de départ" : "aménagement intérieur";
+    parts.push(labels.length <= 3 ? `${what} : ${labels.join(", ")}` : `${what} de ${labels.length} logements`);
   }
   if (parts.length === 0) parts.push("nouvelle répartition par niveau");
   const text = parts.join(", ");

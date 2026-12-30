@@ -49,6 +49,7 @@ src/
   domain/                 Le métier, sans dépendance technique
     program/              Typologies, logements, répartition, calculs, contrôles (rules/)
     building/             Volumétrie : du programme aux boîtes 3D
+    interior/             Intérieur d'un logement : plan de départ, pièces, cloisons, meubles, contrôles, visite
     projects/             Projet, brief, Résidence Horizon, scénarios, historique et annulation
     changes/              Instructions structurées : vérification, calcul, comparaison, recherche de variantes
     assistant/            Compréhension des phrases sans IA, réponses, conversation
@@ -60,7 +61,8 @@ src/
     assistant/            Interpréter un message, conserver la conversation
     documents/            Réserver, vérifier, renommer et supprimer un plan
   features/               Les écrans, un dossier par fonction
-    dashboard/  project-creation/  workspace/  viewer3d/  assistant/  scenarios/  documents/  auth/
+    dashboard/  project-creation/  workspace/  viewer3d/  interior/  assistant/
+    scenarios/  documents/  auth/
   components/             Boutons, champs, graphiques, couleurs
   app/                    Les adresses (pages) de l'application
 supabase/migrations/      Structure de la base de données, versionnée
@@ -127,6 +129,28 @@ La recherche de variantes est arithmétique : elle déplace environ un huitième
 
 Toutes ces opérations passent par `scenarioService` (`src/domain/projects`), que le serveur, les tests et
 le mode démonstration partagent.
+
+### Intérieur des logements
+
+Chaque logement a un plan de départ, déduit de son type, de sa surface et de ses fenêtres. Il n'est pas enregistré :
+il se recalcule. Seuls les plans modifiés rejoignent le programme (`plans`), donc l'historique, l'annulation
+et les scénarios. Plusieurs logements identiques peuvent partager un même plan.
+
+| On enregistre | On déduit |
+|---|---|
+| Les cloisons, les portes, les meubles, et une étiquette par pièce (usage, sol, couleur) | Les pièces, leurs surfaces et leurs fenêtres, les contrôles, la maquette 3D et la visite |
+
+- **Une pièce est ce que les cloisons entourent.** Supprimer une cloison réunit deux pièces, en tracer une les divise.
+  Les surfaces des pièces font toujours, au total, la surface habitable du programme.
+- **L'enveloppe vient du bâtiment** : murs extérieurs, fenêtres, balcon et porte d'entrée ne se modifient pas ici.
+- **Les gestes modifient un brouillon**, dans le navigateur. « Enregistrer » envoie une instruction `set_unit_plan` ;
+  le serveur vérifie le plan et recalcule la version. L'IA ne peut pas envoyer cette instruction.
+- **Si la surface du logement change**, le plan est étiré. Si son type change, il est abandonné, et l'application le dit.
+- **Les contrôles** (pièce sans accès, meubles qui se chevauchent, passage bouché) aident à dessiner. Ils ne disent rien
+  de l'accessibilité ni d'aucune autre règle.
+
+Les phrases sur l'intérieur (« Ferme la cuisine », « Ajoute un bureau dans la chambre 2 ») sont comprises par des règles,
+sans IA, et modifient le brouillon ouvert.
 
 ### Plans importés
 
@@ -200,6 +224,7 @@ dépendent surtout de vos retours et de l'ouverture des comptes.
 | **4. Scénarios** ✅ | Variantes, comparaison, scénario principal | Trois variantes se comparent côte à côte |
 | **4 bis. Documents** ✅ | Import et consultation de PDF et d'images | Un plan importé se relit depuis le projet |
 | **5. Démonstration** ✅ | Maquette et design soignés, prix et budget par la conversation, essais complets, [déroulé de présentation](03-demonstration.md) | La présentation se déroule sans accroc |
+| **6. Intérieur des logements** ✅ | Plan modifiable (cloisons, portes, meubles), maquette et visite de chaque logement, étages meublés | Une cloison déplacée change les surfaces, la maquette et la visite, puis s'enregistre pour tous les logements identiques |
 
 Avant un pilote : réinitialisation du mot de passe, invitation de collègues, envoi d'e-mails
 professionnel, sauvegardes de la base **et des fichiers**, politique de confidentialité (RGPD).
@@ -244,11 +269,15 @@ personne, et le plafond bloquant à régler chez OpenAI (voir le guide d'install
 | Proposition montrée dans la maquette et les chiffres ; accepter, modifier, refuser | | |
 | Historique : annuler, rétablir, consulter, comparer, revenir | | |
 | Scénarios : proposer des variantes, créer, comparer, choisir le principal, renommer, supprimer | | |
+| Intérieur : cloisons, portes, meubles, sols, couleurs ; maquette du logement, visite, étages meublés | | Meubles ou matériaux de marque, finitions chiffrées |
 | Plans PDF et images : importer, consulter, renommer, télécharger, supprimer | | |
 
 Le champ « Brief » est enregistré, mais il n'est pas encore analysé. Le prix au m², le budget et les parties
 communes sont toujours donnés par l'utilisateur, à la création ou dans la conversation (« Le prix est de
 3 000 € par m² ») : l'application n'en propose jamais. Sans eux, les scénarios ne se comparent pas sur les montants.
+
+Dans un logement, les surfaces des pièces, les épaisseurs et les meubles sont indicatifs : ce n'est pas un plan
+d'exécution. La lumière de la visite est une ambiance, pas une étude d'ensoleillement.
 
 Dans la maquette, seul le bâtiment vient du programme. La rue, les arbres, les haies et les passants sont un décor,
 toujours le même pour un même programme : ils ne représentent aucun terrain réel.

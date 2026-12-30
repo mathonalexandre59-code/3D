@@ -3,6 +3,7 @@ export { exampleRequests } from "./examples";
 export * from "./history-reply";
 export * from "./interpretation";
 export * from "./local-interpreter";
+export { interiorExamples, interpretInterior, type InteriorReply, type OpenUnit } from "./local-interior";
 export { interpretDecision } from "./local-small-talk";
 export * from "./proposal";
 export { findScenario, type KnownScenario } from "./local-scenarios";

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_PLANS, savedPlanSchema } from "../interior/schema";
 import { TYPOLOGIES } from "./typology";
 
 /** Limites techniques de l'application (et non des limites réglementaires). */
@@ -43,6 +44,11 @@ export const programSchema = z
      * `default(null)` : les programmes enregistrés avant son ajout restent lisibles.
      */
     lockedTotalUnits: z.number().int().positive().nullable().default(null),
+    /**
+     * Intérieurs modifiés par l'utilisateur. Un logement absent de cette liste a le plan de
+     * départ, recalculé à l'identique à chaque fois (`src/domain/interior`).
+     */
+    plans: z.array(savedPlanSchema).max(MAX_PLANS).default([]),
   })
   .superRefine((program, ctx) => {
     const seen = new Set<string>();
@@ -63,6 +69,10 @@ export const programSchema = z
       }
       seen.add(unit.id);
     });
+    const furnished = program.plans.flatMap((p) => p.unitIds);
+    if (new Set(furnished).size !== furnished.length || furnished.some((id) => !seen.has(id))) {
+      ctx.addIssue({ code: "custom", path: ["plans"], message: "Un plan ne correspond à aucun logement, ou un logement a deux plans." });
+    }
   });
 
 export type Unit = z.infer<typeof unitSchema>;

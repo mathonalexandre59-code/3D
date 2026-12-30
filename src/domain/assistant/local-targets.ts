@@ -1,4 +1,4 @@
-import type { Operation } from "../changes";
+import type { SpokenOperation } from "../changes";
 import { TYPOLOGIES, byTypology, plural, type ByTypology, type ProgramMetrics, type Typology } from "../program";
 import type { Interpretation } from "./interpretation";
 
@@ -35,7 +35,7 @@ const listOf = (parts: (readonly [Typology, number])[]) =>
 const changeTo = (wanted: ByTypology<number>, metrics: ProgramMetrics, assumption: string | null): Interpretation => {
   const changes = byTypology((t) => wanted[t] - metrics.byTypology[t].count);
   if (TYPOLOGIES.every((t) => changes[t] === 0)) return clarify("C'est déjà la composition du programme affiché : rien à changer.");
-  const operations: Operation[] = [{ action: "update_typology_distribution", changes }];
+  const operations: SpokenOperation[] = [{ action: "update_typology_distribution", changes }];
   return { kind: "change", request: { operations, preserveTotalUnits: false }, assumption };
 };
 

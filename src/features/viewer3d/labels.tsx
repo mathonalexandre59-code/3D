@@ -42,7 +42,7 @@ export function LabelProjector({ labels, elements }: { labels: readonly Label[];
 /** Par-dessus la scène : les étiquettes, en HTML ordinaire, donc toujours nettes. */
 export function LabelLayer({ labels, elements }: { labels: readonly Label[]; elements: LabelElements }) {
   return (
-    <div className="pointer-events-none absolute inset-0 overflow-hidden">
+    <div data-model-labels className="pointer-events-none absolute inset-0 overflow-hidden">
       {labels.map(({ id, content }) => (
         <div
           key={id}

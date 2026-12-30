@@ -59,7 +59,7 @@ export function AssistantPanel({
   onShowVariant: (id: string) => void;
   onCompare: () => void;
 }) {
-  const { entries, examples, pending, thinking, busy, error, isSaved, saveFailed, send, accept, acceptApart, createVariants, refuse, clear } =
+  const { entries, examples, placeholder, pending, thinking, busy, error, isSaved, saveFailed, send, accept, acceptApart, createVariants, refuse, clear } =
     conversation;
   const [clearing, setClearing] = useState(false);
   const [text, setText] = useState("");
@@ -243,7 +243,7 @@ export function AssistantPanel({
             rows={2}
             maxLength={MAX_MESSAGE_LENGTH}
             aria-label="Message à l'assistant"
-            placeholder="Ajoute 3 T4…"
+            placeholder={placeholder}
             onChange={(event) => setText(event.target.value)}
             onKeyDown={(event) => {
               if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;

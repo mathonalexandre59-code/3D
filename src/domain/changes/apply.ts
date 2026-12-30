@@ -16,6 +16,7 @@ import {
   type Typology,
   type Unit,
 } from "../program";
+import { MAX_PLANS, planProblem, type SavedPlan } from "../interior";
 import type { ChangeRequest, Operation } from "./schema";
 
 export type ProblemCode =
@@ -24,6 +25,7 @@ export type ProblemCode =
   | "total_changed"
   | "total_locked"
   | "limit"
+  | "invalid_plan"
   | "no_change";
 
 export type ChangeResult =
@@ -136,6 +138,16 @@ function rebuildUnits(
   );
 }
 
+/** Taille maximale de tous les plans d'un programme, une fois écrits. La base refuse au-delà de 1 Mo. */
+const MAX_PLANS_SIZE = 600_000;
+
+/** Retire ces logements des plans enregistrés. Un plan que plus personne n'utilise disparaît. */
+const withoutUnits = (plans: readonly SavedPlan[], removed: (unitId: string) => boolean): SavedPlan[] =>
+  plans.flatMap((p) => {
+    const unitIds = p.unitIds.filter((id) => !removed(id));
+    return unitIds.length > 0 ? [{ ...p, unitIds }] : [];
+  });
+
 /**
  * Vérifie une demande et calcule le programme qui en résulte.
  *
@@ -246,7 +258,31 @@ export function applyChange(
     figures[field] = value;
   }
 
-  const next = programSchema.parse({ ...program, ...figures, floorCount, units, lockedTotalUnits });
+  // 6. Intérieurs : un plan suit son logement tant que celui-ci garde le même type.
+  const before = new Map(program.units.map((u) => [u.id, u.typology]));
+  const typologies = new Map(units.map((u) => [u.id, u.typology]));
+  let plans = withoutUnits(program.plans, (id) => typologies.get(id) !== before.get(id));
+  const lost = program.plans.flatMap((p) => p.unitIds).filter((id) => typologies.has(id) && typologies.get(id) !== before.get(id)).length;
+  if (lost > 0) {
+    notes.push(
+      lost === 1
+        ? "Un logement que vous aviez aménagé change de type : il reprend le plan de départ de son nouveau type."
+        : `${lost} logements que vous aviez aménagés changent de type : ils reprennent le plan de départ de leur nouveau type.`,
+    );
+  }
+  for (const { unitIds, plan } of find(request, "set_unit_plan")) {
+    if (unitIds.some((id) => !typologies.has(id))) return refuse("invalid_plan", "Ce logement n'existe plus dans le programme.");
+    const problem = plan && planProblem(plan);
+    if (problem) return refuse("invalid_plan", problem);
+    const chosen = new Set(unitIds);
+    plans = withoutUnits(plans, (id) => chosen.has(id));
+    if (plan) plans = [...plans, { unitIds: [...chosen], plan }];
+  }
+  if (plans.length > MAX_PLANS || JSON.stringify(plans).length > MAX_PLANS_SIZE) {
+    return refuse("limit", `Un programme peut contenir ${MAX_PLANS} plans différents au plus. Appliquez un même plan à plusieurs logements, ou revenez au plan de départ pour certains.`);
+  }
+
+  const next = programSchema.parse({ ...program, ...figures, floorCount, units, lockedTotalUnits, plans });
 
   if (isSameProgram(program, next)) {
     return refuse(
@@ -259,7 +295,7 @@ export function applyChange(
   return { ok: true, program: next, notes };
 }
 
-/** Compare le contenu (types, surfaces, étages, contrainte, montants), sans tenir compte des identifiants. */
+/** Compare le contenu (types, surfaces, étages, contrainte, montants, plans), sans tenir compte des identifiants. */
 export function isSameProgram(a: Program, b: Program): boolean {
   const signature = (p: Program) =>
     JSON.stringify([
@@ -269,6 +305,7 @@ export function isSameProgram(a: Program, b: Program): boolean {
       p.budget,
       p.commonArea,
       p.units.map((u) => `${u.floor}|${u.typology}|${u.area}`).sort(),
+      p.plans,
     ]);
   return signature(a) === signature(b);
 }

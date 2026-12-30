@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Entry } from "@/domain/assistant";
 import { applyChange } from "@/domain/changes";
+import { divideRoom, interiorOf, roomsOf } from "@/domain/interior";
 import type { Program } from "@/domain/program";
 import { scenarioService, type NewScenario } from "@/domain/projects";
 import { LocalUsageStore, SupabaseUsageStore } from "@/server/ai/usage";
@@ -97,6 +98,26 @@ function repositoryContract(open: () => Promise<ProjectRepository>) {
       const reloaded = (await repository.get(project.id))!;
       expect(reloaded.mainScenario.revision.number).toBe(2);
       expect(reloaded.lastOpenedAt).not.toBeNull();
+    });
+
+    it("enregistre l'aménagement d'un logement et le relit à l'identique", async () => {
+      const project = await open();
+      const { id: scenarioId, revision } = project.mainScenario;
+      const [unit, other] = revision.program.units;
+      const { shell, plan } = interiorOf(revision.program, unit.id)!;
+      const kitchen = roomsOf(plan, shell).find((r) => r.labels.length > 1)!;
+      const custom = divideRoom(plan, shell, kitchen.id)!.plan;
+      const save = (unitIds: string[], baseRevisionId = revision.id) =>
+        scenarioService(repository, project.id).commit({
+          scenarioId, baseRevisionId, prompt: null,
+          action: { type: "change", request: { operations: [{ action: "set_unit_plan", unitIds, plan: custom }], preserveTotalUnits: false } },
+        });
+      expect(await save([unit.id, other.id])).toMatchObject({ status: "saved" });
+      const { program } = (await repository.get(project.id))!.mainScenario.revision;
+      expect(program.plans).toMatchObject([{ unitIds: [unit.id, other.id] }]);
+      expect(interiorOf(program, unit.id)!.plan).toEqual(custom);
+      expect(program.units).toEqual(revision.program.units);
+      expect(await save(["logement-inconnu"], (await repository.get(project.id))!.mainScenario.revision.id)).toMatchObject({ status: "error" });
     });
 
     it("refuse un scénario inconnu", async () => {

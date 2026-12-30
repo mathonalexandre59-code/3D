@@ -2,17 +2,31 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { programSchema } from "@/domain/program";
-import type { Project } from "@/domain/projects";
-import type { NewProject, ProjectRepository } from "./repository";
+import type { ProgramRevision, Project } from "@/domain/projects";
+import type { NewProject, NewRevision, ProjectRepository, SaveResult } from "./repository";
 
 const COLUMNS = `
   id, name, city, brief, is_demo, created_at, updated_at,
   project_opens ( opened_at ),
   scenarios!inner (
     id, name, is_main,
-    revision:program_revisions!scenarios_current_revision_fkey ( id, number, summary, created_at, program )
+    revision:program_revisions!scenarios_current_revision_fkey ( id, number, summary, prompt, created_at, program )
   )
 `;
+
+const revisionSchema = z.object({
+  id: z.uuid(),
+  number: z.number().int(),
+  summary: z.string(),
+  prompt: z.string().nullable(),
+  created_at: z.string(),
+  program: programSchema,
+});
+
+const toRevision = ({ created_at, ...revision }: z.infer<typeof revisionSchema>): ProgramRevision => ({
+  ...revision,
+  createdAt: created_at,
+});
 
 /** On vérifie aussi ce qui SORT de la base : une donnée abîmée est détectée tout de suite. */
 const rowSchema = z.object({
@@ -30,13 +44,7 @@ const rowSchema = z.object({
         id: z.uuid(),
         name: z.string(),
         is_main: z.boolean(),
-        revision: z.object({
-          id: z.uuid(),
-          number: z.number().int(),
-          summary: z.string(),
-          created_at: z.string(),
-          program: programSchema,
-        }),
+        revision: revisionSchema,
       }),
     )
     .length(1),
@@ -58,13 +66,7 @@ function toProject(row: unknown): Project {
       id: scenario.id,
       name: scenario.name,
       isMain: scenario.is_main,
-      revision: {
-        id: scenario.revision.id,
-        number: scenario.revision.number,
-        summary: scenario.revision.summary,
-        createdAt: scenario.revision.created_at,
-        program: scenario.revision.program,
-      },
+      revision: toRevision(scenario.revision),
     },
   };
 }
@@ -115,6 +117,20 @@ export class SupabaseProjectRepository implements ProjectRepository {
     const { data, error } = await this.client.from("projects").delete().eq("id", id).select("id");
     if (error) throw error;
     return data.length === 1;
+  }
+
+  async addRevision(_projectId: string, scenarioId: string, input: NewRevision): Promise<SaveResult> {
+    const { data, error } = await this.client.rpc("add_program_revision", {
+      p_scenario_id: scenarioId,
+      p_base_revision_id: input.baseRevisionId,
+      p_summary: input.summary,
+      p_prompt: input.prompt,
+      p_program: input.program,
+    });
+    if (error?.code === "PT409") return { status: "conflict" };
+    if (error?.code === "42501") return { status: "forbidden" };
+    if (error) throw error;
+    return { status: "saved", revision: toRevision(revisionSchema.parse(data)) };
   }
 
   async markOpened(id: string) {

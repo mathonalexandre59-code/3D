@@ -1,6 +1,6 @@
 import "server-only";
 import type { Project } from "@/domain/projects";
-import { ReadOnlyStorageError, type ProjectRepository } from "./repository";
+import { ReadOnlyStorageError, type ProjectRepository, type SaveResult } from "./repository";
 
 /** Application publiée sans base de données : un seul projet, en lecture seule. */
 export class DemoProjectRepository implements ProjectRepository {
@@ -16,6 +16,9 @@ export class DemoProjectRepository implements ProjectRepository {
     throw new ReadOnlyStorageError();
   }
   async delete(): Promise<boolean> {
+    throw new ReadOnlyStorageError();
+  }
+  async addRevision(): Promise<SaveResult> {
     throw new ReadOnlyStorageError();
   }
   async markOpened() {}

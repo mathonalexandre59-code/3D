@@ -20,6 +20,14 @@ until curl -fsS http://127.0.0.1:54399/auth/v1/health >/dev/null 2>&1; do
   sleep 0.5
 done
 for file in "$root"/supabase/migrations/*.sql; do sql < "$file"; done
+# Propre aux tests : rejoindre une organisation avec un rôle donné. L'application n'a
+# pas encore d'invitations, et aucune règle ne permet de s'ajouter soi-même.
+sql <<'SQL'
+create function public.test_join(p_organization_id uuid, p_role text) returns void
+language sql security definer set search_path = '' as $$
+  insert into public.memberships (organization_id, user_id, role) values (p_organization_id, auth.uid(), p_role);
+$$;
+SQL
 sql -c "notify pgrst, 'reload schema'"
 until curl -fsS -o /dev/null http://127.0.0.1:54399/rest/v1/ 2>/dev/null; do sleep 0.3; done
 

@@ -1,10 +1,11 @@
 # ARCHI CHAT AI
 
-Copilote de programmation immobilière : un programme de logements, une maquette 3D
-et (à partir de la phase 2) un assistant conversationnel, synchronisés.
+Copilote de programmation immobilière : un assistant conversationnel, un programme de
+logements et une maquette 3D, synchronisés.
 
-**État : phase 1 terminée** — tableau de bord, création de projet, moteur de calcul,
-maquette 3D paramétrique, base de données et comptes. L'assistant IA n'est pas encore connecté.
+**État : phase 2** — on modifie le programme en écrivant une phrase, on compare avant et après,
+on accepte ou on refuse, puis les chiffres et la maquette se mettent à jour. Les demandes courantes
+sont comprises sans IA. Le module OpenAI est écrit, mais n'a été testé qu'avec un faux serveur.
 
 | Document | Contenu |
 |---|---|
@@ -28,7 +29,7 @@ enregistrés dans le dossier `.data`.
 | Commande | Ce qui est vérifié |
 |---|---|
 | `npm run typecheck` et `npm run lint` | Cohérence du code |
-| `npm test` | Calculs et volumétrie |
-| `npm run test:integration` | Enregistrement et isolation des clients, sur une vraie base (Docker requis) |
+| `npm test` | Calculs, modifications, compréhension des phrases, module OpenAI (faux serveur) |
+| `npm run test:integration` | Enregistrement, versions et isolation des clients, sur une vraie base (Docker requis) |
 | `npm run build && npm run test:e2e` | Parcours complets dans un navigateur, sans compte |
 | `npm run build && npm run test:e2e:supabase` | Les mêmes avec comptes et base réelle (Docker requis) |

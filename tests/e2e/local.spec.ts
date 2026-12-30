@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { DEMO_REQUEST, dataPanel, expectMix, send } from "./assistant";
 
 async function openHorizon(page: Page) {
   await page.goto("/");
@@ -106,4 +107,110 @@ test("les saisies incorrectes sont expliquées et rien n'est enregistré", async
   await page.getByLabel("Nombre de niveaux").fill("25");
   await expect(page.getByText("Il faut au moins un logement par niveau : 20 pour 25 niveaux.")).toBeVisible();
   await expect(page).toHaveURL(/nouveau$/);
+});
+
+test.describe("assistant", () => {
+  /** Même programme que la Résidence Horizon, dans un projet propre à chaque test. */
+  async function createHorizonCopy(page: Page) {
+    await page.goto("/projets/nouveau");
+    await page.getByLabel("Nom du projet").fill(`Copie ${crypto.randomUUID()}`);
+    await page.getByLabel("Ville").fill("Ville de test");
+    await page.getByLabel("Nombre de niveaux").fill("3");
+    for (const [type, count, area] of [["T2", "10", "47"], ["T3", "20", "65"], ["T4", "10", "82"]]) {
+      await page.getByLabel(`Nombre de ${type}`).fill(count);
+      await page.getByLabel(`Surface d'un ${type} en m²`).fill(area);
+    }
+    await page.getByRole("button", { name: "Créer le projet" }).click();
+    await expect(page).toHaveURL(/\/projets\/[0-9a-f-]{36}$/);
+    await expectMix(page, { T2: 10, T3: 20, T4: 10 });
+  }
+
+  test("test de démonstration : proposer, accepter, tout mettre à jour, conserver", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await createHorizonCopy(page);
+    await page.getByRole("button", { name: "Étudier le niveau R+1" }).click();
+    const t2Labels = page.getByRole("main").getByText(/^T247 m²$/);
+    await expect(t2Labels).toHaveCount(4);
+
+    await send(page, DEMO_REQUEST);
+    const card = page.getByRole("region", { name: "Proposition de modification" });
+    await expect(card).toContainText("5 T2 en moins, 5 T3 en plus");
+    await expect(card).toContainText("Toujours 40 logements");
+    await expect(card.getByRole("row", { name: /Surface habitable/ })).toContainText(/2\s590 m².*2\s680 m²/);
+    // Rien ne change avant l'accord.
+    await expectMix(page, { T2: 10, T3: 20, T4: 10 });
+
+    await card.getByRole("button", { name: "Accepter" }).click();
+    await expect(card).toContainText("version 2 enregistrée");
+    await expectMix(page, { T2: 5, T3: 25, T4: 10 });
+    await expect(dataPanel(page).getByRole("definition").first()).toHaveText("40");
+    await expect(dataPanel(page)).toContainText(/2\s680 m²/);
+    await expect(page.getByRole("banner")).toContainText("Version 2");
+    // La maquette suit : 5 T2 sur 3 niveaux, donc 1 ou 2 au R+1.
+    await expect(t2Labels).toHaveCount(2);
+
+    await page.reload();
+    await expectMix(page, { T2: 5, T3: 25, T4: 10 });
+    expect(errors).toEqual([]);
+  });
+
+  test("refuser ne change rien, modifier reprend la demande", async ({ page }) => {
+    await createHorizonCopy(page);
+    await send(page, "Ajoute 3 T4");
+    const cards = page.getByRole("region", { name: "Proposition de modification" });
+    await cards.getByRole("button", { name: "Refuser" }).click();
+    await expect(cards).toContainText("Refusée, rien n'a changé");
+
+    await send(page, "Ajoute 2 T4");
+    await cards.last().getByRole("button", { name: "Modifier" }).click();
+    const input = page.getByLabel("Message à l'assistant");
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue("Ajoute 2 T4");
+    await send(page, "Ajoute 1 T4");
+    await expect(cards.nth(1)).toContainText("Non appliquée");
+    await cards.last().getByRole("button", { name: "Accepter" }).click();
+    await expectMix(page, { T2: 10, T3: 20, T4: 11 });
+  });
+
+  test("les questions et les demandes impossibles reçoivent une explication", async ({ page }) => {
+    await createHorizonCopy(page);
+    const log = page.getByRole("log", { name: "Conversation" });
+    await send(page, "Quelle est la surface habitable totale ?");
+    await expect(log).toContainText(/2\s590 m²/);
+    await send(page, "Retire 12 T2");
+    await expect(log).toContainText("le programme n'en compte que 10");
+    await send(page, "Je veux davantage de logements familiaux");
+    await log.getByRole("button", { name: "Remplace 5 T2 par 5 T4" }).click();
+    await expect(log.getByRole("region")).toContainText("5 T2 en moins, 5 T4 en plus");
+  });
+
+  test("l'IA prend le relais quand les règles ne suffisent pas", async ({ page }) => {
+    await createHorizonCopy(page);
+    const log = page.getByRole("log", { name: "Conversation" });
+    await send(page, "Remplace la moitié des T2 par des T3");
+    await expect(log.getByRole("region")).toContainText("La moitié des 10 T2");
+    await expect(log).toContainText("Demande interprétée par l'IA");
+    await log.getByRole("button", { name: "Accepter" }).click();
+    await expectMix(page, { T2: 5, T3: 25, T4: 10 });
+
+    await send(page, "Simule une panne");
+    await expect(log).toContainText("L'IA ne répond pas pour le moment");
+    await page.goto("/parametres");
+    await expect(page.getByRole("main")).toContainText(/Ce mois-ci : \d+ demandes? à l'IA, pour 0,\d+/);
+  });
+
+  test("une modification faite ailleurs entre-temps n'est jamais écrasée", async ({ page, context }) => {
+    await createHorizonCopy(page);
+    await send(page, "Ajoute 3 T4");
+    const colleague = await context.newPage();
+    await colleague.goto(page.url());
+    await send(colleague, "Ajoute 1 T2");
+    await colleague.getByRole("button", { name: "Accepter" }).click();
+    await expectMix(colleague, { T2: 11, T3: 20, T4: 10 });
+
+    await page.getByRole("button", { name: "Accepter" }).click();
+    await expect(page.getByRole("log")).toContainText("Le programme a été modifié entre-temps");
+    await expectMix(page, { T2: 11, T3: 20, T4: 10 });
+  });
 });

@@ -1,0 +1,74 @@
+import { z } from "zod";
+import { LIMITS, TYPOLOGIES, type ByTypology } from "../program";
+
+/**
+ * Les instructions structurées : le seul langage par lequel une demande peut
+ * modifier un programme. L'assistant (avec ou sans IA) traduit une phrase en
+ * instructions ; le moteur (`applyChange`) les vérifie et fait les calculs.
+ *
+ * Exemple, « Remplace cinq T2 par cinq T3 » :
+ * {
+ *   "operations": [{
+ *     "action": "update_typology_distribution",
+ *     "changes": { "T1": 0, "T2": -5, "T3": 5, "T4": 0, "T5": 0 }
+ *   }],
+ *   "preserveTotalUnits": true
+ * }
+ */
+const delta = z.number().int().min(-LIMITS.maxUnits).max(LIMITS.maxUnits);
+
+const updateDistribution = z.object({
+  action: z.literal("update_typology_distribution"),
+  /** Logements à ajouter (positif) ou à retirer (négatif), par typologie. */
+  changes: z.object(
+    Object.fromEntries(TYPOLOGIES.map((t) => [t, delta])) as ByTypology<typeof delta>,
+  ),
+});
+
+const setArea = z.object({
+  action: z.literal("set_typology_area"),
+  typology: z.enum(TYPOLOGIES),
+  /** Nouvelle surface habitable des logements de ce type, en m². */
+  area: z.number().positive().max(LIMITS.maxUnitArea),
+});
+
+/** Changement relatif (« 5 m² de moins », « + 10 % ») : le moteur fait le calcul. */
+const adjustArea = z.object({
+  action: z.literal("adjust_typology_area"),
+  typology: z.enum(TYPOLOGIES),
+  /** Positif pour agrandir, négatif pour réduire. */
+  delta: z.number().min(-LIMITS.maxUnitArea).max(LIMITS.maxUnitArea),
+  unit: z.enum(["m2", "percent"]),
+});
+
+const redistribute = z.object({ action: z.literal("redistribute_floors") });
+
+const setFloorCount = z.object({
+  action: z.literal("set_floor_count"),
+  /** Nombre de niveaux, rez-de-chaussée compris. */
+  floorCount: z.number().int().min(1).max(LIMITS.maxFloors),
+});
+
+const lockTotal = z.object({
+  action: z.literal("lock_total_units"),
+  /** Total à conserver ensuite, ou `null` pour lever la contrainte. */
+  totalUnits: z.number().int().min(1).max(LIMITS.maxUnits).nullable(),
+});
+
+export const operationSchema = z.union([
+  updateDistribution,
+  setArea,
+  adjustArea,
+  redistribute,
+  setFloorCount,
+  lockTotal,
+]);
+
+export const changeRequestSchema = z.object({
+  operations: z.array(operationSchema).min(1).max(8),
+  /** La demande doit laisser le nombre total de logements inchangé. */
+  preserveTotalUnits: z.boolean(),
+});
+
+export type Operation = z.infer<typeof operationSchema>;
+export type ChangeRequest = z.infer<typeof changeRequestSchema>;

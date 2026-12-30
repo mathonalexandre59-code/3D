@@ -6,11 +6,13 @@ export interface ProgramRevision {
   number: number;
   /** Phrase lisible décrivant l'origine de la version. */
   summary: string;
+  /** Les mots de l'utilisateur, si la version vient d'une demande à l'assistant. */
+  prompt: string | null;
   createdAt: string;
   program: Program;
 }
 
-/** Une variante du projet. En phase 1, chaque projet a un scénario principal. */
+/** Une variante du projet. Pour l'instant, chaque projet a un seul scénario, le principal. */
 export interface Scenario {
   id: string;
   name: string;

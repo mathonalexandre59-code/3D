@@ -16,6 +16,7 @@ import {
   formatEuros,
   formatNumber,
   formatRoundArea,
+  plural,
   type ProgramMetrics,
   type RuleWarning,
 } from "@/domain/program";
@@ -23,6 +24,7 @@ import {
 interface DataPanelProps {
   layout: BuildingLayout;
   metrics: ProgramMetrics;
+  lockedTotalUnits: number | null;
   warnings: RuleWarning[];
   activeFloor: number | null;
   selectedUnitId: string | null;
@@ -74,7 +76,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function Summary({ metrics, warnings, activeFloor, onSelectFloor }: DataPanelProps) {
+function Summary({ metrics, lockedTotalUnits, warnings, activeFloor, onSelectFloor }: DataPanelProps) {
   const figures = [
     ["Logements", formatNumber(metrics.totalUnits)],
     ["Niveaux", formatNumber(metrics.floorCount)],
@@ -178,6 +180,7 @@ function Summary({ metrics, warnings, activeFloor, onSelectFloor }: DataPanelPro
       <Section title="Données complémentaires">
         <dl className="space-y-2 text-sm">
           {[
+            ...(lockedTotalUnits === null ? [] : [["Total à conserver", plural(lockedTotalUnits, "logement")]]),
             ["Parties communes", metrics.commonArea === null ? null : formatRoundArea(metrics.commonArea)],
             ["Montant estimatif", metrics.estimatedAmount === null ? null : formatEuros(metrics.estimatedAmount)],
             ["Budget prévisionnel", metrics.budget === null ? null : formatEuros(metrics.budget)],

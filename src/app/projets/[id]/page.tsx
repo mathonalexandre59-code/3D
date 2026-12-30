@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { after } from "next/server";
 import { cache } from "react";
 import { Workspace } from "@/features/workspace/workspace";
+import { aiConfig } from "@/server/ai/config";
 import { requireSession } from "@/server/auth/session";
 import { projectRepository } from "@/server/projects";
 
@@ -26,5 +27,6 @@ export default async function ProjectPage({ params }: PageProps<"/projets/[id]">
   after(() =>
     repository.markOpened(id).catch((e) => console.error("[projets] ouverture non enregistrée :", e)),
   );
-  return <Workspace project={project} />;
+  const { mode } = await requireSession();
+  return <Workspace project={project} aiEnabled={aiConfig() !== null} canSave={mode !== "demo"} />;
 }

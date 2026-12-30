@@ -11,6 +11,8 @@ import { defineConfig } from "@playwright/test";
  */
 const withSupabase = Boolean(process.env.SUPABASE_URL);
 const port = withSupabase ? 3202 : 3201;
+/** Faux serveur OpenAI : les tests ne coûtent rien et n'appellent aucun service extérieur. */
+const openAiPort = port + 90;
 const preinstalled = "/opt/pw-browsers/chromium";
 
 export default defineConfig({
@@ -28,13 +30,22 @@ export default defineConfig({
     viewport: { width: 1440, height: 900 },
     launchOptions: existsSync(preinstalled) ? { executablePath: preinstalled } : {},
   },
-  webServer: {
-    command: `node node_modules/next/dist/bin/next start -p ${port}`,
-    url: `http://127.0.0.1:${port}/connexion`,
-    reuseExistingServer: false,
-    env: {
-      ARCHI_STORAGE: "local",
-      ARCHI_DATA_DIR: path.join(tmpdir(), `archi-e2e-${process.pid}`),
+  webServer: [
+    {
+      command: `node tests/fake-openai.mjs ${openAiPort}`,
+      url: `http://127.0.0.1:${openAiPort}`,
+      reuseExistingServer: false,
     },
-  },
+    {
+      command: `node node_modules/next/dist/bin/next start -p ${port}`,
+      url: `http://127.0.0.1:${port}/connexion`,
+      reuseExistingServer: false,
+      env: {
+        ARCHI_STORAGE: "local",
+        ARCHI_DATA_DIR: path.join(tmpdir(), `archi-e2e-${process.pid}`),
+        OPENAI_API_KEY: "cle-de-test",
+        OPENAI_BASE_URL: `http://127.0.0.1:${openAiPort}/v1`,
+      },
+    },
+  ],
 });

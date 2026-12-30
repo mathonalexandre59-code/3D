@@ -30,13 +30,13 @@ Navigateur                      Serveur (Vercel)                 Services
 Interface React   ──────────►   Actions serveur   ──────────►   Supabase
 Maquette Three.js               (vérification zod)               (comptes, données, RLS)
         │                              │
-        └────────► Moteur métier ◄─────┘         phase 2 ─────►  OpenAI
+        └────────► Moteur métier ◄─────┘         ──────────►   OpenAI (facultatif)
                    (TypeScript pur)                              (compréhension seulement)
 ```
 
 - **Moteur métier** (`src/domain`) : du calcul pur, sans interface, sans base, sans IA.
   Le même code sert à l'aperçu dans le navigateur et à la vérification sur le serveur.
-- **Aucune clé dans le navigateur** : tous les appels à Supabase, et demain à OpenAI, partent du serveur.
+- **Aucune clé dans le navigateur** : tous les appels à Supabase et à OpenAI partent du serveur.
 - **Double protection des données** : l'application vérifie l'identité, puis PostgreSQL filtre
   lui-même les lignes (« Row Level Security »). Une erreur dans le code ne suffit pas à exposer un client.
 
@@ -48,9 +48,13 @@ src/
     program/              Typologies, logements, répartition, calculs, contrôles (rules/)
     building/             Volumétrie : du programme aux boîtes 3D
     projects/             Projet, brief, Résidence Horizon
+    changes/              Instructions structurées : vérification, calcul, avant/après
+    assistant/            Compréhension des phrases sans IA, réponses aux questions
   server/                 Exécuté uniquement sur le serveur
     projects/             Enregistrement : Supabase, fichiers locaux ou démonstration
     auth/                 Connexion, inscription, session
+    ai/                   Appel à OpenAI, consignes, prix, plafonds, suivi des coûts
+    assistant/            Interpréter un message, enregistrer une modification acceptée
   features/               Les écrans, un dossier par fonction
     dashboard/  project-creation/  workspace/  viewer3d/  assistant/  auth/
   components/             Boutons, champs, graphiques, couleurs
@@ -59,16 +63,15 @@ supabase/migrations/      Structure de la base de données, versionnée
 tests/                    unit/ · integration/ · e2e/ · stack/ (base de test)
 ```
 
-À venir : `src/domain/changes/` (instructions de modification, phase 2-3),
-`src/server/ai/` (phase 2), `src/features/scenarios/` (phase 4), `src/features/documents/`,
-puis `src/domain/market/` pour l'analyse de marché.
+À venir : `src/features/scenarios/` (phase 4), `src/features/documents/`, puis `src/domain/market/` pour l'analyse de marché.
 
 ## 4. Modèle de données
 
 ```
 organizations ─┬─ memberships (owner · editor · viewer) ─── auth.users
-               └─ projects ─┬─ scenarios ─── program_revisions
-                            └─ project_opens
+               ├─ projects ─┬─ scenarios ─── program_revisions
+               │            └─ project_opens
+               └─ ai_usage
 ```
 
 | Table | Rôle |
@@ -79,16 +82,41 @@ organizations ─┬─ memberships (owner · editor · viewer) ─── auth.u
 | `scenarios` | Variantes d'un projet ; une seule est la principale. |
 | `program_revisions` | **Historique inaltérable** : chaque modification ajoute une version complète du programme. |
 | `project_opens` | Derniers projets ouverts, par utilisateur. |
+| `ai_usage` | Un appel à l'IA : jetons et coût. Ni modifiable ni supprimable. |
 
 **Annuler** consistera à faire pointer le scénario vers la version précédente : rien à
-recalculer à l'envers, rien de perdu. Tables prévues : `ai_usage` (phase 2),
+recalculer à l'envers, rien de perdu. Table prévue :
 `documents` (import de plans).
+
+### Le chemin d'une demande
+
+1. **Comprendre, gratuitement d'abord.** Des règles reconnaissent les phrases courantes dans le
+   navigateur. Elles exigent de comprendre la phrase *en entier* : au moindre mot inconnu, elles
+   passent la main.
+2. **L'IA en renfort**, si elle est connectée. Elle ne reçoit que le message, les quatre derniers
+   échanges et l'état chiffré du programme : ni nom de projet, ni ville, ni conversation complète.
+3. **Une instruction structurée**, identique dans les deux cas, par exemple :
+
+   ```json
+   {
+     "operations": [
+       { "action": "update_typology_distribution",
+         "changes": { "T1": 0, "T2": -5, "T3": 5, "T4": 0, "T5": 0 } },
+       { "action": "redistribute_floors" }
+     ],
+     "preserveTotalUnits": true
+   }
+   ```
+4. **Le moteur vérifie et calcule.** Il refuse en expliquant pourquoi, ou prépare un avant/après.
+5. **L'utilisateur accepte, modifie ou refuse.** S'il accepte, le serveur refait le calcul à partir
+   de la version enregistrée, puis ajoute une version. Si un collègue a modifié le programme entre-temps,
+   rien n'est écrasé : l'utilisateur est prévenu.
 
 ## 5. Difficultés techniques
 
 | Difficulté | Réponse |
 |---|---|
-| L'IA peut mal comprendre ou inventer | Elle ne produira qu'une instruction structurée. Le moteur calcule, l'utilisateur valide. |
+| L'IA peut mal comprendre ou inventer | Elle ne produit qu'une instruction structurée. Le moteur calcule, l'utilisateur valide. |
 | Un programme ne décrit pas un plan d'architecte | Volumétrie paramétrique annoncée comme indicative. Les largeurs peuvent être ajustées (15 % maximum en élargissement) pour aligner les façades ; la surface affichée reste celle du programme. |
 | Changer le programme renumérote les logements | Les repères (A102…) dépendent de la position. Chaque logement garde un identifiant interne stable, à exploiter en phase 3 pour montrer ce qui a changé. |
 | Réglementation française (PLU, PMR, incendie, RE2020) | Structure de règles extensible en place, aucune règle réglementaire codée. À écrire avec un professionnel, texte à l'appui. |
@@ -105,8 +133,8 @@ dépendent surtout de vos retours et de l'ouverture des comptes.
 | Phase | Contenu | Terminée quand… |
 |---|---|---|
 | **1. Socle** ✅ | Projet, design, moteur, base, maquette 3D | Un projet se crée, s'enregistre et s'affiche en 3D |
-| **2. IA** | OpenAI, conversation, instructions structurées, suivi des coûts | Les exemples du cahier des charges donnent la bonne instruction |
-| **3. Synchronisation** | Aperçu, accepter / refuser, historique, annulation | « Remplace cinq T2 par cinq T3 » donne 5 / 25 / 10, et s'annule |
+| **2. IA** ✅ sauf essai réel d'OpenAI | OpenAI, conversation, instructions structurées, suivi des coûts | Les exemples du cahier des charges donnent la bonne instruction |
+| **3. Synchronisation** | Aperçu 3D avant validation, logements modifiés mis en évidence, historique, annulation, conversation conservée | « Remplace cinq T2 par cinq T3 » donne 5 / 25 / 10, et s'annule |
 | **4. Scénarios** | Variantes, comparaison, scénario principal | Trois variantes se comparent côte à côte |
 | **4 bis. Documents** | Import et consultation de PDF et d'images | Un plan importé se relit depuis le projet |
 | **5. Démonstration** | Finitions, essais complets, parcours commercial | La présentation se déroule sans accroc |
@@ -123,21 +151,32 @@ les pages officielles avant tout abonnement.
 |---|---|---|---|
 | [Vercel](https://vercel.com/pricing) | Hobby, **réservé à un usage non commercial** | Pro : 20 $ par mois et par membre | Dès que l'application sert une activité commerciale |
 | [Supabase](https://supabase.com/pricing) | 2 projets, 500 Mo, **mise en pause après une semaine sans activité** | Pro : à partir de 25 $ par mois | Avant un pilote |
-| OpenAI | – | À l'usage | Phase 2 |
+| [OpenAI](https://developers.openai.com/api/docs/models/gpt-6-luna) | – | À l'usage, voir ci-dessous | Facultatif |
 | GitHub | Suffisant | – | – |
 
-Je n'ai pas pu consulter la page officielle des tarifs d'OpenAI. Le chiffrage par message sera fait
-et validé avec vous avant la phase 2, avec un plafond de dépense mensuel.
+### Le coût de l'IA
+
+L'application utilise `gpt-6-luna`, le plus petit modèle récent d'OpenAI : 0,10 $ par million de jetons
+envoyés et 0,50 $ par million de jetons reçus (un jeton vaut environ trois quarts de mot).
+
+- Une demande envoie environ 2 500 jetons. **Estimation : 0,05 centime de dollar par demande**, et
+  0,15 centime au maximum. C'est un calcul, pas une mesure : aucun appel réel n'a été fait.
+- Tourner, zoomer, sélectionner, poser une question simple ou faire une demande courante : **0 $**.
+
+Trois protections : un budget mensuel par organisation (5 $ par défaut), 10 appels par minute et par
+personne, et le plafond bloquant à régler chez OpenAI (voir le guide d'installation).
 
 ## 8. Ce qui est réellement fonctionnel
 
-| Fonctionne et testé | Visible mais pas encore actif | Absent |
+| Fonctionne et testé | Écrit, testé avec un faux serveur seulement | Absent |
 |---|---|---|
-| Tableau de bord, statistiques | Panneau de l'assistant (annoncé comme non connecté) | Modification d'un programme existant |
-| Création depuis un formulaire, aperçu en direct | Import de plan et IFC (annoncés comme indisponibles) | Scénarios, historique visible, annulation |
-| Calculs, répartition par niveau, contrôles | | Analyse de marché |
-| Maquette 3D : rotation, zoom, étages, logements | | Invitations, mot de passe oublié |
-| Enregistrement, comptes, isolation entre clients | | |
+| Tableau de bord, création de projet, comptes, isolation entre clients | Interprétation par OpenAI : aucun appel réel n'a été fait | Scénarios et variantes |
+| Calculs, répartition par niveau, contrôles, maquette 3D | | Historique visible, annulation |
+| Conversation : demandes courantes et questions, sans IA | | Aperçu 3D avant validation |
+| Proposition avant/après, accepter, modifier, refuser | | Import de plans, analyse de marché |
+| Mise à jour des chiffres et de la maquette, version enregistrée | | Invitations, mot de passe oublié |
+
+La conversation n'est pas encore conservée quand on recharge la page. Les modifications acceptées, si.
 
 Le champ « Brief » est enregistré, mais il n'est pas encore analysé.
 

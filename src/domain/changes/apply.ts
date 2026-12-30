@@ -1,0 +1,255 @@
+import {
+  DEFAULT_AREAS,
+  LIMITS,
+  TYPOLOGIES,
+  byTypology,
+  computeMetrics,
+  distributeByFloor,
+  formatArea,
+  formatNumber,
+  plural,
+  programSchema,
+  roundTo2,
+  type ByTypology,
+  type Program,
+  type Typology,
+  type Unit,
+} from "../program";
+import type { ChangeRequest, Operation } from "./schema";
+
+export type ProblemCode =
+  | "not_enough_units"
+  | "missing_typology"
+  | "total_changed"
+  | "total_locked"
+  | "limit"
+  | "no_change";
+
+export type ChangeResult =
+  | {
+      ok: true;
+      program: Program;
+      /** Hypothèses prises par le moteur, à montrer à l'utilisateur. */
+      notes: string[];
+    }
+  | { ok: false; code: ProblemCode; message: string };
+
+const sum = (counts: ByTypology<number>) => TYPOLOGIES.reduce((n, t) => n + counts[t], 0);
+const refuse = (code: ProblemCode, message: string): ChangeResult => ({ ok: false, code, message });
+
+function find<A extends Operation["action"]>(request: ChangeRequest, action: A) {
+  type Match = Extract<Operation, { action: A }>;
+  return request.operations.filter((o): o is Match => o.action === action);
+}
+
+/**
+ * Applique des modifications étage par étage, en touchant le moins de logements
+ * possible. Utilisé quand l'utilisateur n'a pas demandé de nouvelle répartition.
+ */
+function adjustFloors(
+  current: ByTypology<number>[],
+  changes: ByTypology<number>,
+): ByTypology<number>[] {
+  const floors = current.map((counts) => ({ ...counts }));
+  const expand = (sign: 1 | -1) =>
+    TYPOLOGIES.flatMap((t) => Array.from({ length: Math.max(0, sign * changes[t]) }, () => t));
+  const removed = expand(-1);
+  const added = expand(1);
+
+  /** Choisit l'étage dont le score est le plus grand ; à égalité, le premier de la liste. */
+  const best = (score: (floor: ByTypology<number>, index: number) => number[]) =>
+    floors.reduce((winner, _, index) => {
+      const [a, b] = [score(floors[index], index), score(floors[winner], winner)];
+      const difference = a.map((value, i) => value - b[i]).find((d) => d !== 0) ?? 0;
+      return difference > 0 ? index : winner;
+    }, 0);
+
+  const replacements = Math.min(removed.length, added.length);
+  for (let i = 0; i < replacements; i++) {
+    const [from, to] = [removed[i], added[i]];
+    const floor = best((counts) => [counts[from], -counts[to]]);
+    floors[floor][from] -= 1;
+    floors[floor][to] += 1;
+  }
+  for (const type of removed.slice(replacements)) {
+    floors[best((counts) => [counts[type], sum(counts)])][type] -= 1;
+  }
+  for (const type of added.slice(replacements)) {
+    // Le rez-de-chaussée est servi en dernier, comme à la création du projet.
+    floors[best((counts, index) => [-sum(counts), index === 0 ? 0 : 1, -counts[type]])][type] += 1;
+  }
+  return floors;
+}
+
+/**
+ * Passe des logements existants à la répartition voulue en conservant leur
+ * identité : un T2 transformé en T3 reste « le même logement ». On saura ainsi
+ * montrer ce qui a changé.
+ */
+function rebuildUnits(
+  units: readonly Unit[],
+  target: ByTypology<number>[],
+  areaOf: (typology: Typology) => number,
+  createId: () => string,
+): Unit[] {
+  const missing = target.map((counts) => ({ ...counts }));
+  const kept: Unit[] = [];
+  const available: Unit[] = [];
+  for (const unit of units) {
+    if ((missing[unit.floor]?.[unit.typology] ?? 0) > 0) {
+      missing[unit.floor][unit.typology] -= 1;
+      kept.push(unit);
+    } else {
+      available.push(unit);
+    }
+  }
+
+  const take = (matches: (unit: Unit) => boolean) => {
+    const index = available.findIndex(matches);
+    return index < 0 ? undefined : available.splice(index, 1)[0];
+  };
+  const slots = missing.flatMap((counts, floor) =>
+    TYPOLOGIES.flatMap((typology) =>
+      Array.from({ length: counts[typology] }, () => ({ floor, typology })),
+    ),
+  );
+  const fill = (slot: { floor: number; typology: Typology }, unit?: Unit): Unit => ({
+    id: unit?.id ?? createId(),
+    ...slot,
+    area: unit?.typology === slot.typology ? unit.area : areaOf(slot.typology),
+  });
+
+  // Par ordre de préférence : même étage, puis même type ailleurs, puis n'importe lequel.
+  const sameFloor = slots.map((slot) => take((u) => u.floor === slot.floor));
+  const result = slots.map((slot, i) =>
+    fill(slot, sameFloor[i] ?? take((u) => u.typology === slot.typology) ?? take(() => true)),
+  );
+  return [...kept, ...result].sort(
+    (a, b) => a.floor - b.floor || a.typology.localeCompare(b.typology),
+  );
+}
+
+/**
+ * Vérifie une demande et calcule le programme qui en résulte.
+ *
+ * Ne modifie jamais le programme reçu et n'enregistre rien : le résultat est une
+ * PROPOSITION, que l'utilisateur accepte ou refuse.
+ */
+export function applyChange(
+  program: Program,
+  request: ChangeRequest,
+  createId: () => string = () => crypto.randomUUID(),
+): ChangeResult {
+  const metrics = computeMetrics(program);
+  const notes: string[] = [];
+
+  // 1. Nombre de logements par type.
+  const changes = byTypology((t) =>
+    find(request, "update_typology_distribution").reduce((n, o) => n + o.changes[t], 0),
+  );
+  const mix = byTypology((t) => metrics.byTypology[t].count + changes[t]);
+  for (const t of TYPOLOGIES) {
+    if (mix[t] < 0) {
+      const have = metrics.byTypology[t].count;
+      return refuse(
+        "not_enough_units",
+        have === 0
+          ? `Impossible de retirer ${-changes[t]} ${t} : le programme n'en contient aucun.`
+          : `Impossible de retirer ${-changes[t]} ${t} : le programme n'en compte que ${have}.`,
+      );
+    }
+  }
+
+  // 2. Total de logements et contraintes.
+  const total = sum(mix);
+  const locks = find(request, "lock_total_units");
+  const lockedTotalUnits = locks.length > 0 ? locks.at(-1)!.totalUnits : program.lockedTotalUnits;
+  if (request.preserveTotalUnits && total !== metrics.totalUnits) {
+    return refuse(
+      "total_changed",
+      `Vous voulez conserver ${plural(metrics.totalUnits, "logement")}, mais cette demande donnerait un total de ${formatNumber(total)}. Précisez quels logements retirer ou ajouter en contrepartie.`,
+    );
+  }
+  if (lockedTotalUnits !== null && total !== lockedTotalUnits) {
+    return refuse(
+      "total_locked",
+      locks.length > 0
+        ? `Le programme compte ${plural(total, "logement")}, et non ${formatNumber(lockedTotalUnits)}. Ajoutez ou retirez d'abord des logements, puis fixez le total.`
+        : `Le total est fixé à ${plural(lockedTotalUnits, "logement")}, et cette demande le porterait à ${formatNumber(total)}. Prévoyez une contrepartie, ou demandez « libère le total de logements ».`,
+    );
+  }
+  if (total === 0) return refuse("limit", "Le programme doit garder au moins un logement.");
+  if (total > LIMITS.maxUnits) {
+    return refuse("limit", `Un projet est limité à ${LIMITS.maxUnits} logements ; celui-ci en aurait ${formatNumber(total)}.`);
+  }
+
+  // 3. Surfaces.
+  const areas = byTypology((t) => metrics.byTypology[t].averageArea ?? DEFAULT_AREAS[t]);
+  const imposed = new Set<Typology>();
+  for (const operation of request.operations) {
+    if (operation.action !== "set_typology_area" && operation.action !== "adjust_typology_area") continue;
+    const { typology } = operation;
+    if (mix[typology] === 0) {
+      return refuse("missing_typology", `Le programme ne contient aucun ${typology} : il n'y a pas de surface à modifier.`);
+    }
+    const area =
+      operation.action === "set_typology_area"
+        ? operation.area
+        : areas[typology] + (operation.unit === "m2" ? operation.delta : (areas[typology] * operation.delta) / 100);
+    areas[typology] = roundTo2(area);
+    if (areas[typology] <= 0 || areas[typology] > LIMITS.maxUnitArea) {
+      return refuse("limit", `Une surface de ${formatArea(areas[typology])} pour les ${typology} n'est pas possible.`);
+    }
+    imposed.add(typology);
+  }
+  for (const t of TYPOLOGIES) {
+    const current = program.units.filter((u) => u.typology === t).map((u) => u.area);
+    if (current.length === 0 && mix[t] > 0 && !imposed.has(t)) {
+      notes.push(`Aucun ${t} n'existait : une surface de départ de ${formatArea(DEFAULT_AREAS[t])} est utilisée. C'est une hypothèse à ajuster.`);
+    }
+    const [min, max] = [Math.min(...current), Math.max(...current)];
+    if (imposed.has(t) && max > min) {
+      notes.push(`Les ${t} ont aujourd'hui des surfaces différentes, de ${formatArea(min)} à ${formatArea(max)}. Ils auront tous la même.`);
+    }
+  }
+
+  // 4. Étages.
+  const floorCount = find(request, "set_floor_count").at(-1)?.floorCount ?? program.floorCount;
+  if (total < floorCount) {
+    return refuse("limit", `Il faut au moins un logement par niveau : ${formatNumber(total)} pour ${floorCount} niveaux.`);
+  }
+  const mustRedistribute =
+    floorCount !== program.floorCount || find(request, "redistribute_floors").length > 0;
+  if (floorCount !== program.floorCount) {
+    notes.push(`Les ${plural(total, "logement")} sont répartis à nouveau sur ${plural(floorCount, "niveau", "niveaux")}, rez-de-chaussée compris.`);
+  }
+  const target = mustRedistribute
+    ? distributeByFloor(mix, areas, floorCount)
+    : adjustFloors(metrics.byFloor.map((f) => f.counts), changes);
+
+  const units = rebuildUnits(program.units, target, (t) => areas[t], createId).map((unit) =>
+    imposed.has(unit.typology) ? { ...unit, area: areas[unit.typology] } : unit,
+  );
+  const next = programSchema.parse({ ...program, floorCount, units, lockedTotalUnits });
+
+  if (isSameProgram(program, next)) {
+    return refuse(
+      "no_change",
+      mustRedistribute
+        ? `Les logements sont déjà répartis de façon équilibrée : ${metrics.byFloor.map((f) => f.unitCount).join(", ")} du rez-de-chaussée au dernier niveau.`
+        : "Le programme correspond déjà à cette demande : rien à modifier.",
+    );
+  }
+  return { ok: true, program: next, notes };
+}
+
+/** Compare le contenu (types, surfaces, étages, contrainte), sans tenir compte des identifiants. */
+function isSameProgram(a: Program, b: Program): boolean {
+  const signature = (p: Program) =>
+    JSON.stringify([
+      p.floorCount,
+      p.lockedTotalUnits,
+      p.units.map((u) => `${u.floor}|${u.typology}|${u.area}`).sort(),
+    ]);
+  return signature(a) === signature(b);
+}

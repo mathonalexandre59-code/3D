@@ -35,5 +35,6 @@ export function buildProgram(
     commonArea: spec.commonArea ?? null,
     pricePerSqm: spec.pricePerSqm ?? null,
     budget: spec.budget ?? null,
+    lockedTotalUnits: null,
   });
 }

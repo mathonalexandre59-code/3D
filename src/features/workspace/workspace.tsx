@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useCallback, useMemo, useState } from "react";
 import { layoutBuilding } from "@/domain/building";
 import { checkProgram, computeMetrics } from "@/domain/program";
-import type { Project } from "@/domain/projects";
+import type { ProgramRevision, Project } from "@/domain/projects";
 import { AssistantPanel } from "../assistant/assistant-panel";
 import { ViewerPanel } from "../viewer3d/viewer-panel";
 import { DataPanel } from "./data-panel";
@@ -25,8 +25,17 @@ type Tab = (typeof TABS)[number]["id"];
  * et les volumes 3D (`layoutBuilding`) en sont recalculés. Remplacer le
  * programme suffit donc à mettre à jour tout l'écran.
  */
-export function Workspace({ project }: { project: Project }) {
-  const { revision } = project.mainScenario;
+export function Workspace({
+  project,
+  aiEnabled,
+  canSave,
+}: {
+  project: Project;
+  aiEnabled: boolean;
+  /** Faux en mode démonstration : les modifications restent à l'écran. */
+  canSave: boolean;
+}) {
+  const [revision, setRevision] = useState(project.mainScenario.revision);
   const { program } = revision;
   const metrics = useMemo(() => computeMetrics(program), [program]);
   const warnings = useMemo(() => checkProgram(metrics), [metrics]);
@@ -36,6 +45,15 @@ export function Workspace({ project }: { project: Project }) {
   const [activeFloor, setActiveFloor] = useState<number | null>(null);
   const [hiddenFloors, setHiddenFloors] = useState<ReadonlySet<number>>(new Set());
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
+
+  /** Nouvelle version du programme : les chiffres et la maquette en découlent aussitôt. */
+  const showRevision = useCallback((next: ProgramRevision) => {
+    const exists = (floor: number) => floor < next.program.floorCount;
+    setRevision(next);
+    setActiveFloor((floor) => (floor !== null && exists(floor) ? floor : null));
+    setHiddenFloors((hidden) => new Set([...hidden].filter(exists)));
+    setSelectedUnitId(null);
+  }, []);
 
   const reveal = useCallback(
     (floor: number) =>
@@ -97,9 +115,15 @@ export function Workspace({ project }: { project: Project }) {
         </p>
       </header>
 
-      <div className="grid min-h-0 flex-1 lg:grid-cols-[18.5rem_1fr_22rem]">
+      <div className="grid min-h-0 flex-1 lg:grid-cols-[20.5rem_1fr_21.5rem]">
         <aside aria-label="Assistant" className={clsx("min-h-0 border-line bg-surface lg:block lg:border-r", tab !== "assistant" && "hidden")}>
-          <AssistantPanel project={project} metrics={metrics} />
+          <AssistantPanel
+            project={project}
+            revision={revision}
+            aiEnabled={aiEnabled}
+            canSave={canSave}
+            onRevision={showRevision}
+          />
         </aside>
         <main className={clsx("min-h-0 min-w-0 lg:block", tab !== "model" && "hidden")}>
           <ViewerPanel
@@ -118,6 +142,7 @@ export function Workspace({ project }: { project: Project }) {
           <DataPanel
             layout={layout}
             metrics={metrics}
+            lockedTotalUnits={program.lockedTotalUnits}
             warnings={warnings}
             activeFloor={activeFloor}
             selectedUnitId={selectedUnitId}

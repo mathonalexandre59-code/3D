@@ -1,7 +1,7 @@
 import "server-only";
 import path from "node:path";
 import { HORIZON_BRIEF, programFromBrief, type Project } from "@/domain/projects";
-import { storageMode } from "../config";
+import { localDataDirectory, storageMode } from "../config";
 import { createSupabaseClient } from "../supabase";
 import { DemoProjectRepository } from "./demo-repository";
 import { LocalProjectRepository, newProjectRecord } from "./local-repository";
@@ -31,8 +31,7 @@ export async function projectRepository(): Promise<ProjectRepository> {
     case "supabase":
       return new SupabaseProjectRepository(await createSupabaseClient());
     case "local": {
-      const directory = process.env.ARCHI_DATA_DIR ?? path.join(process.cwd(), ".data", "projects");
-      const repository = new LocalProjectRepository(directory);
+      const repository = new LocalProjectRepository(path.join(localDataDirectory(), "projects"));
       await repository.seedDemo(newDemoProject());
       return repository;
     }

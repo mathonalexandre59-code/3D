@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { DEMO_REQUEST, expectMix, send } from "./assistant";
 
 const password = "un-mot-de-passe-de-test";
 
@@ -52,4 +53,23 @@ test("un autre client ne peut pas ouvrir le projet, même avec son adresse", asy
   await signUp(other, "Bailleur B");
   expect((await other.goto(url))!.status()).toBe(404);
   await expect(other.getByText("Page introuvable")).toBeVisible();
+});
+
+test("modifier le programme par conversation, puis suivre la consommation de l'IA", async ({ page }) => {
+  await signUp(page, "Bailleur A");
+  await page.getByRole("link", { name: "Résidence Horizon" }).first().click();
+  await send(page, DEMO_REQUEST);
+  await page.getByRole("button", { name: "Accepter" }).click();
+  await expect(page.getByRole("log")).toContainText("version 2 enregistrée");
+  await page.reload();
+  await expectMix(page, { T2: 5, T3: 25, T4: 10 });
+
+  await send(page, "Remplace la moitié des T2 par des T3");
+  await page.getByRole("button", { name: "Accepter" }).click();
+  await expect(page.getByRole("log")).toContainText("version 3 enregistrée");
+
+  await page.goto("/parametres");
+  await expect(page.getByRole("main")).toContainText("Ce mois-ci : 1 demande à l'IA");
+  await page.goto("/");
+  await expect(page.getByRole("row", { name: /Résidence Horizon/ })).toContainText("40");
 });

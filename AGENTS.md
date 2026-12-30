@@ -4,6 +4,8 @@
 - Le programme (`src/domain/program/schema.ts`) est la seule source de vérité. Les chiffres viennent de `computeMetrics`, les volumes de `layoutBuilding`. Ne jamais dupliquer un calcul dans l'interface.
 - `src/domain` reste pur : ni React, ni Next.js, ni réseau, ni IA.
 - L'IA interprète, le moteur calcule, l'utilisateur valide. Aucune modification appliquée sans validation.
+- Toute modification passe par une instruction structurée (`src/domain/changes`). Le navigateur envoie l'instruction, jamais le programme obtenu : le serveur recalcule.
+- Les règles gratuites (`src/domain/assistant`) d'abord, OpenAI ensuite. Une phrase comprise à moitié n'est jamais exécutée. Chaque appel facturé est enregistré dans `ai_usage`.
 - Une modification ajoute une ligne à `program_revisions` ; on ne réécrit jamais une version.
 - Toute nouvelle table a ses règles RLS et un test d'isolation dans `tests/integration`.
 - Aucune donnée de marché ou règle réglementaire inventée. Une fonction non disponible est annoncée comme telle.

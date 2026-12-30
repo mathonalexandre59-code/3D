@@ -1,56 +1,158 @@
-import { SendHorizontal } from "lucide-react";
-import { TYPOLOGIES, formatArea, plural, type ProgramMetrics } from "@/domain/program";
-import type { Project } from "@/domain/projects";
+import { ChevronRight, SendHorizontal } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { MAX_MESSAGE_LENGTH } from "@/domain/assistant";
+import type { ProgramRevision, Project } from "@/domain/projects";
+import { ProposalCard } from "./proposal-card";
+import { EXAMPLES, useConversation } from "./use-conversation";
 
-/**
- * Emplacement de l'assistant conversationnel. En phase 1 il n'est PAS connecté :
- * le panneau le dit clairement et montre le contexte structuré qu'il recevra.
- */
-export function AssistantPanel({ project, metrics }: { project: Project; metrics: ProgramMetrics }) {
-  const mix = TYPOLOGIES.filter((t) => metrics.byTypology[t].count > 0)
-    .map((t) => `${metrics.byTypology[t].count} ${t}`)
-    .join(", ");
-  const facts: [string, string][] = [
-    ["Projet", `${project.name}, ${project.city}`],
-    ["Programme", `${plural(metrics.totalUnits, "logement")} : ${mix}`],
-    ["Bâtiment", plural(metrics.floorCount, "niveau", "niveaux")],
-    ["Surface habitable", formatArea(metrics.habitableArea)],
-  ];
+function Suggestions({ items, disabled, onChoose }: { items: string[]; disabled: boolean; onChoose: (text: string) => void }) {
+  return (
+    <ul className="mt-3 space-y-1.5">
+      {items.map((text) => (
+        <li key={text}>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => onChoose(text)}
+            className="flex w-full items-center justify-between gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-left text-sm text-navy transition-colors hover:border-line-strong hover:bg-tint disabled:opacity-50"
+          >
+            {text}
+            <ChevronRight className="size-4 shrink-0 text-ink-muted" aria-hidden />
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** La conversation : l'utilisateur demande, le moteur propose, l'utilisateur valide. */
+export function AssistantPanel({
+  project,
+  revision,
+  aiEnabled,
+  canSave,
+  onRevision,
+}: {
+  project: Project;
+  revision: ProgramRevision;
+  aiEnabled: boolean;
+  canSave: boolean;
+  onRevision: (revision: ProgramRevision) => void;
+}) {
+  const { entries, thinking, busy, send, accept, refuse } = useConversation({
+    projectId: project.id,
+    revision,
+    aiEnabled,
+    canSave,
+    onRevision,
+  });
+  const [text, setText] = useState("");
+  const input = useRef<HTMLTextAreaElement>(null);
+  const log = useRef<HTMLDivElement>(null);
+  const last = entries.at(-1);
+  const lastStatus = last?.kind === "proposal" ? last.status : null;
+
+  useEffect(() => {
+    // « nearest » montre le début d'une réponse trop haute pour tenir à l'écran.
+    log.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
+  }, [entries.length, thinking, lastStatus]);
+
+  const submit = (message: string) => {
+    const trimmed = message.trim();
+    if (!trimmed || busy) return;
+    setText("");
+    void send(trimmed);
+  };
+
   return (
     <div className="flex h-full flex-col">
-      <h2 className="font-display px-5 pt-5 text-base font-semibold">Assistant</h2>
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 text-sm leading-relaxed">
-        <p className="text-ink-soft">
-          L&apos;assistant n&apos;est pas encore connecté. Vous pourrez bientôt lui demander de modifier ce
-          programme, par exemple «&nbsp;remplace 5&nbsp;T2 par 5&nbsp;T3&nbsp;», puis valider le résultat.
-        </p>
-        <h3 className="mt-6 font-semibold">Ce qu&apos;il saura déjà</h3>
-        <dl className="mt-3 space-y-3">
-          {facts.map(([label, value]) => (
-            <div key={label}>
-              <dt className="text-xs text-ink-muted">{label}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-        </dl>
+      <h2 className="font-display border-b border-line px-5 py-4 text-base font-semibold">Assistant</h2>
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 text-sm leading-relaxed">
         {project.brief && (
-          <>
-            <h3 className="mt-6 font-semibold">Brief</h3>
+          <details className="mb-4 rounded-lg border border-line px-3 py-2">
+            <summary className="font-medium">Brief du projet</summary>
             <p className="mt-2 whitespace-pre-line text-ink-soft">{project.brief}</p>
-          </>
+          </details>
         )}
-      </div>
-      <div className="border-t border-line p-4">
-        <div className="flex items-center gap-2 rounded-lg border border-line bg-canvas px-3 py-2">
-          <input
-            disabled
-            aria-label="Message à l'assistant"
-            placeholder="Assistant non connecté"
-            className="min-w-0 flex-1 bg-transparent text-sm placeholder:text-ink-muted"
-          />
-          <SendHorizontal className="size-4 text-line-strong" aria-hidden />
+        <p className="text-ink-soft">
+          Décrivez la modification que vous voulez faire. Je prépare une proposition chiffrée, et rien ne change
+          avant votre accord.
+        </p>
+        {entries.length === 0 && <Suggestions items={EXAMPLES} disabled={busy} onChoose={submit} />}
+
+        <div ref={log} role="log" aria-label="Conversation" className="mt-5 space-y-4 *:scroll-my-4">
+          {entries.map((entry) => {
+            if (entry.kind === "user") {
+              return (
+                <p key={entry.id} className="ml-8 w-fit max-w-full justify-self-end rounded-xl rounded-br-sm bg-navy px-3.5 py-2.5 break-words whitespace-pre-line text-white">
+                  {entry.text}
+                </p>
+              );
+            }
+            return (
+              <div key={entry.id}>
+                {entry.kind === "message" ? (
+                  <>
+                    <p className="break-words whitespace-pre-line">{entry.text}</p>
+                    {entry.suggestions.length > 0 && entry === last && (
+                      <Suggestions items={entry.suggestions} disabled={busy} onChoose={submit} />
+                    )}
+                  </>
+                ) : (
+                  <ProposalCard
+                    entry={entry}
+                    canSave={canSave}
+                    disabled={busy}
+                    onAccept={() => void accept(entry)}
+                    onRefuse={() => refuse(entry)}
+                    onEdit={() => {
+                      setText(entry.prompt);
+                      input.current?.focus();
+                    }}
+                  />
+                )}
+                {entry.byAi && <p className="mt-1.5 text-xs text-ink-muted">Demande interprétée par l&apos;IA</p>}
+              </div>
+            );
+          })}
+          {thinking && <p className="animate-pulse text-ink-muted">Analyse de votre demande…</p>}
         </div>
       </div>
+
+      <form
+        className="border-t border-line p-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          submit(text);
+        }}
+      >
+        <div className="flex items-end gap-2 rounded-xl border border-line-strong bg-surface p-1.5 pl-3 focus-within:outline-2 focus-within:outline-[#1d5bbf]">
+          <textarea
+            ref={input}
+            value={text}
+            rows={2}
+            maxLength={MAX_MESSAGE_LENGTH}
+            aria-label="Message à l'assistant"
+            placeholder="Ajoute 3 T4…"
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              submit(text);
+            }}
+            className="field-sizing-content max-h-40 min-w-0 flex-1 resize-none bg-transparent py-1.5 text-sm outline-none placeholder:text-ink-muted"
+          />
+          <button
+            type="submit"
+            aria-label="Envoyer"
+            disabled={busy || !text.trim()}
+            className="grid size-9 shrink-0 place-items-center rounded-lg bg-navy text-white transition-colors hover:bg-navy-deep disabled:bg-line disabled:text-ink-muted"
+          >
+            <SendHorizontal className="size-4" aria-hidden />
+          </button>
+        </div>
+      </form>
     </div>
   );
 }

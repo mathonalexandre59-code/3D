@@ -37,6 +37,12 @@ export const programSchema = z
     commonArea: z.number().positive().max(LIMITS.maxCommonArea).nullable(),
     pricePerSqm: z.number().positive().max(LIMITS.maxPricePerSqm).nullable(),
     budget: z.number().positive().max(LIMITS.maxBudget).nullable(),
+    /**
+     * Contrainte « conserver N logements au total ». Tant qu'elle est posée, le
+     * moteur refuse les demandes qui changeraient ce nombre.
+     * `default(null)` : les programmes enregistrés avant son ajout restent lisibles.
+     */
+    lockedTotalUnits: z.number().int().positive().nullable().default(null),
   })
   .superRefine((program, ctx) => {
     const seen = new Set<string>();

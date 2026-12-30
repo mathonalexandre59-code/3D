@@ -72,7 +72,7 @@ export function BriefForm() {
               label="Brief"
               optional
               error={errors.brief}
-              hint="Enregistré avec le projet. Il servira de contexte à l'assistant ; il ne remplit pas encore le formulaire."
+              hint="Enregistré avec le projet et affiché dans la conversation. Il ne remplit pas encore le formulaire."
             >
               {(props) => (
                 <TextArea

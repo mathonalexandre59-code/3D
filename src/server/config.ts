@@ -1,4 +1,5 @@
 import "server-only";
+import path from "node:path";
 
 /**
  * Où sont enregistrés les projets ?
@@ -22,3 +23,6 @@ export function storageMode(): StorageMode {
     process.env.NODE_ENV !== "production" || process.env.ARCHI_STORAGE === "local";
   return localAllowed ? "local" : "demo";
 }
+
+/** Dossier des données en mode local. `.data` est ignoré par Git. */
+export const localDataDirectory = () => process.env.ARCHI_DATA_DIR ?? path.join(process.cwd(), ".data");

@@ -1,5 +1,5 @@
 import type { Program } from "@/domain/program";
-import type { Project } from "@/domain/projects";
+import type { ProgramRevision, Project } from "@/domain/projects";
 
 export interface NewProject {
   name: string;
@@ -8,6 +8,20 @@ export interface NewProject {
   program: Program;
   isDemo?: boolean;
 }
+
+export interface NewRevision {
+  /** Version sur laquelle la modification a été calculée. */
+  baseRevisionId: string;
+  summary: string;
+  prompt: string | null;
+  program: Program;
+}
+
+export type SaveResult =
+  | { status: "saved"; revision: ProgramRevision }
+  /** Quelqu'un d'autre a modifié le programme entre-temps : rien n'est enregistré. */
+  | { status: "conflict" }
+  | { status: "forbidden" };
 
 /**
  * Tout ce que l'application sait faire avec les projets enregistrés.
@@ -20,6 +34,8 @@ export interface ProjectRepository {
   create(project: NewProject): Promise<string>;
   /** Renvoie `false` si le projet n'existe pas ou si l'utilisateur n'en a pas le droit. */
   delete(id: string): Promise<boolean>;
+  /** Ajoute une version au scénario et la rend courante. Les précédentes sont conservées. */
+  addRevision(projectId: string, scenarioId: string, revision: NewRevision): Promise<SaveResult>;
   markOpened(id: string): Promise<void>;
   /** Crée le projet de démonstration s'il ne l'a jamais été. */
   seedDemo(demo: NewProject): Promise<void>;

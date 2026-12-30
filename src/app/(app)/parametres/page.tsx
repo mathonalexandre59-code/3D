@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import { Button } from "@/components/ui/button";
+import { formatDollars, plural } from "@/domain/program";
 import { RecreateDemoButton } from "@/features/dashboard/recreate-demo-button";
+import { aiConfig } from "@/server/ai/config";
+import { usageStore } from "@/server/ai/usage";
 import { signOut } from "@/server/auth/actions";
 import { requireSession } from "@/server/auth/session";
 import packageJson from "../../../../package.json";
@@ -24,6 +27,8 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 export default async function SettingsPage() {
   const { mode, email } = await requireSession();
+  const config = aiConfig();
+  const usage = config && (await (await usageStore()).status());
   const [storageTitle, storageText] = STORAGE[mode];
   return (
     <>
@@ -41,8 +46,28 @@ export default async function SettingsPage() {
         <p>{storageText}</p>
       </Section>
       <Section title="Assistant IA">
-        <p className="font-medium text-ink">Pas encore connecté</p>
-        <p>Il sera ajouté à la prochaine étape. Aucune donnée n&apos;est envoyée à un service d&apos;IA, et aucun coût n&apos;est engagé.</p>
+        {config && usage ? (
+          <>
+            <p className="font-medium text-ink">Connecté à OpenAI</p>
+            <p>
+              Ce mois-ci : {plural(usage.monthCalls, "demande")} à l&apos;IA, pour {formatDollars(usage.monthCostUsd)} sur
+              un budget de {formatDollars(config.monthlyBudgetUsd)}. Au-delà, l&apos;IA se met en pause jusqu&apos;au mois
+              suivant.
+            </p>
+            <p>
+              Les demandes simples sont comprises sans IA, gratuitement. Pour les autres, seuls votre message, les
+              derniers échanges et les chiffres du programme sont envoyés : ni le nom du projet, ni la ville.
+            </p>
+          </>
+        ) : (
+          <>
+            <p className="font-medium text-ink">Demandes simples, sans IA</p>
+            <p>
+              L&apos;assistant comprend les phrases courantes grâce à des règles, sans rien envoyer à un service
+              d&apos;IA et sans aucun coût. OpenAI n&apos;est pas connecté.
+            </p>
+          </>
+        )}
       </Section>
       {mode !== "demo" && (
         <Section title="Projet de démonstration">

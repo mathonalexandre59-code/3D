@@ -33,8 +33,10 @@ enregistré à ce stade : c'est normal.
 5. Sur GitHub, ouvrez `supabase/migrations/20261230000001_initial_schema.sql`, cliquez sur l'icône
    **Copy raw file**, puis collez le contenu dans l'éditeur.
 6. Cliquez sur **Run**. Le message attendu est **Success. No rows returned**.
+7. Videz l'éditeur et recommencez avec `supabase/migrations/20261230100000_assistant.sql`.
 
-N'exécutez ce fichier qu'une seule fois. En cas d'erreur, envoyez-moi le message exact.
+Respectez cet ordre et n'exécutez chaque fichier qu'une seule fois. En cas d'erreur, envoyez-moi le
+message exact.
 
 ## Étape 3 — Relier les deux
 
@@ -66,7 +68,35 @@ N'exécutez ce fichier qu'une seule fois. En cas d'erreur, envoyez-moi le messag
 très limité et peut n'écrire qu'aux membres de votre équipe Supabase. Il faudra un service d'envoi
 professionnel avant d'inviter des clients.
 
+## Étape 5 — Connecter l'IA d'OpenAI (facultatif et payant)
+
+Sans cette étape, l'assistant comprend déjà les demandes courantes, gratuitement. L'IA sert aux
+formulations plus libres. Elle ne s'active qu'avec la base de données (étapes 2 et 3), car les
+dépenses doivent pouvoir être comptées.
+
+1. Allez sur <https://platform.openai.com> et créez un compte. Il est distinct d'un abonnement ChatGPT.
+2. Dans les réglages de facturation (**Billing**), achetez un petit crédit et **désactivez la recharge
+   automatique** (*auto recharge*), qui est active par défaut. Une fois le crédit épuisé, les appels s'arrêtent.
+3. Créez un projet `archi-chat-ai`. Dans ses limites (**Limits**), fixez un budget mensuel et activez
+   **Enforce a hard limit** : sans cette option, le budget n'est qu'une alerte.
+4. Dans ce projet, créez une clé (**API keys**). Elle ne s'affiche qu'une fois.
+5. Dans Vercel, **Settings**, puis **Environment Variables**, ajoutez :
+
+   | Name | Value |
+   |---|---|
+   | `OPENAI_API_KEY` | la clé, collée directement ici |
+   | `AI_MONTHLY_BUDGET_USD` | le budget mensuel par organisation, en dollars (5 par défaut) |
+
+6. Redéployez comme à l'étape 3. La page **Paramètres** de l'application affiche alors « Connecté à
+   OpenAI » et la consommation du mois.
+
+**Données envoyées** : votre message, les quatre derniers échanges et les chiffres du programme. OpenAI
+indique ne pas utiliser les données de l'API pour entraîner ses modèles par défaut, et garder des journaux
+de sécurité jusqu'à 30 jours. À valider avec vos clients avant un pilote.
+
 ## Règles de sécurité
 
 - N'envoyez jamais une clé ou un mot de passe dans une conversation, un e-mail ou un fichier du dépôt.
-- Si une clé secrète a été divulguée, régénérez-la immédiatement dans Supabase.
+- Si une clé secrète a été divulguée, régénérez-la immédiatement dans le service concerné.
+- Vérifiez qui peut lire le code : sur GitHub, ouvrez le dépôt, puis **Settings**. Tout en bas, la section
+  **Danger Zone** indique s'il est public et permet de le rendre privé (**Change visibility**).

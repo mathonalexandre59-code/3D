@@ -3,18 +3,20 @@
 # Exemple : tests/stack/run.sh npx vitest run --project integration
 set -euo pipefail
 tries=0
-cd "$(dirname "$0")"
-root="$(cd ../.. && pwd)"
-stop() { docker compose down --volumes --timeout 1 >/dev/null 2>&1; }
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+# Chemin complet : l'arrêt doit fonctionner quel que soit le dossier courant.
+compose() { docker compose --file "$root/tests/stack/docker-compose.yml" "$@"; }
+# `|| true` : un arrêt imparfait ne doit pas masquer le résultat des tests.
+stop() { compose down --volumes --timeout 1 >/dev/null 2>&1 || true; }
 
-stop || true
+stop
 trap stop EXIT
-docker compose up --detach --quiet-pull
-sql() { docker compose exec -T db psql -U postgres -v ON_ERROR_STOP=1 -q "$@"; }
+compose up --detach --quiet-pull
+sql() { compose exec -T db psql -U postgres -v ON_ERROR_STOP=1 -q "$@"; }
 
 # Le service d'authentification crée lui-même ses tables au démarrage.
 until curl -fsS http://127.0.0.1:54399/auth/v1/health >/dev/null 2>&1; do
-  ((++tries > 60)) && { docker compose logs auth | tail -20; exit 1; }
+  ((++tries > 60)) && { compose logs auth | tail -20; exit 1; }
   sleep 0.5
 done
 for file in "$root"/supabase/migrations/*.sql; do sql < "$file"; done

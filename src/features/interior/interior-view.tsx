@@ -140,6 +140,8 @@ export default function InteriorView({ studio, mode }: { studio: OpenStudio; mod
   const labelElements = useRef(new Map<string, HTMLElement>());
   const drag = useFurnitureDrag(studio, !walking);
 
+  // Le sol garde sa couleur : c'est l'étiquette qui montre la pièce choisie.
+  const selectedRoomId = selection?.type === "room" ? selection.id : null;
   const labels = useMemo(
     () =>
       walking
@@ -148,13 +150,18 @@ export default function InteriorView({ studio, mode }: { studio: OpenStudio; mod
             id: room.id,
             position: [room.center.x, 0.1, room.center.y],
             content: (
-              <span className="block rounded-md bg-surface/85 px-2 py-0.5 text-center text-xs leading-tight font-semibold whitespace-nowrap shadow-sm select-none">
+              <span
+                className={clsx(
+                  "block rounded-md px-2 py-0.5 text-center text-xs leading-tight font-semibold whitespace-nowrap shadow-sm select-none",
+                  room.id === selectedRoomId ? "bg-navy text-white" : "bg-surface/85",
+                )}
+              >
                 {room.name}
-                <span className="block text-[10px] font-normal text-ink-soft">{formatArea(Math.round(room.area * 10) / 10)}</span>
+                <span className="block text-[10px] font-normal opacity-80">{formatArea(Math.round(room.area * 10) / 10)}</span>
               </span>
             ),
           })),
-    [rooms, walking],
+    [rooms, walking, selectedRoomId],
   );
 
   const onFloor = (event: ThreeEvent<MouseEvent>, room: Room) => {

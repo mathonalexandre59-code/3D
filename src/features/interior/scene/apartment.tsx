@@ -96,12 +96,11 @@ interface RoomModelProps {
   shell: Shell;
   doors: PlacedDoor[];
   height: number;
-  selected: boolean;
   onFloor: (event: ThreeEvent<MouseEvent>, room: Room) => void;
   onWall: (event: ThreeEvent<MouseEvent>, room: Room) => void;
 }
 
-const RoomModel = memo(function RoomModel({ room, shell, doors, height, selected, onFloor, onWall }: RoomModelProps) {
+const RoomModel = memo(function RoomModel({ room, shell, doors, height, onFloor, onWall }: RoomModelProps) {
   const inside = height === CEILING;
   /** Pièce d'eau : murs carrelés. */
   const wet = room.kind === "bathroom" || room.kind === "toilet";
@@ -113,7 +112,7 @@ const RoomModel = memo(function RoomModel({ room, shell, doors, height, selected
   return (
     <group>
       <mesh geometry={floor} receiveShadow onClick={(event) => onFloor(event, room)}>
-        <meshStandardMaterial map={floorTexture(room.floor)} color={selected && !inside ? "#c5dafb" : "#ffffff"} roughness={room.floor === "carpet" ? 1 : 0.58} />
+        <meshStandardMaterial map={floorTexture(room.floor)} roughness={room.floor === "carpet" ? 1 : 0.58} />
       </mesh>
       <mesh geometry={floorShade} renderOrder={1}>
         <meshBasicMaterial map={edgeShade()} transparent depthWrite={false} />
@@ -365,7 +364,6 @@ export function Apartment({ shell, plan, rooms, selection, cut, onFloor, onSelec
           shell={shell}
           doors={doors}
           height={height}
-          selected={selection?.type === "room" && selection.id === room.id}
           onFloor={onFloor}
           onWall={handlers.paint}
         />

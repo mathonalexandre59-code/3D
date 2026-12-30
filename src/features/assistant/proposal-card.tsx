@@ -1,10 +1,12 @@
 import { clsx } from "clsx";
-import { Box, Check, CopyPlus, Undo2, X } from "lucide-react";
+import { Box, Check, Undo2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 import type { ProposalEntry } from "@/domain/assistant";
 import { plural } from "@/domain/program";
 import { ComparisonRows } from "./comparison-table";
+
+const link = "rounded-md py-1 font-medium text-ink-soft underline-offset-4 hover:text-navy hover:underline disabled:opacity-50";
 
 /** Une modification proposée : ce qui change, puis accepter, modifier ou refuser. */
 export function ProposalCard({
@@ -91,28 +93,23 @@ export function ProposalCard({
               <Box className="size-4" aria-hidden />
               Voir sur la maquette
             </Button>
-            <Button className="col-span-2" disabled={disabled} onClick={onAccept}>
+            <Button disabled={disabled} onClick={onAccept}>
               <Check className="size-4" aria-hidden />
               {saving ? "Enregistrement…" : "Accepter"}
-            </Button>
-            {onAcceptApart && (
-              <Button
-                variant="secondary"
-                className="col-span-2"
-                disabled={disabled}
-                title="Le scénario affiché reste tel quel"
-                onClick={onAcceptApart}
-              >
-                <CopyPlus className="size-4" aria-hidden />
-                Garder dans un nouveau scénario
-              </Button>
-            )}
-            <Button variant="secondary" disabled={disabled} onClick={onEdit}>
-              Modifier
             </Button>
             <Button variant="secondary" disabled={disabled} onClick={onRefuse}>
               Refuser
             </Button>
+            <div className="col-span-2 -mb-1 flex flex-wrap justify-between gap-x-3 text-[13px]">
+              <button type="button" disabled={disabled} onClick={onEdit} title="Reprendre le texte de la demande" className={link}>
+                Modifier
+              </button>
+              {onAcceptApart && (
+                <button type="button" disabled={disabled} title="Le scénario affiché reste tel quel" onClick={onAcceptApart} className={link}>
+                  Garder dans un nouveau scénario
+                </button>
+              )}
+            </div>
           </div>
         ) : (
           <div className="flex items-center justify-between gap-2">

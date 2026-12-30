@@ -25,9 +25,7 @@ export function LandFields({ state, errors, onChange }: { state: BriefFormState;
           {number("width", "Largeur sur rue (m)")}
           {number("depth", "Profondeur (m)")}
         </div>
-        <p className="mt-2 text-xs text-ink-muted">
-          La surface suffit : la forme est alors supposée rectangulaire. Vous dessinerez le vrai contour ensuite, dans l&apos;écran « Terrain ».
-        </p>
+        <p className="mt-2 text-xs text-ink-muted">La surface suffit : la forme est alors supposée rectangulaire, et vous la corrigerez dans « Terrain ».</p>
       </div>
       <div className="grid gap-5 @xl:grid-cols-3">
         <Field id="land.street" label="Rue principale">
@@ -54,11 +52,12 @@ export function LandFields({ state, errors, onChange }: { state: BriefFormState;
           {(props) => <TextInput {...props} value={land.reference} onChange={setLand("reference")} maxLength={200} placeholder="AB 123" autoComplete="off" />}
         </Field>
       </div>
-      <fieldset>
-        <legend className="text-sm font-medium">Règles à respecter</legend>
-        <p className="mt-1 text-xs text-ink-muted">
-          Celles de votre plan local d&apos;urbanisme (PLU), à demander en mairie. Laissez vide ce que vous ne connaissez pas.
-        </p>
+      <fieldset className="border-t border-line pt-6">
+        <legend className="sr-only">Règles à respecter</legend>
+        <h3 className="font-semibold" aria-hidden>
+          Règles à respecter
+        </h3>
+        <p className="mt-1 text-xs text-ink-muted">Celles du plan local d&apos;urbanisme (PLU), à demander en mairie. Laissez vide ce que vous ne connaissez pas.</p>
         <div className="mt-3 grid grid-cols-2 items-end gap-x-5 gap-y-4 @xl:grid-cols-4">
           {RULES.filter((r) => r.subject !== "units").map((rule) => (
             <RuleField key={rule.subject} rule={rule} state={state} errors={errors} onChange={onChange} />

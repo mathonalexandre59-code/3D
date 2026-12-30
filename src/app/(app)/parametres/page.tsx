@@ -1,3 +1,4 @@
+import { ChevronDown } from "lucide-react";
 import type { Metadata } from "next";
 import { Button } from "@/components/ui/button";
 import { formatDollars, plural } from "@/domain/program";
@@ -53,15 +54,20 @@ export default async function SettingsPage() {
             <p>
               Ce mois-ci : {plural(usage.monthCalls, "demande")} à l&apos;IA, pour {formatDollars(usage.monthCostUsd)} sur
               un budget de {formatDollars(config.monthlyBudgetUsd)}. Au-delà, l&apos;IA se met en pause jusqu&apos;au mois
-              suivant.
-            </p>
-            <p>
-              Les demandes simples sont comprises sans IA, gratuitement. Pour les autres, seuls votre message, les
-              derniers échanges, les chiffres du programme, la surface du terrain, les consignes chiffrées, les noms des
-              scénarios et la description du logement ouvert (pièces et meubles) sont envoyés : ni le nom du projet, ni la
-              ville, ni vos documents.
+              suivant. Les demandes simples restent gratuites.
             </p>
             <AiTest />
+            <details className="group">
+              <summary className="flex w-fit cursor-pointer list-none items-center gap-1 font-medium text-navy [&::-webkit-details-marker]:hidden">
+                Ce qui est envoyé à l&apos;IA
+                <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden />
+              </summary>
+              <p className="mt-2">
+                Votre message, les derniers échanges, les chiffres du programme, la surface du terrain, les consignes
+                chiffrées, les noms des scénarios et la description du logement ouvert (pièces et meubles). Jamais le nom
+                du projet, la ville, ni vos documents.
+              </p>
+            </details>
           </>
         ) : (
           <>

@@ -54,18 +54,24 @@ export function PlanDropZone({
 /** Bouton qui ouvre le choix d'un fichier. */
 export function PlanPicker({
   label,
+  hint = FORMATS_HINT,
+  isPrimary = false,
   multiple = false,
   disabled = false,
   onFiles,
 }: {
   label: string;
+  /** `null` si les formats acceptés sont déjà donnés à côté. */
+  hint?: string | null;
+  /** L'action principale de l'écran. */
+  isPrimary?: boolean;
   multiple?: boolean;
   disabled?: boolean;
   onFiles: (files: File[]) => void;
 }) {
   const id = useId();
   return (
-    <div>
+    <div className="relative">
       <input
         id={id}
         type="file"
@@ -73,7 +79,7 @@ export function PlanPicker({
         multiple={multiple}
         disabled={disabled}
         className="peer sr-only"
-        aria-describedby={`${id}-hint`}
+        aria-describedby={hint ? `${id}-hint` : undefined}
         onChange={(event) => {
           const files = [...(event.target.files ?? [])];
           // Permet de choisir de nouveau le même fichier, après une erreur par exemple.
@@ -83,14 +89,19 @@ export function PlanPicker({
       />
       <label
         htmlFor={id}
-        className="flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg border border-line-strong bg-surface px-4 text-sm font-semibold transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#1d5bbf] peer-disabled:cursor-default peer-disabled:opacity-50 hover:bg-canvas"
+        className={clsx(
+          "flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#1d5bbf] peer-disabled:cursor-default peer-disabled:opacity-50",
+          isPrimary ? "bg-navy text-white hover:bg-navy-deep" : "border border-line-strong bg-surface hover:bg-canvas",
+        )}
       >
         <FileUp className="size-4" aria-hidden />
         {label}
       </label>
-      <p id={`${id}-hint`} className="mt-2 text-xs text-ink-muted">
-        {FORMATS_HINT}
-      </p>
+      {hint && (
+        <p id={`${id}-hint`} className="mt-2 text-xs text-ink-muted">
+          {hint}
+        </p>
+      )}
     </div>
   );
 }

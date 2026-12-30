@@ -152,16 +152,12 @@ function cornerOf({ plan }: OpenUnit, room: Room, kind: "column" | "shaft") {
   return corners.reduce((a, b) => (trouble(b) < trouble(a) ? b : a), corners[0] ?? room.center);
 }
 
-/** « 3 variantes », avec pour chacune ce qu'elle apporte et ce qu'elle coûte. */
+/** « 3 variantes », avec ce que chacune apporte. Le détail mesuré se lit à côté du plan. */
 export function describeVariants(variants: readonly Variant[], label: string): string {
-  const line = ({ title, pros, cons }: Variant, i: number) => {
-    const text = [pros[0], cons[0] && `Mais ${cons[0].charAt(0).toLowerCase()}${cons[0].slice(1)}`].filter(Boolean).join(". ");
-    return `${i + 1}. ${title}. ${text}.`;
-  };
   return [
     `J'ai essayé plusieurs plans pour le ${label} et je garde ${variants.length === 1 ? "une variante" : `${variants.length} variantes`} :`,
-    variants.map(line).join("\n"),
-    "Choisissez-en une à côté du plan pour la voir en 2D et en 3D. Rien n'est enregistré avant votre accord.",
+    variants.map(({ title, pros }, i) => `${i + 1}. ${[title, pros[0]].filter(Boolean).join(". ")}.`).join("\n"),
+    "Les avantages et les inconvénients de chacune sont à côté du plan. Rien n'est enregistré avant votre accord.",
   ].join("\n\n");
 }
 

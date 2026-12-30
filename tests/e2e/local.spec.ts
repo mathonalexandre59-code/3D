@@ -1,19 +1,22 @@
 import { expect, test, type Page } from "@playwright/test";
-import { DEMO_REQUEST, createHorizonCopy, dataPanel, expectMix, proposalBar, send, waitForSave } from "./assistant";
+import { DEMO_REQUEST, createHorizonCopy, dataPanel, expectMix, nextStep, proposalBar, send, startProject, waitForSave } from "./assistant";
 
 async function openHorizon(page: Page) {
   await page.goto("/");
-  await page.getByRole("row").getByRole("link", { name: "Résidence Horizon" }).first().click();
+  await page.getByRole("link", { name: "Résidence Horizon" }).first().click();
   await expect(page.getByRole("heading", { level: 1, name: "Résidence Horizon" })).toBeVisible();
 }
 
 /** Les étiquettes des logements, dans la maquette. */
 const modelLabels = (page: Page) => page.locator("[data-model-labels]");
+/** Un choix du menu « Affichage » de la maquette. */
+async function display(page: Page, name: string) {
+  await page.getByRole("button", { name: "Affichage", exact: true }).click();
+  await page.getByRole("group", { name: "Affichage de la maquette" }).getByRole("button", { name }).click();
+}
 
 async function fillBrief(page: Page, name: string) {
-  await page.goto("/projets/nouveau");
-  await page.getByLabel("Nom du projet").fill(name);
-  await page.getByLabel("Ville").fill("Ville de test");
+  await startProject(page, name);
   await page.getByLabel("Nombre de niveaux").fill("4");
   await page.getByLabel("Nombre de T2").fill("8");
   await page.getByLabel("Nombre de T3").fill("12");
@@ -27,7 +30,7 @@ test("le projet de démonstration affiche les bons chiffres", async ({ page }) =
   await expect(data.getByRole("row", { name: /^T2 10 / })).toBeVisible();
   await expect(data.getByRole("row", { name: /^T3 20 / })).toBeVisible();
   await expect(data.getByRole("row", { name: /^T4 10 / })).toBeVisible();
-  await expect(data.getByText("Aucune incohérence détectée")).toBeVisible();
+  await expect(data.getByText("Programme cohérent")).toBeVisible();
 });
 
 test("la maquette 3D s'affiche et réagit au clic", async ({ page }) => {
@@ -42,7 +45,7 @@ test("la maquette 3D s'affiche et réagit au clic", async ({ page }) => {
   await page.getByRole("button", { name: "Étudier le niveau R+1" }).click();
   const labels = modelLabels(page).getByText(/^T[1-5]$/);
   await expect(labels).toHaveCount(14);
-  await page.getByRole("button", { name: "Vue de dessus" }).click();
+  await display(page, "Vue de dessus");
   await page.waitForTimeout(1500); // fin du mouvement de caméra
   const box = (await labels.first().boundingBox())!;
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
@@ -60,8 +63,8 @@ test("les vues changent le point de vue, même sans animation", async ({ page })
   await page.getByRole("button", { name: "Étudier le niveau R+1" }).click();
   const label = modelLabels(page).getByText(/^T[1-5]$/).first();
   let last = await label.boundingBox();
-  for (const name of ["Vue de dessus", "Vue de face", "Recentrer la maquette"]) {
-    await page.getByRole("button", { name }).click();
+  for (const name of ["Vue de dessus", "Vue de face", "Vue d'ensemble"]) {
+    await display(page, name);
     await expect.poll(async () => JSON.stringify(await label.boundingBox())).not.toBe(JSON.stringify(last));
     last = await label.boundingBox();
   }
@@ -82,7 +85,8 @@ test("la maquette s'agrandit pour une présentation", async ({ page }) => {
 test("les niveaux se masquent et s'isolent", async ({ page }) => {
   await openHorizon(page);
   const floors = page.getByRole("group", { name: "Niveaux" });
-  const hide = floors.getByRole("button", { name: "Masquer le niveau R+2" });
+  await dataPanel(page).getByRole("button", { name: /^Par niveau/ }).click();
+  const hide = dataPanel(page).getByRole("button", { name: "Masquer le niveau R+2" });
   await hide.click();
   await expect(hide).toHaveAttribute("aria-pressed", "true");
   // Étudier un niveau masqué le fait réapparaître.
@@ -90,7 +94,7 @@ test("les niveaux se masquent et s'isolent", async ({ page }) => {
   await expect(hide).toHaveAttribute("aria-pressed", "false");
   await expect(modelLabels(page).getByText(/^T[1-5]$/)).toHaveCount(13);
   // Sans les meubles, les volumes portent aussi la surface.
-  await page.getByRole("button", { name: "Intérieur des logements" }).click();
+  await display(page, "Intérieur des logements");
   await expect(modelLabels(page).getByText(/^T[1-5]\d+ m²$/)).toHaveCount(13);
 });
 
@@ -116,7 +120,7 @@ test("créer, retrouver puis supprimer un projet", async ({ page }) => {
   await expect(page.getByRole("complementary", { name: "Données du projet" })).toContainText(/1\s152 m²/);
 
   await page.goto("/");
-  await expect(page.getByRole("region", { name: "Derniers projets ouverts" })).toContainText(name);
+  await expect(page.getByRole("listitem").filter({ hasText: name })).toContainText("20 logements");
   await page.getByRole("button", { name: `Supprimer le projet ${name}` }).click();
   await page.getByRole("button", { name: "Supprimer le projet", exact: true }).click();
   await expect(page.getByText(name)).toHaveCount(0);
@@ -125,10 +129,15 @@ test("créer, retrouver puis supprimer un projet", async ({ page }) => {
 
 test("les saisies incorrectes sont expliquées et rien n'est enregistré", async ({ page }) => {
   await page.goto("/projets/nouveau");
-  await page.getByRole("button", { name: "Créer le projet" }).click();
+  await nextStep(page);
   await expect(page.getByText("Donnez un nom au projet.")).toBeVisible();
-  await expect(page.getByText("Ajoutez au moins un logement.")).toBeVisible();
   await expect(page.getByLabel("Nom du projet")).toBeFocused();
+  // On n'est pas grondé pour une étape que l'on n'a pas encore vue.
+  await expect(page.getByText("Ajoutez au moins un logement.")).toBeHidden();
+  await startProject(page, "Projet vide");
+  await page.getByRole("button", { name: "Créer le projet" }).click();
+  await expect(page.getByText("Ajoutez au moins un logement.")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Nombre de T1" })).toBeFocused();
 
   await fillBrief(page, "Projet invalide");
   await page.getByLabel("Surface d'un T3 en m²").fill("-65");
@@ -335,6 +344,7 @@ test.describe("assistant", () => {
 
   test("un prix donné par l'utilisateur chiffre le programme", async ({ page }) => {
     await createHorizonCopy(page);
+    await dataPanel(page).getByRole("button", { name: /^Budget et parties communes/ }).click();
     await expect(dataPanel(page)).toContainText("Montant estimatifNon renseigné");
     await send(page, "Le prix est de 3 200 € par m²");
     await page.getByRole("button", { name: "Accepter" }).click();

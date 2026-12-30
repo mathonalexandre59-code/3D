@@ -8,7 +8,7 @@ import { readBrief, type BriefReading, type Found } from "@/domain/brief";
 import { plural } from "@/domain/program";
 import { PlanError, readPdfText } from "../documents/plan-file";
 import { ReadingList, keepAll, type Kept } from "../requirements/reading-list";
-import type { PendingPlan } from "./brief-form";
+import type { PendingPlan } from "./new-project";
 
 const usable = (found: Found) => found.kind !== "drop";
 
@@ -62,7 +62,7 @@ export function ReadingPanel({ brief, plan, onKeep }: { brief: string; plan: Pen
           onClick={() => {
             onKeep(choice);
             setChoice(null);
-            setMessage({ tone: "info", text: `${plural(count, "information reprise", "informations reprises")} dans le formulaire. Vérifiez-les : elles accompagneront le projet, et chaque modification leur sera comparée.` });
+            setMessage({ tone: "info", text: `${plural(count, "information reprise", "informations reprises")} dans le formulaire. Vérifiez-les aux étapes suivantes : chaque modification leur sera ensuite comparée.` });
           }}
         >
           {count === 0 ? "Cochez au moins une ligne" : `Remplir le formulaire avec ${plural(count, "ligne")}`}

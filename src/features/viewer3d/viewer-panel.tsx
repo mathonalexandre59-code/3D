@@ -1,13 +1,15 @@
 "use client";
 
 import { clsx } from "clsx";
-import { Building2, DoorOpen, Eye, EyeOff, Maximize2, Minimize2, Minus, PanelTop, Plus, Rotate3d, Sofa, Sun, X } from "lucide-react";
+import { Building2, ChevronDown, DoorOpen, Maximize2, Minimize2, Minus, PanelTop, Plus, Rotate3d, Sofa, Sun, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import { Component, useMemo, useRef, useState, type ReactNode } from "react";
 import { ProgramElevation } from "@/components/charts/program-elevation";
 import { Swatch } from "@/components/charts/swatch";
 import type { BuildingLayout, PlacedUnit } from "@/domain/building";
 import { Button } from "@/components/ui/button";
+import { Menu, MenuItem, MenuLine } from "@/components/ui/menu";
+import { floating } from "@/components/ui/floating";
 import { interiorOf } from "@/domain/interior";
 import { TYPOLOGIES, floorLabel, formatArea, formatNumber, type Program, type ProgramMetrics } from "@/domain/program";
 import { measureProgram } from "@/domain/requirements";
@@ -34,10 +36,8 @@ class ViewerBoundary extends Component<{ fallback: ReactNode; children: ReactNod
   }
 }
 
-const floating = "rounded-xl border border-line bg-surface/95 shadow-float";
-
 const VIEWS: { view: CameraView; label: string; icon: typeof Rotate3d }[] = [
-  { view: "perspective", label: "Recentrer la maquette", icon: Rotate3d },
+  { view: "perspective", label: "Vue d'ensemble", icon: Rotate3d },
   { view: "facade", label: "Vue de face", icon: Building2 },
   { view: "top", label: "Vue de dessus", icon: PanelTop },
 ];
@@ -52,7 +52,6 @@ export interface ViewerPanelProps {
   highlightedUnitIds: ReadonlySet<string> | null;
   selectedUnitId: string | null;
   onSelectFloor: (floor: number | null) => void;
-  onToggleFloor: (floor: number) => void;
   onSelectUnit: (unitId: string | null) => void;
   /** Ouvre l'intérieur d'un logement. `null` quand un autre programme que l'actuel est affiché. */
   onEnterUnit: ((unitId: string) => void) | null;
@@ -123,7 +122,8 @@ export function ViewerPanel(props: ViewerPanelProps) {
         fallback
       )}
 
-      <ul aria-label="Légende" className={clsx(floating, "absolute top-3 left-3 z-30 flex flex-col gap-1.5 px-3 py-2.5 text-xs")}>
+      {/* Sur grand écran, le tableau des types de logements, à côté, donne déjà les couleurs. */}
+      <ul aria-label="Légende" className={clsx(floating, "absolute top-3 left-3 z-30 flex flex-col gap-1.5 px-3 py-2.5 text-xs", !props.expanded && "lg:hidden")}>
         {TYPOLOGIES.filter((t) => metrics.byTypology[t].count > 0).map((t) => (
           <li key={t} className="flex items-center gap-2">
             <Swatch typology={t} />
@@ -144,38 +144,73 @@ export function ViewerPanel(props: ViewerPanelProps) {
         activeFloor={activeFloor}
         hiddenFloors={hiddenFloors}
         onSelectFloor={props.onSelectFloor}
-        onToggleFloor={props.onToggleFloor}
       />
 
       {selected && <UnitCard unit={selected} sunHours={sunlight?.byUnit.get(selected.unitId) ?? null} onEnter={props.onEnterUnit} onClose={() => props.onSelectUnit(null)} />}
 
-      {webgl && program.site && sunAt && <SunControl site={program.site} moment={sunAt} onChange={setSunAt} className={clsx(floating, "absolute right-3 bottom-16 z-30")} />}
+      {webgl && program.site && sunAt && <SunControl site={program.site} moment={sunAt} onChange={setSunAt} onClose={() => setSunAt(null)} className={clsx(floating, "absolute right-3 bottom-16 z-30")} />}
 
       {webgl && (
         <div className="pointer-events-none absolute inset-x-3 bottom-3 z-30 flex items-end justify-between gap-3">
           <p className="hidden max-w-md text-xs text-ink-muted sm:block">
-            {shownSite ? "Implantation et volumétrie indicatives. Places et voies posées par l'application ; arbres et voitures décoratifs." : "Volumétrie indicative, générée à partir du programme."}
+            {shownSite ? "Maquette indicative. Places et voies posées par l'application, arbres et voitures décoratifs." : "Maquette indicative, générée à partir du programme."}
             {closed > 0 && ` ${closed === 1 ? "Un logement redessiné reste fermé ici : ouvrez-le" : `${closed} logements redessinés restent fermés ici : ouvrez-les`} pour les vraies dimensions.`}
           </p>
           <div role="group" aria-label="Commandes de la maquette" className={clsx(floating, "pointer-events-auto ml-auto flex p-1")}>
-            {activeFloor !== null && (
-              <>
-                <ToolButton label="Intérieur des logements" icon={Sofa} pressed={furnished} onClick={() => setFurnished(!furnished)} />
-                <span className="mx-1 my-1.5 w-px bg-line" />
-              </>
-            )}
-            {program.site && (
-              <>
-                <ToolButton label="Course du soleil" icon={Sun} pressed={sunAt !== null} onClick={() => setSunAt(sunAt ? null : NOON)} />
-                <span className="mx-1 my-1.5 w-px bg-line" />
-              </>
-            )}
-            <ToolButton label="Zoomer" icon={Plus} onClick={() => viewer.current?.zoom("in")} />
-            <ToolButton label="Dézoomer" icon={Minus} onClick={() => viewer.current?.zoom("out")} />
+            <Menu
+              label="Affichage de la maquette"
+              triggerClassName="flex h-9 items-center gap-1 rounded-lg px-3 text-sm font-semibold text-ink-soft transition-colors hover:bg-tint hover:text-navy aria-expanded:bg-tint aria-expanded:text-navy"
+              className="bottom-full left-0 mb-2.5 w-64 max-sm:right-0 max-sm:left-auto lg:right-0 lg:left-auto"
+              trigger={() => (
+                <>
+                  Affichage
+                  <ChevronDown className="size-4 text-ink-muted" aria-hidden />
+                </>
+              )}
+            >
+              {(close) => (
+                <>
+                  {VIEWS.map(({ view, label, icon }) => (
+                    <MenuItem
+                      key={view}
+                      icon={icon}
+                      onClick={() => {
+                        close();
+                        viewer.current?.show(view);
+                      }}
+                    >
+                      {label}
+                    </MenuItem>
+                  ))}
+                  <MenuLine />
+                  <MenuItem
+                    icon={Sofa}
+                    label="Intérieur des logements"
+                    pressed={furnished}
+                    hint={activeFloor === null ? "Visible en choisissant un niveau" : undefined}
+                    onClick={() => setFurnished(!furnished)}
+                  >
+                    Intérieur des logements
+                  </MenuItem>
+                  {program.site && (
+                    <MenuItem
+                      icon={Sun}
+                      label="Course du soleil"
+                      pressed={sunAt !== null}
+                      onClick={() => {
+                        close();
+                        setSunAt(sunAt ? null : NOON);
+                      }}
+                    >
+                      Course du soleil
+                    </MenuItem>
+                  )}
+                </>
+              )}
+            </Menu>
             <span className="mx-1 my-1.5 w-px bg-line" />
-            {VIEWS.map(({ view, label, icon }) => (
-              <ToolButton key={view} label={label} icon={icon} onClick={() => viewer.current?.show(view)} />
-            ))}
+            <ToolButton label="Dézoomer" icon={Minus} onClick={() => viewer.current?.zoom("out")} />
+            <ToolButton label="Zoomer" icon={Plus} onClick={() => viewer.current?.zoom("in")} />
             {/* Sur petit écran, la maquette occupe déjà toute la largeur. */}
             <span className="hidden lg:flex">
               <span className="mx-1 my-1.5 w-px bg-line" />
@@ -192,69 +227,50 @@ export function ViewerPanel(props: ViewerPanelProps) {
   );
 }
 
-function ToolButton({ label, icon: Icon, pressed, onClick }: { label: string; icon: typeof Plus; pressed?: boolean; onClick: () => void }) {
+function ToolButton({ label, icon: Icon, onClick }: { label: string; icon: typeof Plus; onClick: () => void }) {
   return (
     <button
       type="button"
       onClick={onClick}
       aria-label={label}
       title={label}
-      aria-pressed={pressed}
-      className="grid size-9 place-items-center rounded-lg text-ink-soft transition-colors hover:bg-tint hover:text-navy aria-pressed:bg-navy aria-pressed:text-white"
+      className="grid size-9 place-items-center rounded-lg text-ink-soft transition-colors hover:bg-tint hover:text-navy"
     >
       <Icon className="size-[18px]" aria-hidden />
     </button>
   );
 }
 
+/** Un clic sur un niveau l'isole. On masque un niveau depuis les données, rubrique « Par niveau ». */
 function FloorPicker({
   floorCount,
   activeFloor,
   hiddenFloors,
   onSelectFloor,
-  onToggleFloor,
-}: Pick<ViewerPanelProps, "activeFloor" | "hiddenFloors" | "onSelectFloor" | "onToggleFloor"> & { floorCount: number }) {
+}: Pick<ViewerPanelProps, "activeFloor" | "hiddenFloors" | "onSelectFloor"> & { floorCount: number }) {
   const floors = Array.from({ length: floorCount }, (_, i) => floorCount - 1 - i);
-  const row = "h-8 rounded-lg text-left text-xs font-medium transition-colors";
+  const showsAll = activeFloor === null && hiddenFloors.size === 0;
+  const row = "h-8 rounded-lg px-3 text-center text-xs font-semibold transition-colors";
   return (
-    <div role="group" aria-label="Niveaux" className={clsx(floating, "absolute top-3 right-3 z-30 max-h-[calc(100%-6rem)] overflow-y-auto p-1")}>
-      <button
-        type="button"
-        aria-pressed={activeFloor === null}
-        onClick={() => onSelectFloor(null)}
-        className={clsx(row, "w-full px-2.5", activeFloor === null ? "bg-tint text-navy" : "text-ink-soft hover:bg-canvas")}
-      >
-        Bâtiment
+    <div role="group" aria-label="Niveaux" className={clsx(floating, "absolute top-3 right-3 z-30 flex max-h-[calc(100%-6rem)] flex-col overflow-y-auto p-1")}>
+      <button type="button" aria-label="Tous les niveaux" title="Voir tout le bâtiment" aria-pressed={showsAll} onClick={() => onSelectFloor(null)} className={clsx(row, showsAll ? "bg-navy text-white" : "text-ink-soft hover:bg-canvas")}>
+        Tous
       </button>
       {floors.map((floor) => {
         const label = floorLabel(floor);
         const hidden = hiddenFloors.has(floor);
         return (
-          <div key={floor} className="flex items-center gap-0.5">
-            <button
-              type="button"
-              aria-pressed={activeFloor === floor}
-              aria-label={`Étudier le niveau ${label}`}
-              onClick={() => onSelectFloor(activeFloor === floor ? null : floor)}
-              className={clsx(
-                row,
-                "min-w-14 flex-1 px-2.5",
-                activeFloor === floor ? "bg-navy text-white" : hidden ? "text-ink-muted line-through" : "hover:bg-canvas",
-              )}
-            >
-              {label}
-            </button>
-            <button
-              type="button"
-              aria-pressed={hidden}
-              aria-label={`Masquer le niveau ${label}`}
-              title={hidden ? "Afficher ce niveau" : "Masquer ce niveau"}
-              onClick={() => onToggleFloor(floor)}
-              className="grid size-8 place-items-center rounded-lg text-ink-muted transition-colors hover:bg-canvas hover:text-ink"
-            >
-              {hidden ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
-            </button>
-          </div>
+          <button
+            key={floor}
+            type="button"
+            aria-pressed={activeFloor === floor}
+            aria-label={`Étudier le niveau ${label}`}
+            title={hidden ? `${label}, masqué` : `Isoler le niveau ${label}`}
+            onClick={() => onSelectFloor(activeFloor === floor ? null : floor)}
+            className={clsx(row, activeFloor === floor ? "bg-navy text-white" : hidden ? "text-ink-muted line-through" : "text-ink-soft hover:bg-canvas")}
+          >
+            {label}
+          </button>
         );
       })}
     </div>

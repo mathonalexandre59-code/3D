@@ -1,8 +1,10 @@
-import { ExternalLink, MapPin, MessageSquare, X } from "lucide-react";
+import { ExternalLink, MapPin, MessageSquare } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Notice } from "@/components/ui/notice";
+import { Screen } from "@/components/ui/screen";
 import {
   GAP_CAUTION,
   LICENCE_URL,
@@ -35,7 +37,7 @@ import { CommuneField } from "./commune-field";
 import { RangeBar, ShareBars } from "./market-charts";
 import type { Market } from "./use-market";
 
-/** L'analyse de marché, à la place de la maquette. Elle suit le programme affiché, proposition comprise. */
+/** L'analyse de marché de la commune. Elle suit le programme affiché, proposition comprise. */
 export function MarketView({
   project,
   state,
@@ -43,7 +45,6 @@ export function MarketView({
   programLabel,
   busy,
   onAsk,
-  onClose,
 }: {
   project: Pick<Project, "city" | "isDemo">;
   state: Market;
@@ -53,56 +54,35 @@ export function MarketView({
   busy: boolean;
   /** Pose une question à l'assistant. */
   onAsk: (text: string) => void;
-  onClose: () => void;
 }) {
   const { market } = state;
   const [changing, setChanging] = useState(false);
   const choosing = changing || !market;
   return (
-    <section aria-label="Analyse de marché" className="@container flex h-full flex-col bg-surface">
-      <div className="flex min-h-12 shrink-0 items-center gap-x-3 border-b border-line py-1.5 pr-2 pl-5">
-        <h2 className="font-display truncate text-base font-semibold">
-          {market ? (
-            <>
-              <span className="hidden @lg:inline">Marché local · </span>
-              {communeLabel(market.commune)}
-            </>
-          ) : (
-            "Marché local"
-          )}
-        </h2>
-        {market && !changing && (
-          <button
-            type="button"
-            onClick={() => setChanging(true)}
-            className="shrink-0 rounded-lg px-2 py-1 text-sm font-semibold text-navy transition-colors hover:bg-tint"
-          >
-            Changer<span className="hidden @lg:inline"> de commune</span>
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={onClose}
-          className="ml-auto flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-navy transition-colors hover:bg-tint"
-        >
-          <X className="size-4" aria-hidden />
-          Voir la maquette
-        </button>
-      </div>
-      <div className="relative min-h-0 flex-1 overflow-y-auto">
-        {choosing ? (
-          <CommunePicker
-            initialText={market ? "" : project.isDemo ? "" : project.city}
-            isDemo={project.isDemo}
-            state={state}
-            onChosen={() => setChanging(false)}
-            onCancel={market ? () => setChanging(false) : null}
-          />
-        ) : (
-          <Analysis market={market} metrics={metrics} programLabel={programLabel} busy={busy} onAsk={onAsk} />
-        )}
-      </div>
-    </section>
+    <Screen
+      title="Marché"
+      lead={market && !choosing ? `${communeLabel(market.commune)}, face à « ${programLabel} »` : "Loyers, ventes, parc social et ménages de la commune du projet."}
+      actions={
+        market &&
+        !choosing && (
+          <Button variant="secondary" onClick={() => setChanging(true)}>
+            Changer de commune
+          </Button>
+        )
+      }
+    >
+      {choosing ? (
+        <CommunePicker
+          initialText={market ? "" : project.isDemo ? "" : project.city}
+          isDemo={project.isDemo}
+          state={state}
+          onChosen={() => setChanging(false)}
+          onCancel={market ? () => setChanging(false) : null}
+        />
+      ) : (
+        <Analysis market={market} metrics={metrics} busy={busy} onAsk={onAsk} />
+      )}
+    </Screen>
   );
 }
 
@@ -126,14 +106,13 @@ function CommunePicker({
     if (await state.choose(commune)) onChosen();
   };
   return (
-    <div className="mx-auto max-w-md px-5 py-12">
+    <div className="max-w-md py-4">
       <span className="grid size-11 place-items-center rounded-xl bg-tint text-navy">
         <MapPin className="size-5" aria-hidden />
       </span>
       <h3 className="font-display mt-4 text-xl font-semibold">Dans quelle commune se trouve le projet ?</h3>
       <p className="mt-2 mb-6 text-sm leading-relaxed text-ink-soft">
-        L&apos;application affiche alors les loyers, les ventes, le parc social et la taille des ménages, d&apos;après
-        les données publiques de l&apos;État et de l&apos;Insee.
+        Les chiffres viennent des données publiques de l&apos;État et de l&apos;Insee.
         {isDemo && " La Résidence Horizon est fictive : choisissez une vraie commune pour essayer."}
       </p>
       <Field id="market-commune" label="Commune ou code postal" hint="À Paris, Lyon et Marseille, choisissez un arrondissement.">
@@ -161,13 +140,11 @@ function CommunePicker({
 function Analysis({
   market,
   metrics,
-  programLabel,
   busy,
   onAsk,
 }: {
   market: MarketProfile;
   metrics: ProgramMetrics;
-  programLabel: string;
   busy: boolean;
   onAsk: (text: string) => void;
 }) {
@@ -177,8 +154,8 @@ function Analysis({
   const priceGap = describePriceGap(market, metrics);
   const franceRent = france.social.rentPerSqm!;
   return (
-    <div className="space-y-8 px-5 py-6">
-      <dl className="grid grid-cols-2 gap-x-5 gap-y-5 @2xl:grid-cols-4">
+    <div className="max-w-5xl pt-2">
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-5 @2xl:grid-cols-4">
         <Figure
           label="Loyer d'annonce, T1 et T2"
           value={rents && formatRent(rents.small.perSqm)}
@@ -200,8 +177,21 @@ function Analysis({
           note={social ? `France : ${formatRate(france.social.vacancyRate)}` : "Aucun logement social"}
         />
       </dl>
+      <p className="mt-4 mb-4 text-xs text-ink-muted">
+        Sources :{" "}
+        {(["rents", "sales", "social"] as const).map((id, i) => (
+          <span key={id}>
+            {i > 0 && " ; "}
+            <a href={MARKET_SOURCES[id].url} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-ink">
+              {MARKET_SOURCES[id].credit}
+            </a>{" "}
+            ({MARKET_SOURCES[id].period})
+          </span>
+        ))}
+        .
+      </p>
 
-      <Block title="Votre programme face à la commune" aside={programLabel}>
+      <Disclosure flush startsOpen title="Votre programme face à la commune">
         <div className="grid gap-x-10 gap-y-8 @2xl:grid-cols-2">
           <div>
             <h4 className="mb-2 text-sm font-semibold">Types de logements</h4>
@@ -244,9 +234,9 @@ function Analysis({
             {typology && <Ask text={`Propose trois variantes avec plus de ${typology}`} busy={busy} onAsk={onAsk} />}
           </div>
         </div>
-      </Block>
+      </Disclosure>
 
-      <Block title="Loyers d'annonce, appliqués à votre programme" aside={programLabel}>
+      <Disclosure flush title="Loyers d'annonce, appliqués à votre programme">
         {!rents ? (
           <Missing>{MISSING_RENTS}</Missing>
         ) : (
@@ -289,10 +279,9 @@ function Analysis({
           </>
         )}
         <Source id="rents" />
-      </Block>
+      </Disclosure>
 
-      <div className="grid gap-x-10 gap-y-8 @2xl:grid-cols-2">
-        <Block title="Ventes">
+      <Disclosure flush title="Ventes">
           {sales.apartment || sales.house ? (
             <>
               <CompareTable
@@ -310,8 +299,8 @@ function Analysis({
             <Missing>{missingSales(market.commune)}</Missing>
           )}
           <Source id="sales" />
-        </Block>
-        <Block title="Parc social">
+      </Disclosure>
+      <Disclosure flush title="Parc social">
           {social ? (
             <CompareTable
               rows={[
@@ -327,10 +316,9 @@ function Analysis({
           )}
           {social && <p className="mt-3 text-xs leading-relaxed text-ink-muted">Le nombre pour 100 résidences n&apos;est pas le taux de la loi SRU.</p>}
           <Source id="social" />
-        </Block>
-      </div>
+      </Disclosure>
 
-      <Block title="Ce que ces données ne disent pas">
+      <Disclosure flush title="Ce que ces données ne disent pas">
         <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-ink-soft marker:text-line-strong">
           {MARKET_LIMITS.map((limit) => (
             <li key={limit}>{limit}</li>
@@ -343,7 +331,7 @@ function Analysis({
           </a>
           . Les loyers mensuels et les écarts sont calculés par l&apos;application à partir de ces chiffres ; aucun ne vient de l&apos;IA.
         </p>
-      </Block>
+      </Disclosure>
     </div>
   );
 }
@@ -366,22 +354,10 @@ function Figure({ label, value, note }: { label: string; value: string | null; n
   );
 }
 
-function Block({ title, aside, children }: { title: string; aside?: string; children: ReactNode }) {
-  return (
-    <section>
-      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-3 border-b border-line pb-2">
-        <h3 className="font-display text-base font-semibold">{title}</h3>
-        {aside && <p className="text-xs text-ink-muted">{aside}</p>}
-      </div>
-      {children}
-    </section>
-  );
-}
-
 /** La commune face à la France. */
 function CompareTable({ rows }: { rows: [label: string, commune: string | null, france: string | null][] }) {
   return (
-    <table className="w-full text-sm tabular-nums">
+    <table className="w-full max-w-2xl text-sm tabular-nums">
       <thead className="text-xs text-ink-muted">
         <tr>
           <td />

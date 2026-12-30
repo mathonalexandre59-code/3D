@@ -78,6 +78,20 @@ panne d'un service extérieur, et rien du projet ne sort de l'application. En co
 en relançant le script, une à deux fois par an. Les ventes ne sont données qu'en médiane et à partir de dix ventes, pour
 qu'aucune vente précise ne puisse être retrouvée.
 
+### Le parcours dans l'application
+
+| Où | Ce que l'on y fait |
+|---|---|
+| **Projets** | Tous les projets, le dernier ouvert en premier. |
+| **Nouveau projet**, en trois étapes | Projet (nom, ville, brief, plan), Terrain (facultatif), Programme. On revient en arrière sans rien perdre. |
+| **Le projet**, six écrans en haut | Terrain, Consignes, Bâtiment, Scénarios, Marché, Plans. L'écran ouvert est dans l'adresse (`?ecran=`). |
+| **À gauche**, sur tous les écrans | L'assistant, que l'on peut replier. |
+| **À droite**, pour le bâtiment et le logement seulement | Les chiffres du programme, ou l'aménagement du logement ouvert. |
+
+Un écran traite un sujet, avec une action principale. Le détail se déplie, les actions rares sont dans un menu « … ».
+Annuler et rétablir sont toujours en haut à droite, un brouillon s'enregistre toujours en bas. Les hypothèses, les sources
+et les mentions « indicatif » ne sont jamais repliées : elles changent la lecture d'un chiffre.
+
 ## 4. Modèle de données
 
 ```
@@ -343,6 +357,7 @@ dépendent surtout de vos retours et de l'ouverture des comptes.
 | **8. Conception des logements** ✅ | Murs porteurs, poteaux et gaines, règles réglables, variantes de plan, avant et après | « Transforme ce T2 en T3 » propose un plan mesuré, et un mur porteur ne bouge plus |
 | **9. Relevé d'un plan** ✅ | Échelle, contour, ouvertures et cloisons tracés par-dessus un plan importé | Le logement redessiné a les dimensions du plan, et profite de la 3D, de la visite, de l'analyse et des variantes |
 | **10. Terrain et consignes** ✅ | Consignes suivies du départ à la dernière modification, lecture d'un texte ou d'un PDF, étude de faisabilité d'un terrain | « Je dispose d'un terrain de 2 500 m² à Lille » donne trois implantations comparées en 3D, et une demande hors consignes est refusée en citant la règle |
+| **11. Parcours et lisibilité** ✅ | Six écrans par projet, création en trois étapes, panneaux allégés, même place pour les mêmes gestes, version téléphone | Tout le parcours est rejoué par les essais automatiques. Le confort, lui, se juge avec de vrais utilisateurs |
 
 Avant un pilote : réinitialisation du mot de passe, invitation de collègues, envoi d'e-mails
 professionnel, sauvegardes de la base **et des fichiers**, politique de confidentialité (RGPD).

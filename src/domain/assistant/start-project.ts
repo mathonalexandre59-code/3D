@@ -21,11 +21,13 @@ export function startFromSite(base: Program, count = 3): ProjectStart {
   if (!study.ok) return study;
   const { options: [main, ...others], program } = study;
   const items = studyItems(program, ["Scénario A"], [], { options: others });
-  const lines = [
-    { name: "Scénario A", title: main.title, summary: describeOption(main), pros: main.pros, cons: main.cons },
-    ...items,
-  ].map(({ name, title, summary, pros, cons }) => [`${name}, ${title?.toLocaleLowerCase("fr")} : ${summary}.`, ...pros.map((p) => `+ ${p}`), ...cons.map((c) => `− ${c}`)].join("\n"));
-  const text = [`J'ai cherché ce que l'on peut construire sur votre terrain. ${items.length > 0 ? `${items.length + 1} scénarios sont créés, à comparer et à modifier :` : "Un scénario est créé, à modifier :"}`, ...lines, ...study.notes].join("\n\n");
+  // Les points forts et les limites se lisent dans l'écran « Scénarios », ouvert à côté.
+  const lines = [{ name: "Scénario A", title: main.title, summary: describeOption(main) }, ...items].map(({ name, title, summary }) => `${name}, ${title?.toLocaleLowerCase("fr")} : ${summary}.`);
+  const text = [
+    `J'ai cherché ce que l'on peut construire sur votre terrain. ${items.length > 0 ? `${items.length + 1} scénarios sont créés, à comparer et à modifier :` : "Un scénario est créé, à modifier :"}`,
+    lines.join("\n"),
+    ...study.notes,
+  ].join("\n\n");
   return {
     ok: true,
     program,

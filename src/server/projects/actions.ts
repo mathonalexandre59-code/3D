@@ -27,7 +27,7 @@ function failure(context: string, error: unknown): ActionResult {
 }
 
 /** Crée un projet et renvoie son identifiant : le navigateur peut avoir un plan à y joindre. */
-export async function createProject(input: unknown): Promise<ActionResult & { id?: string; /** L'écran à ouvrir d'abord. */ open?: "comparer" | "terrain" }> {
+export async function createProject(input: unknown): Promise<ActionResult & { id?: string; /** L'écran à ouvrir d'abord. */ open?: "scenarios" | "terrain" }> {
   await requireSession();
   const parsed = projectBriefSchema.safeParse(input);
   if (!parsed.success) {
@@ -48,7 +48,7 @@ export async function createProject(input: unknown): Promise<ActionResult & { id
       await addStudiedScenarios(id, start).catch((e) => console.error("[projets] scénarios de l'étude non créés :", e));
     }
     revalidatePath("/");
-    return { id, open: start.drafts.length > 0 ? "comparer" : program.site ? "terrain" : undefined };
+    return { id, open: start.drafts.length > 0 ? "scenarios" : program.site ? "terrain" : undefined };
   } catch (error) {
     return failure("création impossible", error);
   }

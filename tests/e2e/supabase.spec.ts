@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { pdfFile } from "../files";
-import { DEMO_REQUEST, dataPanel, expectMix, openPlans, planView, plansList, send, uploadPlans, waitForPlan, waitForSave } from "./assistant";
+import { DEMO_REQUEST, choose, expectMix, goTo, nextStep, openPlans, planView, plansList, screen, send, startProject, uploadPlans, waitForPlan, waitForSave } from "./assistant";
 
 const password = "un-mot-de-passe-de-test";
 
@@ -31,20 +31,22 @@ test("inscription, démonstration, création, déconnexion et reconnexion", asyn
   await page.getByLabel("Nom du projet").fill("Projet en ligne");
   await page.getByLabel("Ville").fill("Roubaix");
   await page.getByRole("option", { name: /^Roubaix/ }).click();
+  await nextStep(page);
+  await nextStep(page);
   await page.getByLabel("Nombre de T3").fill("9");
   await page.getByRole("button", { name: "Créer le projet" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Projet en ligne" })).toBeVisible();
 
   // La commune choisie à la création est enregistrée, puis on en change.
-  await expect(dataPanel(page)).toContainText("Roubaix (59)");
-  await page.getByRole("button", { name: "Marché", exact: true }).click();
-  const market = page.getByRole("region", { name: "Analyse de marché" });
-  await market.getByRole("button", { name: /^Changer/ }).click();
+  await goTo(page, "Marché");
+  const market = screen(page, "Marché");
+  await expect(market).toContainText("Roubaix (59)");
+  await market.getByRole("button", { name: "Changer de commune" }).click();
   await market.getByLabel("Commune ou code postal").fill("69003");
   await market.getByRole("option", { name: /^Lyon 3e/ }).click();
-  await expect(market.getByRole("heading", { name: "Marché local · Lyon 3e (69)" })).toBeVisible();
+  await expect(market.getByText("Lyon 3e (69), face à", { exact: false })).toBeVisible();
   await page.reload();
-  await expect(market.getByRole("heading", { name: "Marché local · Lyon 3e (69)" })).toBeVisible();
+  await expect(market.getByText("Lyon 3e (69), face à", { exact: false })).toBeVisible();
 
   await page.goto("/parametres");
   await expect(page.getByRole("main")).toContainText(email);
@@ -59,7 +61,7 @@ test("inscription, démonstration, création, déconnexion et reconnexion", asyn
   await expect(page.getByText("E-mail ou mot de passe incorrect.")).toBeVisible();
   await page.getByLabel("Mot de passe").fill(password);
   await page.getByRole("button", { name: "Se connecter" }).click();
-  await expect(page.getByRole("row").getByRole("link", { name: "Projet en ligne" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Projet en ligne" })).toBeVisible();
 });
 
 test("un autre client ne peut pas ouvrir le projet, même avec son adresse", async ({ page, browser }) => {
@@ -100,7 +102,7 @@ test("modifier le programme par conversation, puis suivre la consommation de l'I
   await expect(page.getByRole("status")).toContainText("L'IA fonctionne : 5 sur 5");
   await expect(page.getByRole("main")).toContainText("Ce mois-ci : 6 demandes à l'IA");
   await page.goto("/");
-  await expect(page.getByRole("row", { name: /Résidence Horizon/ })).toContainText("40");
+  await expect(page.getByRole("listitem").filter({ hasText: "Résidence Horizon" })).toContainText("40");
 });
 
 test("remettre la démonstration à zéro avant une présentation", async ({ page }) => {
@@ -112,9 +114,7 @@ test("remettre la démonstration à zéro avant une présentation", async ({ pag
   await page.getByRole("button", { name: "Accepter" }).click();
   await expect(page.getByRole("log")).toContainText("version 2 enregistrée");
   await waitForSave(page);
-  await page.goto("/projets/nouveau");
-  await page.getByLabel("Nom du projet").fill("Projet à garder");
-  await page.getByLabel("Ville").fill("Ville de test");
+  await startProject(page, "Projet à garder");
   await page.getByLabel("Nombre de T3").fill("9");
   await page.getByRole("button", { name: "Créer le projet" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Projet à garder" })).toBeVisible();
@@ -127,8 +127,8 @@ test("remettre la démonstration à zéro avant une présentation", async ({ pag
   await expectMix(page, { T2: 10, T3: 20, T4: 10 });
   await expect(page.getByRole("log")).toBeEmpty();
   await page.goto("/");
-  await expect(page.getByRole("row", { name: /Résidence Horizon/ })).toHaveCount(1);
-  await expect(page.getByRole("row", { name: /Projet à garder/ })).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: "Résidence Horizon" })).toHaveCount(1);
+  await expect(page.getByRole("listitem").filter({ hasText: "Projet à garder" })).toBeVisible();
   expect((await page.goto(url))!.status()).toBe(404);
 });
 
@@ -137,11 +137,11 @@ test("créer des scénarios et choisir le principal, dans la base réelle", asyn
   await page.getByRole("link", { name: "Résidence Horizon" }).first().click();
   await send(page, "Propose-moi trois variantes de programmation.");
   await page.getByRole("button", { name: "Créer les 3 scénarios" }).click();
-  const comparison = page.getByRole("region", { name: "Comparaison des scénarios" });
+  const comparison = screen(page, "Scénarios");
   await expect(comparison.getByRole("button", { name: /^Ouvrir / })).toHaveCount(3);
-  await comparison.getByRole("button", { name: "Définir comme principal : Scénario D" }).click();
-  await expect(comparison).toContainText("Écarts par rapport à « Scénario D »");
-  await comparison.getByRole("button", { name: "Supprimer Scénario C" }).click();
+  await choose(page, "Scénario D", "Définir comme principal");
+  await expect(comparison).toContainText("Écarts calculés par rapport à « Scénario D »");
+  await choose(page, "Scénario C", "Supprimer");
   await comparison.getByRole("button", { name: "Supprimer", exact: true }).click();
   await expect(comparison.getByRole("columnheader")).toHaveCount(3);
   await comparison.getByRole("button", { name: "Ouvrir Scénario B" }).click();
@@ -153,7 +153,7 @@ test("créer des scénarios et choisir le principal, dans la base réelle", asyn
   await expectMix(page, { T2: 5, T3: 25, T4: 13 });
 
   await page.goto("/");
-  await expect(page.getByRole("row", { name: /Résidence Horizon/ })).toContainText("3 scénarios");
+  await expect(page.getByRole("listitem").filter({ hasText: "Résidence Horizon" })).toContainText("3 scénarios");
   await page.getByRole("link", { name: "Résidence Horizon" }).first().click();
   await expect(page.getByRole("banner")).toContainText("Scénario DVersion 1");
   await expectMix(page, { T2: 15, T3: 15, T4: 10 });
@@ -162,11 +162,12 @@ test("créer des scénarios et choisir le principal, dans la base réelle", asyn
 test("un plan va directement dans l'espace privé, et disparaît avec le projet", async ({ page, browser }) => {
   await signUp(page, "Bailleur A");
   await page.goto("/projets/nouveau");
-  await page.getByRole("button", { name: /Importer un plan/ }).click();
   await uploadPlans(page, [{ name: "Plan_RDC.pdf", mimeType: "application/pdf", buffer: pdfFile(["Rez-de-chaussee"]) }]);
   await waitForPlan(page, "Plan RDC");
   await page.getByLabel("Nom du projet").fill("Projet depuis un plan");
   await page.getByLabel("Ville").fill("Ville de test");
+  await nextStep(page);
+  await nextStep(page);
   await page.getByLabel("Nombre de T3").fill("12");
   const upload = page.waitForRequest((r) => r.method() === "PUT");
   await page.getByRole("button", { name: "Créer le projet" }).click();
@@ -179,15 +180,18 @@ test("un plan va directement dans l'espace privé, et disparaît avec le projet"
   await page.reload();
   const file = (await download).url();
   await waitForPlan(page, "Plan RDC");
-  await plansList(page).getByRole("button", { name: "Renommer « Plan RDC »" }).click();
+  await page.getByRole("button", { name: "Tous les plans" }).click();
+  await choose(page, "« Plan RDC »", "Renommer");
   await page.getByLabel("Nom du plan").fill("Niveau 0");
   await page.getByRole("button", { name: "Renommer", exact: true }).click();
-  await waitForPlan(page, "Niveau 0");
+  await expect(plansList(page)).toContainText("Niveau 0");
   const [saved] = await Promise.all([
     page.waitForEvent("download"),
-    plansList(page).getByRole("button", { name: "Télécharger « Niveau 0 »" }).click(),
+    choose(page, "« Niveau 0 »", "Télécharger"),
   ]);
   expect(saved.suggestedFilename()).toBe("Niveau 0.pdf");
+  await plansList(page).getByRole("button", { name: "Niveau 0", exact: true }).click();
+  await expect(page).toHaveURL(/plan=/);
 
   // L'adresse réservée au développement local n'existe pas en ligne.
   const [projectId, planId] = [/projets\/([^?]+)/, /plan=(.+)/].map((pattern) => pattern.exec(page.url())![1]);
@@ -202,7 +206,7 @@ test("un plan va directement dans l'espace privé, et disparaît avec le projet"
   expect((await other.goto(address))!.status()).toBe(404);
 
   await page.goto("/");
-  const row = page.getByRole("row", { name: /Projet depuis un plan/ });
+  const row = page.getByRole("listitem").filter({ hasText: "Projet depuis un plan" });
   await row.getByRole("button", { name: /Supprimer/ }).click();
   await page.getByRole("dialog").getByRole("button", { name: /Supprimer/ }).click();
   await expect(row).toBeHidden();
@@ -210,20 +214,21 @@ test("un plan va directement dans l'espace privé, et disparaît avec le projet"
 
   await page.getByRole("link", { name: "Résidence Horizon" }).first().click();
   await openPlans(page);
-  await expect(dataPanel(page)).toContainText("Aucun plan pour l'instant");
+  await expect(screen(page, "Plans")).toContainText("Aucun plan pour l'instant");
   await expect(planView(page)).toBeHidden();
 });
 
 test("étudier un terrain, garder ses scénarios et ses consignes dans la base réelle", async ({ page }) => {
   await signUp(page, "Bailleur T");
   await page.goto("/projets/nouveau");
-  await page.getByRole("button", { name: /Partir d'un terrain/ }).click();
   await page.getByLabel("Nom du projet").fill("Terrain en base");
   await page.getByLabel("Ville").fill("Lille");
   await page.getByRole("option", { name: /^Lille/ }).first().click();
+  await nextStep(page);
   await page.getByLabel("Surface (m²)").fill("2 500");
+  await nextStep(page);
   await page.getByRole("button", { name: "Étudier le terrain et créer le projet" }).click();
-  const comparison = page.getByRole("region", { name: "Comparaison des scénarios" });
+  const comparison = screen(page, "Scénarios");
   await expect(comparison.getByRole("columnheader", { name: /^Scénario/ })).toHaveCount(3);
 
   await send(page, "La hauteur maximale est de 13 m");
@@ -233,6 +238,6 @@ test("étudier un terrain, garder ses scénarios et ses consignes dans la base r
   await page.reload();
   await send(page, "Ajoute un étage");
   await expect(page.getByRole("log")).toContainText("ne respecterait plus votre consigne. Hauteur des bâtiments");
-  await page.getByRole("banner").getByRole("button", { name: "Consignes" }).click();
-  await expect(page.getByRole("region", { name: "Consignes", exact: true })).toContainText("13 m au plus");
+  await goTo(page, "Consignes");
+  await expect(screen(page, "Consignes")).toContainText("13 m au plus");
 });

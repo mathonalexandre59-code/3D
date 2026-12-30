@@ -26,7 +26,7 @@ export function replyToVariants({ count, items }: VariantsRequest, { scenarios, 
   const free = MAX_SCENARIOS - scenarios.length;
   if (free <= 0) {
     return message(
-      `Ce projet compte déjà ${MAX_SCENARIOS} scénarios, le maximum. Supprimez-en un depuis la comparaison avant d'en créer un autre.`,
+      `Ce projet compte déjà ${MAX_SCENARIOS} scénarios, le maximum. Supprimez-en un dans l'écran « Scénarios » avant d'en créer un autre.`,
       ["Compare les scénarios"],
     );
   }

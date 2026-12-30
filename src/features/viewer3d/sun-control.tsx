@@ -1,6 +1,7 @@
 "use client";
 
 import { clsx } from "clsx";
+import { X } from "lucide-react";
 import { DEFAULT_LATITUDE, SUN_DAYS, sunPosition, towardSun, type Site, type SunDay } from "@/domain/site";
 import type { SunDirection } from "./viewer";
 
@@ -24,12 +25,18 @@ export function sunDirection({ north, latitude }: Site, { day, hour }: SunMoment
 const DAYS: SunDay[] = ["summer", "equinox", "winter"];
 const clock = (hour: number) => `${Math.floor(hour)} h${hour % 1 ? " 30" : ""}`;
 
-export function SunControl({ site, moment, onChange, className }: { site: Site; moment: SunMoment; onChange: (moment: SunMoment) => void; className?: string }) {
+export function SunControl({ site, moment, onChange, onClose, className }: { site: Site; moment: SunMoment; onChange: (moment: SunMoment) => void; onClose: () => void; className?: string }) {
   const isNight = sunDirection(site, moment) === "night";
   return (
     <section aria-label="Course du soleil" className={clsx("w-72 max-w-full space-y-3 p-4 text-sm", className)}>
+      <div className="-mt-1 flex items-center justify-between">
+        <h2 className="font-semibold">Course du soleil</h2>
+        <button type="button" onClick={onClose} aria-label="Fermer la course du soleil" className="-mr-1.5 rounded-md p-1.5 text-ink-muted hover:bg-canvas hover:text-ink">
+          <X className="size-4" aria-hidden />
+        </button>
+      </div>
       {site.north === null ? (
-        <p className="text-ink-soft">Indiquez où se trouve le nord dans l&apos;onglet « Terrain » : les ombres seront alors celles du vrai soleil.</p>
+        <p className="text-ink-soft">Indiquez où se trouve le nord dans l&apos;écran « Terrain » : les ombres seront alors celles du vrai soleil.</p>
       ) : (
         <>
           <div role="group" aria-label="Jour" className="grid grid-cols-3 gap-1 rounded-lg bg-canvas p-1">

@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { createHorizonCopy, dataPanel, openPlans, planView, plansList, uploadPlans, waitForPlan, waitForSave } from "./assistant";
+import { choose, createHorizonCopy, dataPanel, goTo, openPlans, planView, plansList, uploadPlans, waitForPlan, waitForSave } from "./assistant";
 
 /** Le plan d'exemple : un T3 fictif de 9 × 7 m, dont le palier occupe un coin. Voir `scripts/build-sample-plan.mjs`. */
 const SAMPLE = path.join(process.cwd(), "docs/exemples/plan-exemple.pdf");
@@ -189,9 +189,10 @@ test("reprendre un relevé, l'abandonner, et le garder quand le plan est supprim
   // Le plan supprimé, le logement garde son tracé ; l'absence du plan est annoncée.
   await studio(page).getByRole("button", { name: "Bâtiment" }).click();
   await openPlans(page);
-  await plansList(page).getByRole("button", { name: /^Supprimer/ }).click();
+  await choose(page, "« Plan T3 »", "Supprimer");
   await plansList(page).getByRole("button", { name: "Supprimer", exact: true }).click();
   await expect(plansList(page)).toBeHidden();
+  await goTo(page, "Bâtiment");
   await dataPanel(page).getByRole("tab", { name: "Logements" }).click();
   await page.getByRole("tabpanel").getByRole("button", { name: /^A104/ }).click();
   await page.getByRole("button", { name: "Entrer dans le logement" }).click();

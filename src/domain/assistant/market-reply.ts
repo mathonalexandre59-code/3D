@@ -42,7 +42,7 @@ export function replyToMarket({ topics, place }: MarketQuestion, profile: Market
   // « Et à Lyon ? » : ne jamais répondre avec les chiffres d'une autre ville.
   if (place && !namesCommune(place, commune)) {
     return message(
-      `Je ne regarde que la commune du projet, ${communeLabel(commune)}, sans pouvoir descendre au quartier. Pour en étudier une autre, changez-la dans l'analyse de marché (bouton « Marché »).`,
+      `Je ne regarde que la commune du projet, ${communeLabel(commune)}, sans pouvoir descendre au quartier. Pour en étudier une autre, changez-la dans l'écran « Marché ».`,
     );
   }
   const metrics = computeMetrics(program);

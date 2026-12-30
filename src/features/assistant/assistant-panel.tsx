@@ -1,4 +1,4 @@
-import { ChevronRight, SendHorizontal, Trash2 } from "lucide-react";
+import { PanelLeftClose, SendHorizontal, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Notice } from "@/components/ui/notice";
 import { french } from "@/components/ui/french";
@@ -18,10 +18,9 @@ function Suggestions({ items, disabled, onChoose }: { items: string[]; disabled:
             type="button"
             disabled={disabled}
             onClick={() => onChoose(text)}
-            className="flex w-full items-center justify-between gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-left text-sm text-navy transition-colors hover:border-line-strong hover:bg-tint disabled:opacity-50"
+            className="rounded-lg bg-tint/70 px-3 py-2 text-left text-sm font-medium text-navy transition-colors hover:bg-tint disabled:opacity-50"
           >
             {text}
-            <ChevronRight className="size-4 shrink-0 text-ink-muted" aria-hidden />
           </button>
         </li>
       ))}
@@ -43,6 +42,7 @@ export function AssistantPanel({
   onShowProposal,
   onShowVariant,
   onCompare,
+  onFold,
 }: {
   brief: string;
   conversation: Conversation;
@@ -59,6 +59,8 @@ export function AssistantPanel({
   onShowProposal: () => void;
   onShowVariant: (id: string) => void;
   onCompare: () => void;
+  /** Replie la conversation, sur grand écran. */
+  onFold: () => void;
 }) {
   const { entries, examples, placeholder, pending, thinking, busy, error, isSaved, saveFailed, send, accept, acceptApart, createVariants, refuse, clear } =
     conversation;
@@ -89,7 +91,7 @@ export function AssistantPanel({
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-14 shrink-0 items-center gap-1 border-b border-line pr-2 pl-5">
+      <div className="flex h-12 shrink-0 items-center gap-0.5 border-b border-line pr-1.5 pl-4">
         <h2 className="font-display mr-auto text-base font-semibold">Assistant</h2>
         {entries.length > 0 &&
           (clearing ? (
@@ -124,22 +126,32 @@ export function AssistantPanel({
               <Trash2 className="size-4" aria-hidden />
             </button>
           ))}
+        <button
+          type="button"
+          onClick={onFold}
+          aria-label="Replier l'assistant"
+          title="Replier l'assistant"
+          className="grid size-9 place-items-center rounded-lg text-ink-muted transition-colors hover:bg-canvas hover:text-ink max-lg:hidden"
+        >
+          <PanelLeftClose className="size-[18px]" aria-hidden />
+        </button>
       </div>
 
       <div className="relative min-h-0 flex-1 overflow-y-auto px-4 py-4 text-sm leading-relaxed">
         {brief && (
-          <details className="mb-4 rounded-lg border border-line px-3 py-2">
-            <summary className="font-medium">Brief du projet</summary>
-            <p className="mt-2 whitespace-pre-line text-ink-soft">{brief}</p>
+          <details className="mb-4">
+            <summary className="w-fit cursor-pointer font-medium text-ink-soft hover:text-ink">Brief du projet</summary>
+            <p className="mt-2 border-l-2 border-line pl-3 whitespace-pre-line text-ink-soft">{brief}</p>
           </details>
         )}
-        <p className="text-ink-soft">
-          Décrivez la modification que vous voulez faire. Je prépare une proposition chiffrée, et rien ne change
-          avant votre accord.
-        </p>
-        {entries.length === 0 && <Suggestions items={examples} disabled={busy} onChoose={submit} />}
+        {entries.length === 0 && (
+          <>
+            <p className="text-ink-soft">Écrivez ce que vous voulez changer. Je le chiffre, puis vous décidez : rien ne change sans votre accord.</p>
+            <Suggestions items={examples} disabled={busy} onChoose={submit} />
+          </>
+        )}
 
-        <div ref={log} role="log" aria-label="Conversation" data-saved={isSaved} className="mt-5 space-y-4 *:scroll-my-4">
+        <div ref={log} role="log" aria-label="Conversation" data-saved={isSaved} className="space-y-4 *:scroll-my-4">
           {entries.map((entry) => {
             if (entry.kind === "user") {
               return (

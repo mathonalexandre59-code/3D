@@ -271,17 +271,20 @@ export function SiteCanvas({ site, layout, measure, stale, retreat, selection, o
         </svg>
         {north === null ? "Nord ?" : "Nord"}
       </div>
-      <ScaleBar scale={scale} />
-      <p className="pointer-events-none absolute bottom-3 left-3 hidden gap-3 rounded-lg bg-surface/90 px-2.5 py-1.5 text-[11px] text-ink-soft shadow-float sm:flex">
-        <Key color="#42526a" text="V" label="Véhicules" />
-        <Key color="#8a6a1f" text="P" label="Piétons" />
-        {(retreat.street > 0 || retreat.boundary > 0) && (
-          <span className="flex items-center gap-1.5">
-            <span className="size-3 rounded-sm bg-[#b4530a]/25" aria-hidden />
-            Retraits
-          </span>
-        )}
-      </p>
+      {/* En haut : le bas de l'écran est pris par la barre d'enregistrement. */}
+      <div className="pointer-events-none absolute top-3 left-3 flex flex-col items-start gap-2">
+        <ScaleBar scale={scale} />
+        <p className="hidden gap-3 rounded-lg bg-surface/90 px-2.5 py-1.5 text-[11px] text-ink-soft shadow-float sm:flex">
+          <Key color="#42526a" text="V" label="Véhicules" />
+          <Key color="#8a6a1f" text="P" label="Piétons" />
+          {(retreat.street > 0 || retreat.boundary > 0) && (
+            <span className="flex items-center gap-1.5">
+              <span className="size-3 rounded-sm bg-[#b4530a]/25" aria-hidden />
+              Retraits
+            </span>
+          )}
+        </p>
+      </div>
     </div>
   );
 }
@@ -312,7 +315,7 @@ function Label({ at, px, color, children }: { at: SitePoint; px: (n: number) => 
 function ScaleBar({ scale }: { scale: number }) {
   const length = [5, 10, 20, 50, 100, 200].find((n) => n * scale >= 60) ?? 200;
   return (
-    <div className="pointer-events-none absolute right-3 bottom-3 rounded-lg bg-surface/90 px-2.5 py-1.5 text-center text-[11px] text-ink-soft shadow-float">
+    <div className="rounded-lg bg-surface/90 px-2.5 py-1.5 text-center text-[11px] text-ink-soft shadow-float">
       <div className="mb-0.5 border-x border-b border-ink-soft" style={{ width: length * scale, height: 5 }} />
       {length} m
     </div>

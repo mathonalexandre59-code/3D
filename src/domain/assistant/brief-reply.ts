@@ -20,7 +20,7 @@ export interface BriefContext {
 
 /** « 4 niveaux (R+3) au plus » : assez court pour une liste. */
 const describeAssumption = (r: Requirement) => `${requirementLabel(r).toLocaleLowerCase("fr")} ${describeExpected(r)}`;
-const TOO_MANY = `Ce projet compte déjà ${MAX_SCENARIOS} scénarios, le maximum. Supprimez-en un depuis la comparaison avant d'en créer un autre.`;
+const TOO_MANY = `Ce projet compte déjà ${MAX_SCENARIOS} scénarios, le maximum. Supprimez-en un dans l'écran « Scénarios » avant d'en créer un autre.`;
 
 /** Enregistre le terrain et les consignes, ou lance l'étude. Rien n'est appliqué sans validation. */
 export function replyToBrief({ lines, note }: BriefLines, { program, scenarioNames, commune, said }: BriefContext): Reply {
@@ -58,7 +58,7 @@ export function replyToBrief({ lines, note }: BriefLines, { program, scenarioNam
   const base = start?.ok ? start.program : program;
   if (start && !start.ok && start.code !== "no_change") return message(start.message);
   if (!base.site) {
-    return message("Pour étudier ce que l'on peut construire, j'ai besoin du terrain. Donnez sa surface ou ses dimensions, ou dessinez-le dans l'onglet « Terrain ».", [
+    return message("Pour étudier ce que l'on peut construire, j'ai besoin du terrain. Donnez sa surface ou ses dimensions, ou dessinez-le dans l'écran « Terrain ».", [
       "Je dispose d'un terrain de 2 500 m². Propose-moi trois implantations",
     ]);
   }

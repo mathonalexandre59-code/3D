@@ -26,7 +26,8 @@ Utilisez un ordinateur et une version récente de Chrome ou d'Edge. `F11` met le
 ### 2. La Résidence Horizon (1 minute)
 
 Ouvrez le projet. Faites tourner la maquette avec la souris, cliquez sur un logement, puis sur **R+1** à droite.
-Revenez avec **Bâtiment**.
+Revenez avec **Tous**. En haut, montrez les six écrans du projet, de **Terrain** à **Plans** : on passe de l'un à l'autre
+d'un clic, l'assistant reste à gauche.
 
 > « C'est un projet fictif. Chaque logement de la maquette vient du programme : son type, sa surface, son étage. »
 
@@ -80,8 +81,8 @@ Remplace cinq T2 par cinq T3, conserve le nombre total de logements et répartis
 ### 7. Les variantes (2 minutes)
 
 Écrivez `Propose-moi trois variantes`, puis cliquez sur **Créer les 3 scénarios**. Le tableau compare les
-logements, les surfaces et les montants. Montrez qu'on peut choisir le scénario principal, puis cliquez sur
-**Voir la maquette**.
+logements, les surfaces et les montants. Le bouton **…** d'un scénario permet d'en faire le principal. Cliquez ensuite sur
+**Bâtiment**, en haut.
 
 ### 8. Le retour en arrière (30 secondes)
 
@@ -91,8 +92,8 @@ avec la phrase qui l'a demandée.
 ### 9. Le marché (1 minute 30)
 
 Écrivez `Quel programme construire ici ?`. L'assistant demande la commune et ouvre l'analyse : tapez `Roubaix`,
-puis choisissez-la dans la liste. Montrez les barres (votre programme face au parc social), puis une ligne « Source »,
-datée et cliquable. Cliquez ensuite sur **Quel programme construire ici ?**.
+puis choisissez-la dans la liste. Montrez les quatre chiffres et leurs sources, puis les barres (votre programme face au
+parc social) avec leur ligne « Source », datée et cliquable. Cliquez ensuite sur **Quel programme construire ici ?**.
 
 > « Il ne vous dit pas quoi construire. Il met votre programme en face de données publiques, et il cite chacune. »
 
@@ -111,7 +112,7 @@ implantations : logements, places, espaces verts, soleil. Cliquez sur **Voir en 
 
 ### 11. La conclusion (30 secondes)
 
-En bas à droite de la maquette, cliquez sur **Agrandir la maquette**. `Échap` rend les panneaux.
+Revenez sur **Bâtiment**. En bas à droite de la maquette, cliquez sur **Agrandir la maquette**. `Échap` rend les panneaux.
 
 > « La question que je vous pose : sur lequel de vos programmes aimeriez-vous l'essayer ? »
 

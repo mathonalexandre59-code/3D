@@ -2,7 +2,8 @@
 
 import { clsx } from "clsx";
 import { AlignHorizontalJustifyCenter, CornerDownRight, LocateFixed, Plus, Trash2 } from "lucide-react";
-import { useId, type ReactNode } from "react";
+import { useId, useState } from "react";
+import { Disclosure } from "@/components/ui/disclosure";
 import { MetersInput, readMeters } from "@/components/ui/meters-input";
 import { Notice } from "@/components/ui/notice";
 import { TextInput } from "@/components/ui/field";
@@ -46,7 +47,12 @@ export const SIDES = [
 ] as const;
 export const selectClass = "h-9 w-full rounded-lg border border-line-strong bg-surface px-2 text-sm text-ink";
 
-/** Tout ce qui se règle au clavier : dimensions exactes, orientation, stationnement, bâtiments, règles. */
+type Part = "plot" | "sun" | "parking" | "buildings" | "rules" | "measures";
+
+/**
+ * Tout ce qui se règle au clavier. Une seule rubrique ouverte à la fois ; les autres disent
+ * l'essentiel sur une ligne. Choisir un élément du plan ouvre la rubrique qui le règle.
+ */
 export function SitePanel({ site, ground, layout, measured, selection, latitude, communeName, onSelect, onOpenRequirements, onOpenMarket }: {
   site: Site;
   ground: GroundDraft;
@@ -69,9 +75,20 @@ export function SitePanel({ site, ground, layout, measured, selection, latitude,
   const facing = site.north === null ? null : (((Math.round((Math.atan2(-street.inward.x, street.inward.y) * 180) / Math.PI) - site.north) % 360) + 360) % 360;
   const side = facing === null ? "" : (SIDES.find(([, azimuth]) => Math.abs(azimuth - facing) < 0.6)?.[1] ?? "exact");
 
+  const broken = checks.filter((c) => c.state === "broken").length;
+  const unknown = checks.filter((c) => c.state === "unknown").length;
+
+  const [part, setPart] = useState<Part | null>(site.assumedShape ? "plot" : "rules");
+  const [lastSelection, setLastSelection] = useState(selection);
+  if (selection !== lastSelection) {
+    setLastSelection(selection);
+    if (selection) setPart(selection.type === "building" ? "buildings" : "plot");
+  }
+  const section = (id: Part) => ({ open: part === id, onToggle: (open: boolean) => setPart(open ? id : null) });
+
   return (
     <div>
-      <Section title="Parcelle">
+      <Disclosure title="Parcelle" value={rectangle ? `${formatNumber(rectangle.width)} × ${formatNumber(rectangle.depth)} m` : plural(site.outline.length, "côté")} {...section("plot")}>
         {rectangle ? (
           <div className="flex flex-wrap gap-3">
             <MetersInput label="Largeur" value={rectangle.width} min={5} max={SITE_LIMITS.maxSize} onChange={(width) => change(setEdgeLength(site, 0, width))} />
@@ -79,10 +96,6 @@ export function SitePanel({ site, ground, layout, measured, selection, latitude,
             {site.assumedShape && <AreaInput area={siteArea(site)} onChange={(area) => change(reshape(site, assumedOutline(area), true, ground.requirements))} />}
           </div>
         ) : null}
-        <p className="mt-2 text-sm">
-          <span className="font-semibold tabular-nums">{formatNumber(siteArea(site))} m²</span>
-          <span className="text-ink-muted"> · {plural(site.outline.length, "côté")}</span>
-        </p>
         {site.assumedShape && (
           <Notice className="mt-2 text-xs">Forme supposée : un rectangle de cette surface. Tapez les vraies dimensions, ou faites glisser les coins sur le plan.</Notice>
         )}
@@ -100,9 +113,9 @@ export function SitePanel({ site, ground, layout, measured, selection, latitude,
             onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
           />
         </label>
-      </Section>
+      </Disclosure>
 
-      <Section title="Orientation et soleil">
+      <Disclosure title="Orientation" value={side === "" ? "À renseigner" : side === "exact" ? `Nord à ${Math.round(site.north!)}°` : `Rue ${SIDES.find(([, azimuth]) => azimuth === side)![0]}`} {...section("sun")}>
         <label className="block text-xs font-medium text-ink-soft">
           La rue principale est située
           <select
@@ -139,9 +152,9 @@ export function SitePanel({ site, ground, layout, measured, selection, latitude,
             </>
           )}
         </p>
-      </Section>
+      </Disclosure>
 
-      <Section title="Stationnement et accès">
+      <Disclosure title="Stationnement et accès" value={measure.spacesNeeded > 0 || measure.spaces > 0 ? plural(measure.spaces, "place") : "Aucune place"} {...section("parking")}>
         <div role="radiogroup" aria-label="Stationnement" className="grid grid-cols-2 gap-1 rounded-lg bg-canvas p-1">
           {([["surface", "En surface"], ["underground", "En sous-sol"]] as const).map(([value, label]) => (
             <button
@@ -170,9 +183,9 @@ export function SitePanel({ site, ground, layout, measured, selection, latitude,
             </Action>
           </div>
         )}
-      </Section>
+      </Disclosure>
 
-      <Section title="Bâtiments">
+      <Disclosure title="Bâtiments" value={site.buildings.length} {...section("buildings")}>
         <ul className="space-y-1">
           {layout.buildings.map(({ index, levels }) => {
             const units = layout.units.filter((u) => u.building === index).length;
@@ -231,16 +244,22 @@ export function SitePanel({ site, ground, layout, measured, selection, latitude,
           </Action>
         </div>
         <p className="mt-2 text-xs text-ink-muted">Les logements du programme se répartissent entre les bâtiments : leur longueur en dépend.</p>
-      </Section>
+      </Disclosure>
 
-      <Section title="Règles d'urbanisme">
+      <Disclosure
+        title="Règles d'urbanisme"
+        value={
+          broken > 0 ? <span className="font-semibold text-warning-ink">{plural(broken, "écart")}</span> : unknown > 0 ? `${unknown} à vérifier` : checks.length > 1 ? "Respectées" : "Aucune"
+        }
+        {...section("rules")}
+      >
         <ul className="divide-y divide-line">{checks.map((check) => <CheckLine key={check.requirement.id} check={check} />)}</ul>
         <button type="button" onClick={onOpenRequirements} className="mt-2 text-sm font-semibold text-navy underline-offset-4 hover:underline">
           Modifier les consignes
         </button>
-      </Section>
+      </Disclosure>
 
-      <Section title="Mesures">
+      <Disclosure title="Mesures" value={`${formatNumber(Math.round(measure.footprint))} m² au sol`} {...section("measures")}>
         <dl className="space-y-1.5 text-sm">
           {(
             [
@@ -258,17 +277,8 @@ export function SitePanel({ site, ground, layout, measured, selection, latitude,
           ))}
         </dl>
         <p className="mt-3 text-xs text-ink-muted">Étude informatique sur les informations saisies. Elle ne remplace ni un géomètre, ni le service d&apos;urbanisme, ni un architecte.</p>
-      </Section>
+      </Disclosure>
     </div>
-  );
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section aria-label={title} className="border-b border-line px-5 py-4 last:border-b-0">
-      <h3 className="mb-2 text-sm font-semibold">{title}</h3>
-      {children}
-    </section>
   );
 }
 

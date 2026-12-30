@@ -61,7 +61,7 @@ test("transformer un T2 en T3 : variante, avant et après, enregistrement, alert
   await studio(page).getByRole("button", { name: "Bâtiment" }).click();
   await page.getByRole("button", { name: "Annuler la dernière modification" }).click();
   await expectMix(page, { T2: 10, T3: 20, T4: 10 });
-  await expect(dataPanel(page)).toContainText("Aucune alerte avec les règles du projet");
+  await expect(dataPanel(page)).toContainText("Aucune alerte dans les logements");
   expect(errors).toEqual([]);
 });
 
@@ -72,12 +72,14 @@ test("un mur porteur et une gaine indiqués ne bougent plus", async ({ page }) =
   await send(page, "Entre dans le A104");
   await tab(page, /^Analyse/).click();
   await expect(panel(page)).toContainText("Ce que l'application ne vérifie pas");
+  await panel(page).getByRole("button", { name: /^Éléments du plan/ }).click();
   const group = (name: string) => panel(page).locator("details", { hasText: name });
   await group("Murs porteurs").locator("summary").click();
   await expect(group("Murs porteurs")).toContainText("Non renseigné");
 
   const wall = await centerOf(plan(page).getByRole("button", { name: "Cloison entre Chambre 1 et Chambre 2" }));
   await page.mouse.click(wall.x, wall.y);
+  await panel(page).getByRole("button", { name: "Modifier" }).click();
   await selection(page).getByRole("button", { name: "Mur porteur" }).click();
   const bearing = plan(page).getByRole("button", { name: "Mur porteur entre Chambre 1 et Chambre 2" });
   await expect(bearing).toBeAttached();
@@ -94,12 +96,14 @@ test("un mur porteur et une gaine indiqués ne bougent plus", async ({ page }) =
   await expect(log(page)).toContainText("mur porteur");
   await expect(bearing).toBeAttached();
 
+  await studio(page).getByRole("button", { name: "Structure" }).click();
   await studio(page).getByRole("button", { name: "Indiquer une gaine technique" }).click();
   const bath = (await plan(page).getByText(/^Salle de bains\s*6,1/).last().boundingBox())!;
   await page.mouse.click(bath.x + bath.width / 2, bath.y + bath.height + 6);
   await expect(selection(page)).toContainText("Gaine technique");
   await expect(plan(page).getByRole("button", { name: /^Gaine technique/ })).toBeVisible();
   await tab(page, /^Analyse/).click();
+  await panel(page).getByRole("button", { name: /^Éléments du plan/ }).click();
   await expect(group("Murs porteurs")).toContainText("Confirmé");
   await expect(group("Gaines techniques")).toContainText("1 élément");
   await saveBar(page).getByRole("button", { name: "Enregistrer" }).click();

@@ -7,7 +7,7 @@ logements et une maquette 3D, synchronisés.
 maquette et dans les chiffres avant validation, puis on accepte ou on refuse. Un projet peut contenir
 plusieurs scénarios, proposés par l'assistant ou créés à la main, que l'on compare côte à côte avant de
 choisir le principal. Chacun a son historique. Les demandes courantes sont comprises sans IA. Des plans
-(PDF ou images) s'importent et se consultent à côté des chiffres ; leur dessin n'est jamais mesuré. On peut redessiner un
+(PDF ou images) s'importent et se consultent ; leur dessin n'est jamais mesuré. On peut redessiner un
 logement par-dessus un plan, comme sur un calque : les dimensions viennent de l'échelle et des tracés de l'utilisateur.
 Un plan fictif pour s'exercer : [docs/exemples/plan-exemple.pdf](docs/exemples/plan-exemple.pdf).
 Les consignes de départ (hauteur, retraits, espaces verts, stationnement, nombre de logements) se saisissent ou se lisent dans un

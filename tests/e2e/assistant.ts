@@ -17,6 +17,27 @@ export const proposalBar = (page: Page) => page.getByRole("region", { name: "Ape
 export const waitForSave = (page: Page) =>
   expect(page.getByRole("log", { name: "Conversation" })).toHaveAttribute("data-saved", "true");
 
+/** Les écrans d'un projet, dans la barre du haut. */
+type ScreenName = "Terrain" | "Consignes" | "Bâtiment" | "Scénarios" | "Marché" | "Plans";
+export const goTo = (page: Page, name: ScreenName) => page.getByRole("navigation", { name: "Écrans du projet" }).getByRole("button", { name, exact: true }).click();
+export const screen = (page: Page, name: ScreenName) => page.getByRole("region", { name, exact: true });
+/** Une ligne du menu « … » d'un scénario ou d'un plan. */
+export async function choose(page: Page, menu: string, item: string) {
+  await page.getByRole("button", { name: `Actions sur ${menu}` }).click();
+  await page.getByRole("group", { name: `Actions sur ${menu}` }).getByRole("button", { name: item, exact: true }).click();
+}
+
+/** Création d'un projet : passe à l'étape suivante. */
+export const nextStep = (page: Page) => page.getByRole("button", { name: /^(?:Continuer|Passer cette étape)$/ }).click();
+/** Première étape, puis le terrain laissé vide : on arrive au programme. */
+export async function startProject(page: Page, name: string, city = "Ville de test") {
+  await page.goto("/projets/nouveau");
+  await page.getByLabel("Nom du projet").fill(name);
+  await page.getByLabel("Ville").fill(city);
+  await nextStep(page);
+  await nextStep(page);
+}
+
 export async function expectMix(page: Page, mix: Record<string, number>) {
   for (const [typology, count] of Object.entries(mix)) {
     await expect(dataPanel(page).getByRole("row", { name: new RegExp(`^${typology} ${count} `) })).toBeVisible();
@@ -25,9 +46,7 @@ export async function expectMix(page: Page, mix: Record<string, number>) {
 
 /** Même programme que la Résidence Horizon, dans un projet propre à chaque test. */
 export async function createHorizonCopy(page: Page) {
-  await page.goto("/projets/nouveau");
-  await page.getByLabel("Nom du projet").fill(`Copie ${crypto.randomUUID()}`);
-  await page.getByLabel("Ville").fill("Ville de test");
+  await startProject(page, `Copie ${crypto.randomUUID()}`);
   await page.getByLabel("Nombre de niveaux").fill("3");
   for (const [type, count, area] of [["T2", "10", "47"], ["T3", "20", "65"], ["T4", "10", "82"]]) {
     await page.getByLabel(`Nombre de ${type}`).fill(count);
@@ -40,7 +59,7 @@ export async function createHorizonCopy(page: Page) {
 
 // ─────────────────────────────── Plans ───────────────────────────────
 
-export const openPlans = (page: Page) => dataPanel(page).getByRole("tab", { name: "Plans" }).click();
+export const openPlans = (page: Page) => goTo(page, "Plans");
 export const plansList = (page: Page) => page.getByRole("list", { name: "Plans du projet" });
 export const planView = (page: Page) => page.getByRole("group", { name: /^Plan « / });
 export const uploadPlans = (page: Page, files: { name: string; mimeType: string; buffer: Buffer }[]) =>

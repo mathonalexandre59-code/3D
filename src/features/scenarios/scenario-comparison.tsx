@@ -1,15 +1,19 @@
 import { clsx } from "clsx";
-import { Pencil, Trash2, X } from "lucide-react";
+import { ChevronDown, CopyPlus, MoreHorizontal, Pencil, Sparkles, Star, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { ProgramElevation } from "@/components/charts/program-elevation";
 import { Swatch } from "@/components/charts/swatch";
-import { ProsAndCons } from "@/components/ui/pros-and-cons";
+import { Button } from "@/components/ui/button";
+import { Menu, MenuItem, MenuLine } from "@/components/ui/menu";
 import { Notice } from "@/components/ui/notice";
+import { ProsAndCons } from "@/components/ui/pros-and-cons";
+import { Screen } from "@/components/ui/screen";
 import { COMPARED_FORMATS, compareAll, isDifferent, type ComparedValue } from "@/domain/changes";
 import {
   TYPOLOGIES,
   checkProgram,
   computeMetrics,
+  plural,
   type Program,
 } from "@/domain/program";
 import { checkRequirements, measureProgram } from "@/domain/requirements";
@@ -44,7 +48,7 @@ function rowsFor(programs: Program[]): ComparedValue[] {
     .sort((a, b) => position(a.key) - position(b.key));
 }
 
-/** Les scénarios côte à côte. Les écarts sont calculés par rapport au scénario principal. */
+/** L'écran « Scénarios » : côte à côte, les écarts calculés par rapport au scénario principal. */
 export function ScenarioComparison({
   scenarios,
   busy,
@@ -55,7 +59,8 @@ export function ScenarioComparison({
   onSetMain,
   onRename,
   onDelete,
-  onClose,
+  onDuplicate,
+  onAsk,
 }: {
   scenarios: ComparedScenario[];
   busy: boolean;
@@ -68,8 +73,12 @@ export function ScenarioComparison({
   /** Renvoient vrai si l'opération a réussi. */
   onRename: (id: string, name: string) => Promise<boolean>;
   onDelete: (id: string) => Promise<boolean>;
-  onClose: () => void;
+  /** `null` si le projet a déjà le nombre maximal de scénarios. */
+  onDuplicate: (() => void) | null;
+  /** Pose une question à l'assistant. */
+  onAsk: (text: string) => void;
 }) {
+  const [showsAll, setShowsAll] = useState(false);
   const rows = rowsFor(scenarios.map((s) => s.program));
   const reference = Math.max(0, scenarios.findIndex((s) => s.isMain));
   const warnings = scenarios.map((s) => checkProgram(computeMetrics(s.program)).length);
@@ -77,130 +86,151 @@ export function ScenarioComparison({
   const activeName = scenarios.find((s) => s.isActive)?.name ?? "";
   const checks = scenarios.map((s) => (s.program.site || s.program.requirements.length > 0 ? checkRequirements(measureProgram(s.program)) : null));
   const hasEconomics = rows.some((r) => r.unit === "euro");
+  const single = scenarios.length === 1;
+  // D'abord l'essentiel et ce qui distingue les scénarios ; le reste, à la demande.
+  const isKey = (r: (typeof rows)[number]) => r.key === "total" || r.key === "area" || isDifferent(r);
+  const [different, identical] = single ? [rows, []] : [rows.filter(isKey), rows.filter((r) => !isKey(r))];
+  const shownRows = showsAll ? [...different, ...identical] : different;
+  const head = "sticky left-0 z-10 border-b border-line bg-surface py-2.5 pr-2 pl-5 text-left align-top font-normal text-ink-soft sm:pl-7";
+  const cell = (i: number) => clsx("border-b border-line px-3 py-2.5 align-top", scenarios[i].isActive && !single && "bg-tint/50");
 
   return (
-    <section aria-label="Comparaison des scénarios" className="flex h-full flex-col bg-surface">
-      <div className="flex min-h-12 shrink-0 items-center gap-3 border-b border-line py-1.5 pr-2 pl-5">
-        <h2 className="font-display text-base font-semibold">Comparaison</h2>
-        {scenarios.length > 1 && (
-          <p className="hidden text-sm text-ink-soft md:block">Écarts par rapport à « {scenarios[reference].name} »</p>
-        )}
-        <button
-          type="button"
-          onClick={onClose}
-          className="ml-auto flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-navy transition-colors hover:bg-tint"
-        >
-          <X className="size-4" aria-hidden />
-          Voir la maquette
-        </button>
-      </div>
+    <Screen
+      title="Scénarios"
+      lead={single ? "Créez plusieurs versions de votre projet, puis comparez-les ici." : `Écarts calculés par rapport à « ${scenarios[reference].name} ».`}
+      className="overflow-auto"
+      actions={
+        <div className="flex flex-wrap gap-2">
+          <Button variant={single ? "secondary" : "primary"} disabled={busy || !onDuplicate} title={onDuplicate ? undefined : "Le projet a déjà le nombre maximal de scénarios"} onClick={() => onDuplicate?.()}>
+            <CopyPlus className="size-4" aria-hidden />
+            Dupliquer « {activeName} »
+          </Button>
+          {single && (
+            <Button disabled={busy} onClick={() => onAsk("Propose trois variantes")}>
+              <Sparkles className="size-4" aria-hidden />
+              Proposer trois variantes
+            </Button>
+          )}
+        </div>
+      }
+    >
       {error && (
-        <div className="px-5 pt-3">
+        <div className="px-5 pb-3 sm:px-7">
           <Notice tone="error">{error}</Notice>
         </div>
       )}
-
-      <div className="relative min-h-0 flex-1 overflow-auto">
-        <table className="w-full border-separate border-spacing-0 text-sm tabular-nums">
-          <caption className="sr-only">Comparaison des scénarios du projet</caption>
-          <thead>
+      <table className={clsx("border-separate border-spacing-0 text-sm tabular-nums", single ? "w-full max-w-xl" : "w-full")}>
+        <caption className="sr-only">Comparaison des scénarios du projet</caption>
+        <thead>
+          <tr>
+            <td className="sticky left-0 z-10 w-32 min-w-28 border-b border-line bg-surface sm:w-44 sm:min-w-44" />
+            {scenarios.map((s, i) => (
+              <th key={s.id} scope="col" aria-label={s.name} style={{ width: `${84 / scenarios.length}%` }} className={clsx(cell(i), "min-w-44 pt-3 pb-3.5 text-left font-normal", s.isActive && !single && "rounded-t-xl")}>
+                {s.program.site ? <SiteThumbnail program={s.program} height={150} /> : <ProgramElevation program={s.program} height={hasSites ? 150 : 84} />}
+                <ColumnHeader
+                  scenario={s}
+                  busy={busy}
+                  onOpen={() => (s.isProposal ? onPreview(s.id) : onOpen(s.id))}
+                  onApply={s.isProposal && onApply ? () => onApply(s.id) : null}
+                  activeName={activeName}
+                  onSetMain={() => onSetMain(s.id)}
+                  onRename={(name) => onRename(s.id, name)}
+                  onDelete={() => onDelete(s.id)}
+                />
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {scenarios.some((s) => s.pros.length + s.cons.length > 0) && (
             <tr>
-              <td className="sticky left-0 z-10 w-32 min-w-28 border-b border-line bg-surface sm:w-40 sm:min-w-40" />
-              {scenarios.map((s) => (
-                <th
-                  key={s.id}
-                  scope="col"
-                  aria-label={s.name}
-                  style={{ width: `${84 / scenarios.length}%` }}
-                  className={clsx("min-w-44 border-b border-line px-3 pt-4 pb-3 text-left align-top font-normal", s.isActive && "bg-tint/60")}
-                >
-                  {s.program.site ? <SiteThumbnail program={s.program} height={168} /> : <ProgramElevation program={s.program} height={hasSites ? 168 : 84} />}
-                  <ColumnHeader
-                    scenario={s}
-                    busy={busy}
-                    onOpen={() => (s.isProposal ? onPreview(s.id) : onOpen(s.id))}
-                    onApply={s.isProposal && onApply ? () => onApply(s.id) : null}
-                    activeName={activeName}
-                    onSetMain={() => onSetMain(s.id)}
-                    onRename={(name) => onRename(s.id, name)}
-                    onDelete={() => onDelete(s.id)}
-                  />
-                </th>
+              <th scope="row" className={head}>Points forts et limites</th>
+              {scenarios.map((s, i) => (
+                <td key={s.id} className={clsx(cell(i), "pt-0.5")}>
+                  {s.pros.length + s.cons.length > 0 ? <ProsAndCons {...s} /> : <span className="mt-2 block text-ink-soft">–</span>}
+                </td>
               ))}
             </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => {
-              const typology = TYPOLOGIES.find((t) => t === row.key);
-              const differs = isDifferent(row);
-              const base = row.values[reference];
-              return (
-                <tr key={row.key}>
-                  <th scope="row" className="sticky left-0 z-10 border-b border-line bg-surface py-2.5 pr-2 pl-5 text-left align-top font-normal text-ink-soft">
-                    <span className="flex items-center gap-2">
-                      {typology && <Swatch typology={typology} />}
-                      {row.label}
-                    </span>
-                  </th>
-                  {row.values.map((value, i) => (
-                    <td key={scenarios[i].id} className={clsx("border-b border-line px-3 py-2.5 align-top whitespace-nowrap", scenarios[i].isActive && "bg-tint/60")}>
-                      <span className={differs ? "font-semibold" : "text-ink-soft"}>{value === null ? "–" : COMPARED_FORMATS[row.unit](value)}</span>
-                      {i !== reference && value !== null && base !== null && value !== base && (
-                        <span className="ml-1.5 text-xs text-ink-muted">{signed(value - base, row.unit)}</span>
-                      )}
-                    </td>
-                  ))}
-                </tr>
-              );
-            })}
-            {checks.some(Boolean) && (
-              <tr>
-                <th scope="row" className="sticky left-0 z-10 border-b border-line bg-surface py-2.5 pr-2 pl-5 text-left align-top font-normal text-ink-soft">
-                  Consignes
-                </th>
-                {checks.map((list, i) => {
-                  const broken = list?.filter((c) => c.state === "broken") ?? [];
-                  return (
-                    <td key={scenarios[i].id} className={clsx("border-b border-line px-3 py-2.5 align-top", scenarios[i].isActive && "bg-tint/60")}>
-                      {!list ? (
-                        <span className="text-ink-soft">–</span>
-                      ) : broken.length === 0 ? (
-                        <span className="text-ink-soft">Toutes respectées</span>
-                      ) : (
-                        <ul className="space-y-1">
-                          {broken.map((check) => (
-                            <li key={check.requirement.id} className="flex gap-1.5">
-                              <StateIcon check={check} className="mt-0.5" />
-                              <span>
-                                {check.label}, <span className="font-semibold">{check.actual}</span>
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </td>
-                  );
-                })}
-              </tr>
-            )}
+          )}
+          {checks.some(Boolean) && (
             <tr>
-              <th scope="row" className="sticky left-0 z-10 bg-surface py-2.5 pr-2 pl-5 text-left align-top font-normal text-ink-soft">
-                Points de vigilance
-              </th>
+              <th scope="row" className={head}>Consignes</th>
+              {checks.map((list, i) => {
+                const broken = list?.filter((c) => c.state === "broken") ?? [];
+                return (
+                  <td key={scenarios[i].id} className={cell(i)}>
+                    {!list ? (
+                      <span className="text-ink-soft">–</span>
+                    ) : broken.length === 0 ? (
+                      <span className="text-ink-soft">Toutes respectées</span>
+                    ) : (
+                      <ul className="space-y-1">
+                        {broken.map((check) => (
+                          <li key={check.requirement.id} className="flex gap-1.5">
+                            <StateIcon check={check} className="mt-0.5" />
+                            <span>
+                              {check.label}, <span className="font-semibold">{check.actual}</span>
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </td>
+                );
+              })}
+            </tr>
+          )}
+          {shownRows.map((row) => {
+            const typology = TYPOLOGIES.find((t) => t === row.key);
+            const differs = isDifferent(row);
+            const base = row.values[reference];
+            return (
+              <tr key={row.key}>
+                <th scope="row" className={head}>
+                  <span className="flex items-center gap-2">
+                    {typology && <Swatch typology={typology} />}
+                    {row.label}
+                  </span>
+                </th>
+                {row.values.map((value, i) => (
+                  <td key={scenarios[i].id} className={clsx(cell(i), "whitespace-nowrap")}>
+                    <span className={differs || single ? "font-semibold" : "text-ink-soft"}>{value === null ? "–" : COMPARED_FORMATS[row.unit](value)}</span>
+                    {i !== reference && value !== null && base !== null && value !== base && (
+                      <span className="ml-1.5 text-xs text-ink-muted">{signed(value - base, row.unit)}</span>
+                    )}
+                  </td>
+                ))}
+              </tr>
+            );
+          })}
+          {warnings.some((count) => count > 0) && (
+            <tr>
+              <th scope="row" className={head}>Points de vigilance</th>
               {warnings.map((count, i) => (
-                <td key={scenarios[i].id} className={clsx("px-3 py-2.5 align-top", scenarios[i].isActive && "bg-tint/60", count === 0 ? "text-ink-soft" : "font-semibold")}>
+                <td key={scenarios[i].id} className={clsx(cell(i), count === 0 ? "text-ink-soft" : "font-semibold")}>
                   {count === 0 ? "Aucun" : count}
                 </td>
               ))}
             </tr>
-          </tbody>
-        </table>
-        <p className="sticky left-0 max-w-xl px-5 py-4 text-xs leading-relaxed text-ink-muted">
-          Tous les chiffres sont recalculés à partir de chaque programme.
-          {!hasEconomics && " Le prix au m² et le budget ne sont pas renseignés : ce projet ne peut pas être comparé sur les montants."}
-        </p>
-      </div>
-    </section>
+          )}
+        </tbody>
+      </table>
+      {identical.length > 0 && (
+        <button
+          type="button"
+          aria-expanded={showsAll}
+          onClick={() => setShowsAll(!showsAll)}
+          className="sticky left-0 ml-3 flex items-center gap-1.5 rounded-lg px-2 py-3 text-sm font-semibold text-navy hover:underline sm:ml-5"
+        >
+          {showsAll ? "Masquer les données identiques" : plural(identical.length, "donnée identique", "données identiques")}
+          <ChevronDown className={clsx("size-4", showsAll && "rotate-180")} aria-hidden />
+        </button>
+      )}
+      <p className="sticky left-0 max-w-xl px-5 pt-3 pb-6 text-xs leading-relaxed text-ink-muted sm:px-7">
+        Chiffres recalculés à partir de chaque programme.
+        {!hasEconomics && !single && " Sans prix au m² ni budget, les montants ne peuvent pas être comparés."}
+      </p>
+    </Screen>
   );
 }
 
@@ -226,7 +256,6 @@ function ColumnHeader({
   const { name, isMain, isActive, isProposal, note } = scenario;
   const [mode, setMode] = useState<"view" | "rename" | "delete">("view");
   const link = "text-sm font-semibold text-navy underline-offset-4 hover:underline disabled:opacity-50";
-  const icon = "grid size-8 place-items-center rounded-lg text-ink-muted transition-colors hover:bg-canvas hover:text-ink disabled:opacity-50";
 
   if (mode === "rename") {
     return (
@@ -258,16 +287,59 @@ function ColumnHeader({
 
   return (
     <div className="mt-3">
-      <p className="text-[15px] leading-tight font-semibold break-words">{name}</p>
-      <p className="mt-0.5 min-h-4 text-xs text-ink-muted">
-        {isProposal ? "Proposition" : isMain && <span className="font-medium text-good">Scénario principal</span>}
-        {(isProposal || isMain) && note && " · "}
-        {note}
-      </p>
+      <div className="flex items-start gap-1">
+        <div className="min-w-0 flex-1">
+          <p className="text-[15px] leading-tight font-semibold break-words">{name}</p>
+          <p className="mt-0.5 min-h-4 text-xs text-ink-muted">
+            {isProposal ? "Proposition" : isMain && <span className="font-medium text-good">Scénario principal</span>}
+            {(isProposal || isMain) && note && ", "}
+            {note}
+          </p>
+        </div>
+        {!isProposal && mode === "view" && (
+          <Menu
+            label={`Actions sur ${name}`}
+            triggerClassName="-mt-1 grid size-8 place-items-center rounded-lg text-ink-muted transition-colors hover:bg-canvas hover:text-ink"
+            className="top-full right-0 mt-1 w-56"
+            trigger={() => (
+              <>
+                <MoreHorizontal className="size-5" aria-hidden />
+                <span className="sr-only">Actions sur {name}</span>
+              </>
+            )}
+          >
+            {(close) => (
+              <>
+                <MenuItem icon={Pencil} disabled={busy} onClick={() => setMode("rename")}>
+                  Renommer
+                </MenuItem>
+                {!isMain && (
+                  <>
+                    <MenuItem
+                      icon={Star}
+                      disabled={busy}
+                      onClick={() => {
+                        close();
+                        onSetMain();
+                      }}
+                    >
+                      Définir comme principal
+                    </MenuItem>
+                    <MenuLine />
+                    <MenuItem icon={Trash2} danger disabled={busy} onClick={() => setMode("delete")}>
+                      Supprimer
+                    </MenuItem>
+                  </>
+                )}
+              </>
+            )}
+          </Menu>
+        )}
+      </div>
       {mode === "delete" ? (
-        <div className="mt-2">
-          <p className="text-xs leading-relaxed text-ink-soft">Supprimer ce scénario et tout son historique ?</p>
-          <div className="mt-1.5 flex gap-3">
+        <div className="mt-2 rounded-lg bg-danger-tint p-3">
+          <p className="text-xs leading-relaxed">Supprimer ce scénario et tout son historique ?</p>
+          <div className="mt-1.5 flex gap-4">
             <button type="button" disabled={busy} onClick={() => void onDelete().then((done) => !done && setMode("view"))} className={clsx(link, "text-danger")}>
               Supprimer
             </button>
@@ -275,39 +347,22 @@ function ColumnHeader({
           </div>
         </div>
       ) : (
-        <div className="mt-2 flex min-h-8 items-center gap-1">
+        <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5">
           {isActive ? (
-            <span className="mr-auto text-sm text-ink-soft">Affiché</span>
+            <span className="flex h-8 items-center text-sm text-ink-soft">Affiché</span>
           ) : (
-            <button type="button" disabled={busy} onClick={onOpen} className={clsx(link, "mr-auto")}>
+            <Button variant="secondary" className="h-8 px-3" disabled={busy} onClick={onOpen}>
               {isProposal ? "Voir en 3D" : "Ouvrir"}
               <span className="sr-only"> {name}</span>
-            </button>
+            </Button>
           )}
-          {!isProposal && (
-            <button type="button" disabled={busy} onClick={() => setMode("rename")} aria-label={`Renommer ${name}`} title="Renommer" className={icon}>
-              <Pencil className="size-3.5" aria-hidden />
-            </button>
-          )}
-          {!isProposal && !isMain && (
-            <button type="button" disabled={busy} onClick={() => setMode("delete")} aria-label={`Supprimer ${name}`} title="Supprimer" className={icon}>
-              <Trash2 className="size-3.5" aria-hidden />
+          {onApply && (
+            <button type="button" disabled={busy} onClick={onApply} className={clsx(link, "text-left")}>
+              Appliquer à « {activeName} »
+              <span className="sr-only"> : {name}</span>
             </button>
           )}
         </div>
-      )}
-      {onApply && (
-        <button type="button" disabled={busy} onClick={onApply} className={clsx(link, "text-left")}>
-          Appliquer à « {activeName} »
-          <span className="sr-only"> : {name}</span>
-        </button>
-      )}
-      <ProsAndCons {...scenario} />
-      {!isProposal && !isMain && mode === "view" && (
-        <button type="button" disabled={busy} onClick={onSetMain} className={clsx(link, "text-left")}>
-          Définir comme principal
-          <span className="sr-only"> : {name}</span>
-        </button>
       )}
     </div>
   );

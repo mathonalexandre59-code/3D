@@ -4,6 +4,7 @@ import { after } from "next/server";
 import { cache } from "react";
 import { mainScenarioOf } from "@/domain/projects";
 import { Workspace } from "@/features/workspace/workspace";
+import { placeOf } from "@/features/workspace/workspace-nav";
 import { aiConfig } from "@/server/ai/config";
 import { requireSession } from "@/server/auth/session";
 import { projectDocuments } from "@/server/documents";
@@ -22,7 +23,7 @@ export async function generateMetadata({ params }: PageProps<"/projets/[id]">): 
 }
 
 export default async function ProjectPage({ params, searchParams }: PageProps<"/projets/[id]">) {
-  const [{ id }, { scenario: wanted, plan, logement, marche, terrain, consignes, comparer }] = await Promise.all([params, searchParams]);
+  const [{ id }, { scenario: wanted, plan, logement, ecran }] = await Promise.all([params, searchParams]);
   const project = await loadProject(id);
   if (!project) notFound();
 
@@ -51,7 +52,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
       history={await repository.history(id, active.id)}
       documents={documents}
       documentId={documents.find((d) => d.id === plan)?.id ?? null}
-      screen={marche === "1" ? "market" : terrain === "1" ? "site" : consignes === "1" ? "requirements" : comparer === "1" ? "comparison" : null}
+      place={placeOf(ecran)}
       unitId={typeof logement === "string" ? logement : null}
       market={market || null}
       conversation={conversation}

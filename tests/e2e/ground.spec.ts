@@ -1,14 +1,15 @@
 import { expect, test, type Page } from "@playwright/test";
 import { pdfFile } from "../files";
-import { createHorizonCopy, dataPanel, openPlans, plansList, proposalBar, send, uploadPlans, waitForSave } from "./assistant";
+import { createHorizonCopy, dataPanel, goTo, nextStep, openPlans, proposalBar, screen, send, uploadPlans, waitForPlan, waitForSave } from "./assistant";
 
-const land = (page: Page) => page.getByRole("region", { name: "Terrain", exact: true });
-const rules = (page: Page) => page.getByRole("region", { name: "Consignes", exact: true });
-const comparison = (page: Page) => page.getByRole("region", { name: "Comparaison des scénarios" });
+const land = (page: Page) => screen(page, "Terrain");
+const rules = (page: Page) => screen(page, "Consignes");
+const comparison = (page: Page) => screen(page, "Scénarios");
 const conversation = (page: Page) => page.getByRole("log", { name: "Conversation" });
-const open = (page: Page, screen: "Terrain" | "Consignes") => page.getByRole("banner").getByRole("button", { name: screen, exact: true }).click();
 /** La ligne d'une consigne, par son nom. */
-const rule = (page: Page, name: string) => rules(page).getByRole("listitem").filter({ hasText: name });
+const rule = (page: Page, name: string) => rules(page).getByRole("listitem").filter({ has: page.getByRole("button", { name: new RegExp(name) }) });
+/** Ouvre le détail d'une consigne : sa source, son importance, ses actions. */
+const openRule = (page: Page, name: string) => rule(page, name).getByRole("button", { name: new RegExp(name) }).click();
 
 /** Un extrait de règlement inventé pour l'essai. */
 const RULEBOOK = {
@@ -22,20 +23,19 @@ const RULEBOOK = {
 
 test("part d'un terrain : trois implantations calculées, créées et comparées", async ({ page }) => {
   await page.goto("/projets/nouveau");
-  await page.getByRole("button", { name: /Partir d'un terrain/ }).click();
   await page.getByLabel("Nom du projet").fill(`Terrain ${crypto.randomUUID()}`);
   await page.getByLabel("Ville").fill("Lille");
   await page.getByRole("option", { name: /^Lille/ }).first().click();
 
-  const create = page.getByRole("button", { name: "Étudier le terrain et créer le projet" });
-  await create.click();
-  await expect(page.getByText("Indiquez la surface ou les dimensions du terrain.")).toBeVisible();
+  await nextStep(page);
   await page.getByLabel("Surface (m²)").fill("2 500");
   await page.getByLabel("Rue principale").selectOption({ label: "au sud du terrain" });
   await expect(page.getByRole("img", { name: "Terrain de 2 500 m²" })).toBeVisible();
-  await create.click();
+  await nextStep(page);
+  await expect(page.getByLabel("À déterminer par l'étude")).toBeChecked();
+  await page.getByRole("button", { name: "Étudier le terrain et créer le projet" }).click();
 
-  await expect(page).toHaveURL(/comparer=1/);
+  await expect(page).toHaveURL(/ecran=scenarios/);
   await expect(comparison(page).getByRole("columnheader", { name: /^Scénario/ })).toHaveCount(3);
   await expect(comparison(page).getByText("Toutes respectées")).toHaveCount(3);
   await expect(conversation(page)).toContainText("J'ai cherché ce que l'on peut construire sur votre terrain. 3 scénarios sont créés");
@@ -43,8 +43,8 @@ test("part d'un terrain : trois implantations calculées, créées et comparées
 
   // Un scénario s'ouvre en 3D, et tout y reste modifiable.
   await comparison(page).getByRole("button", { name: /^Ouvrir/ }).first().click();
-  await expect(page.getByText("Implantation et volumétrie indicatives", { exact: false })).toBeVisible();
-  await expect(dataPanel(page).getByText("6 consignes", { exact: false }).or(dataPanel(page).getByText("7 consignes", { exact: false }))).toBeVisible();
+  await expect(page.getByText("Maquette indicative. Places et voies", { exact: false })).toBeVisible();
+  await expect(dataPanel(page).getByRole("button", { name: /^[67] consignes respectées$/ })).toBeVisible();
   await expect(page).toHaveURL(/scenario=/);
   await page.reload();
   await expect(page.getByRole("banner")).toContainText("Scénario B");
@@ -62,15 +62,18 @@ test("les consignes du brief remplissent le projet, puis encadrent les modificat
 
   await expect(page.getByLabel("Ville")).toHaveValue("Lille");
   await expect(page.getByText("Commune reconnue", { exact: false })).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "Nombre de T3" })).toHaveValue("12");
+  await nextStep(page);
   await expect(page.getByLabel("Hauteur maximale (m)")).toHaveValue("10");
   await expect(page.getByLabel("Largeur sur rue (m)")).toHaveValue("45");
+  await nextStep(page);
+  await expect(page.getByRole("textbox", { name: "Nombre de T3" })).toHaveValue("12");
   await page.getByRole("button", { name: "Créer le projet" }).click();
 
   // Le programme est posé sur le terrain, avec l'écran « Terrain » pour le vérifier.
   await expect(land(page)).toBeVisible();
   await expect(conversation(page)).toContainText("J'ai cherché où poser vos 20 logements");
-  await open(page, "Consignes");
+  await goTo(page, "Consignes");
+  await openRule(page, "Hauteur des bâtiments");
   await expect(rule(page, "Hauteur des bâtiments")).toContainText("Brief de départ");
   await expect(rule(page, "Hauteur des bâtiments")).toContainText("« Hauteur maximale 10 m »");
   await expect(rules(page).getByRole("list", { name: "Bilan" })).not.toContainText("écart");
@@ -81,9 +84,9 @@ test("les consignes du brief remplissent le projet, puis encadrent les modificat
   await expect(proposalBar(page)).toBeHidden();
 
   // Devenue un simple souhait, elle laisse faire et signale l'écart.
-  await rules(page).getByLabel("Importance : Hauteur des bâtiments").selectOption("wish");
-  await rules(page).getByRole("button", { name: "Enregistrer les consignes" }).click();
-  await expect(rules(page).getByText("Modifications non enregistrées")).toBeHidden();
+  await rule(page, "Hauteur des bâtiments").getByRole("radio", { name: "Souhait" }).click();
+  await rules(page).getByRole("button", { name: "Enregistrer" }).click();
+  await expect(rules(page).getByText("Consignes modifiées")).toBeHidden();
   await send(page, "Ajoute un étage");
   await expect(proposalBar(page)).toBeVisible();
 });
@@ -92,9 +95,9 @@ test("tire des consignes d'un PDF importé, avec la page d'origine", async ({ pa
   await createHorizonCopy(page);
   await openPlans(page);
   await uploadPlans(page, [RULEBOOK]);
-  await expect(plansList(page).getByRole("listitem")).toHaveCount(1);
+  await waitForPlan(page, "Essai zone U1");
 
-  await open(page, "Consignes");
+  await goTo(page, "Consignes");
   await rules(page).getByRole("button", { name: "Lire un texte ou un PDF" }).click();
   await rules(page).getByRole("button", { name: "Essai zone U1" }).click();
   await expect(rules(page).getByRole("checkbox", { name: /^Retrait par rapport à la rue : au moins 5 m/ })).toBeChecked();
@@ -105,17 +108,19 @@ test("tire des consignes d'un PDF importé, avec la page d'origine", async ({ pa
   await rules(page).getByRole("button", { name: "Reprendre 3 lignes cochées" }).click();
 
   await expect(rules(page)).toContainText("3 consignes reprises");
+  await openRule(page, "Hauteur des bâtiments");
   await expect(rule(page, "Hauteur des bâtiments")).toContainText("Essai zone U1, p. 2");
-  await expect(rule(page, "Retrait par rapport à la rue")).toContainText("Renseigner le terrain");
-  await rules(page).getByRole("button", { name: "Enregistrer les consignes" }).click();
-  await expect(rules(page).getByText("Modifications non enregistrées")).toBeHidden();
+  await expect(rule(page, "Retrait par rapport à la rue")).toContainText("Terrain à renseigner");
+  await rules(page).getByRole("button", { name: "Enregistrer" }).click();
+  await expect(rules(page).getByText("Consignes modifiées")).toBeHidden();
   await waitForSave(page);
   await page.reload();
   await expect(rule(page, "Hauteur des bâtiments")).toContainText("11 m au plus");
 
   // Rien n'est perdu sans prévenir : on peut aussi revenir en arrière.
-  await rules(page).getByRole("button", { name: "Retirer : Hauteur des bâtiments" }).click();
-  await expect(rules(page).getByText("Modifications non enregistrées")).toBeVisible();
+  await openRule(page, "Hauteur des bâtiments");
+  await rule(page, "Hauteur des bâtiments").getByRole("button", { name: "Retirer" }).click();
+  await expect(rules(page).getByText("Consignes modifiées")).toBeVisible();
   await page.getByRole("link", { name: "Retour aux projets" }).click();
   await page.getByRole("button", { name: "Rester ici" }).click();
   await rules(page).getByRole("button", { name: "Abandonner" }).click();
@@ -126,7 +131,7 @@ test("tire des consignes d'un PDF importé, avec la page d'origine", async ({ pa
 
 test("dessine le terrain, l'étudie, et applique une implantation au scénario", async ({ page }) => {
   await createHorizonCopy(page);
-  await open(page, "Terrain");
+  await goTo(page, "Terrain");
   await land(page).getByLabel("Surface du terrain (m²)").fill("3 000");
   await land(page).getByRole("button", { name: "Dessiner ce terrain" }).first().click();
   await expect(land(page)).toContainText("Forme supposée");
@@ -142,8 +147,9 @@ test("dessine le terrain, l'étudie, et applique une implantation au scénario",
   await expect(land(page)).not.toContainText("3 200 m²");
   await land(page).getByRole("button", { name: "Annuler le dernier geste" }).click();
   await expect(land(page)).toContainText("3 200 m²");
+  await land(page).getByRole("button", { name: /^Orientation/ }).click();
   await land(page).getByLabel("La rue principale est située").selectOption({ label: "au sud du terrain" });
-  await expect(land(page)).toContainText("Compléter les règles manquantes par des hypothèses de travail");
+  await expect(land(page)).toContainText("Hypothèses de travail pour les règles manquantes");
 
   await land(page).getByRole("button", { name: "Étudier le terrain" }).click();
   await expect(comparison(page).getByRole("columnheader", { name: /^Scénario/ })).toHaveCount(4);
@@ -151,12 +157,11 @@ test("dessine le terrain, l'étudie, et applique une implantation au scénario",
   await comparison(page).getByRole("button", { name: /^Appliquer à « Scénario A »/ }).first().click();
   await expect(conversation(page)).toContainText("est appliqué à « Scénario A »");
   await expect(dataPanel(page)).toContainText("consignes respectées");
-  await expect(dataPanel(page).getByRole("img", { name: /^Plan du terrain/ })).toBeVisible();
 
   // Le terrain et ses hypothèses, puis l'implantation : deux versions, donc deux annulations possibles.
   await expect(page.getByRole("banner")).toContainText("Version 3");
-  await open(page, "Consignes");
-  await expect(rules(page).getByText("Hypothèse de travail").first()).toBeVisible();
+  await goTo(page, "Consignes");
+  await expect(rules(page).getByText("Hypothèse", { exact: true }).first()).toBeVisible();
 });
 
 test("répond à la demande du cahier des charges, terrain et trois scénarios", async ({ page }) => {
@@ -166,7 +171,7 @@ test("répond à la demande du cahier des charges, terrain et trois scénarios",
   await expect(conversation(page)).toContainText("logement");
   await conversation(page).getByRole("button", { name: /^Voir/ }).first().click();
   await expect(proposalBar(page)).toBeVisible();
-  await expect(page.getByText("Implantation et volumétrie indicatives", { exact: false })).toBeVisible();
+  await expect(page.getByText("Maquette indicative. Places et voies", { exact: false })).toBeVisible();
   await conversation(page).getByRole("button", { name: /^Créer/ }).click();
   await expect(conversation(page)).toContainText("3 scénarios créés");
   await waitForSave(page);

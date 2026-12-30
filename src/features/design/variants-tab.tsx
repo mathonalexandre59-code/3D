@@ -21,7 +21,7 @@ const GOALS: [label: string, goal: Goal][] = [
   ["Cuisine autrement", { kind: "kitchen" }],
   ["Salle de bains autrement", { kind: "bathroom" }],
 ];
-const chip = "rounded-lg border border-line px-2.5 py-1.5 text-left text-xs font-semibold text-ink-soft transition-colors hover:border-navy/40 hover:bg-tint hover:text-navy";
+const chip = "rounded-lg bg-tint/70 px-3 py-2 text-left text-sm font-medium text-navy transition-colors hover:bg-tint";
 
 /** Cherche des plans meilleurs, les montre côte à côte, et laisse choisir. */
 export function VariantsTab({ studio, onShowPlan }: { studio: OpenStudio; onShowPlan: () => void }) {
@@ -37,9 +37,6 @@ export function VariantsTab({ studio, onShowPlan }: { studio: OpenStudio; onShow
     return (
       <div className="px-5 py-4">
         <h3 className="text-sm font-semibold">Que voulez-vous améliorer ?</h3>
-        <p className="mt-1 text-xs text-ink-muted">
-          L&apos;application essaie de vraies modifications, écarte celles que vos règles interdisent et mesure les autres. Aucun appel payant.
-        </p>
         <div className="mt-3 flex flex-wrap gap-2">
           {GOALS.map(([label, goal]) => (
             <button key={label} type="button" onClick={() => search(goal)} className={chip}>
@@ -55,6 +52,9 @@ export function VariantsTab({ studio, onShowPlan }: { studio: OpenStudio; onShow
             </button>
           ))}
         </div>
+        <p className="mt-5 text-xs leading-relaxed text-ink-muted">
+          L&apos;application essaie de vraies modifications, écarte celles que vos règles interdisent et mesure les autres. C&apos;est gratuit.
+        </p>
         <p role="status" className={clsx(message && "mt-4 rounded-lg bg-warning-tint px-3 py-2.5 text-sm text-warning-ink")}>
           {message}
         </p>
@@ -71,7 +71,7 @@ export function VariantsTab({ studio, onShowPlan }: { studio: OpenStudio; onShow
           Autre demande
         </Action>
       </div>
-      <p className="mt-1 text-xs text-ink-muted">Regardez-les en plan, en maquette et en visite. Rien n&apos;est enregistré avant votre clic sur « Enregistrer ».</p>
+      <p className="mt-1 text-xs text-ink-muted">Rien n&apos;est enregistré avant votre clic sur « Enregistrer ».</p>
       <ol className="mt-3 space-y-3">
         {variants.map((variant, i) => (
           <VariantCard

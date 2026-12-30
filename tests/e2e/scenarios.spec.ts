@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { createHorizonCopy, dataPanel, expectMix, proposalBar, send, waitForSave } from "./assistant";
+import { choose, createHorizonCopy, dataPanel, expectMix, goTo, proposalBar, screen, send, waitForSave } from "./assistant";
 
-const comparison = (page: Page) => page.getByRole("region", { name: "Comparaison des scénarios" });
+const comparison = (page: Page) => screen(page, "Scénarios");
 const row = (page: Page, name: string) => comparison(page).getByRole("row", { name: new RegExp(`^${name} `) });
 const banner = (page: Page) => page.getByRole("banner");
 const log = (page: Page) => page.getByRole("log", { name: "Conversation" });
@@ -26,14 +26,13 @@ test("trois variantes : voir, choisir, comparer, retenir la principale", async (
   await expect(row(page, "Logements")).toContainText(/40.*40.*40.*40/);
   await expect(row(page, "T3")).toContainText(/20.*25\+5.*15−5.*15−5/);
   await expect(row(page, "Surface habitable")).toContainText(/2\s590 m².*2\s680 m²\+90 m².*2\s675 m².*2\s500 m²/);
-  await expect(comparison(page)).toContainText("Le prix au m² et le budget ne sont pas renseignés");
+  await expect(comparison(page)).toContainText("Sans prix au m² ni budget");
 
   // Regarder une variante : maquette et chiffres suivent, rien n'est enregistré.
   await variants(page).getByRole("button", { name: "Voir Scénario C" }).click();
   await expect(comparison(page)).toBeHidden();
   await expect(dataPanel(page)).toContainText("Chiffres de « Scénario C », proposé. Rien n'est encore enregistré.");
   await expectMix(page, { T2: 10, T3: 15, T4: 15 });
-  await expect(page.getByRole("main").getByRole("list", { name: "Légende" })).toContainText("T415");
   await proposalBar(page).getByRole("button", { name: "Actuel" }).click();
   await expectMix(page, { T2: 10, T3: 20, T4: 10 });
 
@@ -43,8 +42,8 @@ test("trois variantes : voir, choisir, comparer, retenir la principale", async (
   await expect(variants(page)).toContainText("2 scénarios créés");
   await expect(comparison(page).getByRole("columnheader")).toHaveCount(3);
 
-  await comparison(page).getByRole("button", { name: "Définir comme principal : Scénario B" }).click();
-  await expect(comparison(page)).toContainText("Écarts par rapport à « Scénario B »");
+  await choose(page, "Scénario B", "Définir comme principal");
+  await expect(comparison(page)).toContainText("Écarts calculés par rapport à « Scénario B »");
   await expect(row(page, "T3")).toContainText(/20−5.*25.*15−10/);
   await comparison(page).getByRole("button", { name: "Ouvrir Scénario B" }).click();
   await expect(banner(page)).toContainText(/Scénario BVersion 1 · Principal/);
@@ -52,7 +51,7 @@ test("trois variantes : voir, choisir, comparer, retenir la principale", async (
 
   // Tout est conservé, et la liste des projets montre le scénario principal.
   await page.goto("/");
-  const project = page.getByRole("row", { name: new RegExp(name) });
+  const project = page.getByRole("listitem").filter({ hasText: name });
   await expect(project).toContainText("3 scénarios");
   await project.getByRole("link", { name }).click();
   await expect(banner(page)).toContainText("Scénario B");
@@ -130,8 +129,8 @@ test("renommer, dupliquer, supprimer", async ({ page }) => {
   await expect(banner(page)).toContainText("Scénario B");
   await expectMix(page, { T2: 10, T3: 20, T4: 10 });
 
-  await banner(page).getByRole("button", { name: "Comparer" }).click();
-  await comparison(page).getByRole("button", { name: "Renommer Scénario B" }).click();
+  await goTo(page, "Scénarios");
+  await choose(page, "Scénario B", "Renommer");
   const field = comparison(page).getByLabel("Nouveau nom du scénario");
   await field.fill("scénario a");
   await field.press("Enter");
@@ -142,10 +141,12 @@ test("renommer, dupliquer, supprimer", async ({ page }) => {
   await expect(banner(page)).toContainText("Option familiale");
 
   // Le scénario principal ne se supprime pas ; un autre, seulement après confirmation.
-  await expect(comparison(page).getByRole("button", { name: "Supprimer Scénario A" })).toHaveCount(0);
-  await comparison(page).getByRole("button", { name: "Supprimer Option familiale" }).click();
+  await comparison(page).getByRole("button", { name: "Actions sur Scénario A" }).click();
+  await expect(page.getByRole("group", { name: "Actions sur Scénario A" }).getByRole("button")).toHaveText(["Renommer"]);
+  await page.keyboard.press("Escape");
+  await choose(page, "Option familiale", "Supprimer");
   await comparison(page).getByRole("button", { name: "Garder" }).click();
-  await comparison(page).getByRole("button", { name: "Supprimer Option familiale" }).click();
+  await choose(page, "Option familiale", "Supprimer");
   await comparison(page).getByRole("button", { name: "Supprimer", exact: true }).click();
   await expect(comparison(page).getByRole("columnheader")).toHaveCount(1);
   await expect(banner(page)).toContainText("Scénario A");
@@ -162,7 +163,7 @@ test("un scénario supprimé ailleurs est signalé, sans rien casser", async ({ 
   const colleague = await context.newPage();
   // L'adresse retient l'écran affiché : le collègue arrive sur la comparaison.
   await colleague.goto(page.url());
-  await comparison(colleague).getByRole("button", { name: "Supprimer Scénario C" }).click();
+  await choose(colleague, "Scénario C", "Supprimer");
   await comparison(colleague).getByRole("button", { name: "Supprimer", exact: true }).click();
   await expect(comparison(colleague).getByRole("columnheader")).toHaveCount(2);
 

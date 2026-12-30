@@ -1,111 +1,258 @@
 "use client";
 
 import { clsx } from "clsx";
-import { Box, FileText, FileUp, LandPlot } from "lucide-react";
-import { useCallback, useState } from "react";
+import { ArrowLeft, Check, X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
-import { readPlan } from "../documents/library";
-import { PlanDropZone, PlanPicker } from "../documents/plan-picker";
+import type { NewDocument } from "@/domain/documents";
+import { createProject } from "@/server/projects/actions";
+import { readPlan, remoteLibrary } from "../documents/library";
+import { PlanDropZone, PlanPicker, UploadProgress } from "../documents/plan-picker";
 import { PlanViewer } from "../documents/plan-viewer";
-import { BriefForm, type PendingPlan } from "./brief-form";
-import { INITIAL_BRIEF } from "./brief-form-state";
+import { INITIAL_BRIEF, hasLand, previewProgram, siteOf, toBriefInput, totalUnits, validateBrief } from "./brief-form-state";
+import { LandFields } from "./land-fields";
+import { ProgramPreview } from "./program-preview";
+import { ProgramStep } from "./program-step";
+import { ProjectStep } from "./project-step";
 
-const STARTS = [
-  { id: "brief", icon: FileText, title: "Partir d'un brief", text: "Description et chiffres clés" },
-  { id: "land", icon: LandPlot, title: "Partir d'un terrain", text: "Que peut-on y construire ?" },
-  { id: "plan", icon: FileUp, title: "Importer un plan", text: "PDF ou image, à côté du formulaire" },
+/** Un plan choisi avant la création du projet, à y joindre ensuite. */
+export interface PendingPlan {
+  document: NewDocument;
+  file: File;
+}
+
+const STEPS = [
+  { id: "project", label: "Projet", title: "Votre projet", lead: "Un nom et une ville suffisent. Un brief ou un plan fait gagner du temps." },
+  { id: "land", label: "Terrain", title: "Le terrain et ses règles", lead: "Facultatif : donnez ce que vous connaissez, ou passez à la suite." },
+  { id: "program", label: "Programme", title: "Le programme", lead: "Les logements à construire. Tout restera modifiable dans le projet." },
 ] as const;
 
-/** Création d'un projet : le point de départ, puis le formulaire. */
-export function NewProject() {
-  const [start, setStart] = useState<(typeof STARTS)[number]["id"]>("brief");
-  const [state, setState] = useState(INITIAL_BRIEF);
-  const [plan, setPlan] = useState<PendingPlan | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const showsPlan = start === "plan";
+/** L'étape où se trouve un champ, pour y ramener l'utilisateur en cas d'erreur. */
+const stepOf = (field: string) => (["name", "city", "brief"].includes(field) ? 0 : field.startsWith("land.") || (field.startsWith("rules.") && field !== "rules.units") ? 1 : 2);
 
-  const choose = async ([file]: File[]) => {
+/** La création d'un projet, en trois étapes. On revient en arrière sans rien perdre. */
+export function NewProject() {
+  const router = useRouter();
+  const [state, setState] = useState(INITIAL_BRIEF);
+  const [step, setStep] = useState(0);
+  /** Les étapes déjà validées une fois : leurs erreurs s'affichent au fil de la saisie. */
+  const [checked, setChecked] = useState(-1);
+  const [plan, setPlan] = useState<PendingPlan | null>(null);
+  const [planError, setPlanError] = useState<string | null>(null);
+  const [serverError, setServerError] = useState<string>();
+  const [pending, startTransition] = useTransition();
+  const [progress, setProgress] = useState<number | null>(null);
+  /** Projet déjà créé, mais dont le plan n'est pas arrivé : un nouvel essai ne le recrée pas. */
+  const createdId = useRef<string>(null);
+  const screen = useRef<string>(null);
+  const [isCreated, setIsCreated] = useState(false);
+
+  const allErrors = useMemo(() => validateBrief(state), [state]);
+  const errors = Object.fromEntries(Object.entries(allErrors).filter(([field]) => stepOf(field) <= checked));
+  const site = useMemo(() => siteOf(state), [state]);
+  const program = useMemo(() => previewProgram(state), [state]);
+  const { id, title, lead } = STEPS[step];
+  const isLast = step === STEPS.length - 1;
+
+  const heading = useRef<HTMLHeadingElement>(null);
+  const shownStep = useRef(step);
+  useEffect(() => {
+    if (shownStep.current === step) return;
+    shownStep.current = step;
+    window.scrollTo({ top: 0 });
+    heading.current?.focus({ preventScroll: true });
+  }, [step]);
+
+  const choosePlan = async ([file]: File[]) => {
     const result = await readPlan(file).catch(() => ({ ok: false as const, message: "Ce fichier n'a pas pu être lu." }));
-    setError(result.ok ? null : result.message);
+    setPlanError(result.ok ? null : result.message);
     if (result.ok) setPlan({ document: result.document, file });
   };
 
-  return (
-    <>
-      <ul className="mt-6 mb-10 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Point de départ">
-        {STARTS.map(({ id, icon: Icon, title, text }) => (
-          <li key={id}>
-            <button
-              type="button"
-              aria-pressed={start === id}
-              onClick={() => {
-                setStart(id);
-                setState((s) => ({ ...s, toStudy: id === "land" }));
-              }}
-              className={clsx(
-                "flex h-full w-full items-center gap-3 rounded-xl border bg-surface px-4 py-3.5 text-left transition-colors",
-                start === id ? "border-navy ring-1 ring-navy" : "border-line-strong hover:border-navy",
-              )}
-            >
-              <Icon className="size-5 shrink-0 text-navy" aria-hidden />
-              <span>
-                <span className="block text-sm font-semibold">{title}</span>
-                <span className="block text-xs text-ink-muted">{text}</span>
-              </span>
-            </button>
-          </li>
-        ))}
-        <li className="flex items-center gap-3 rounded-xl border border-dashed border-line-strong px-4 py-3.5 text-ink-muted">
-          <Box className="size-5 shrink-0" aria-hidden />
-          <div>
-            <p className="text-sm font-semibold">Importer un fichier BIM</p>
-            <p className="text-xs">Format IFC · pas encore disponible</p>
-          </div>
-        </li>
-      </ul>
+  /** Va à une étape, si les précédentes n'ont rien à corriger. Sinon, montre la première erreur. */
+  const goTo = (next: number) => {
+    const wrong = Object.keys(allErrors).filter((field) => stepOf(field) < next).sort((a, b) => stepOf(a) - stepOf(b))[0];
+    if (next > step && wrong) return showError(wrong);
+    setChecked((c) => Math.max(c, next - 1));
+    // Un terrain sans nombre de logements : c'est à l'étude de trouver le programme. Sans terrain, rien à étudier.
+    if (next === 2) setState((s) => ({ ...s, toStudy: siteOf(s) !== null && (s.toStudy || totalUnits(s) === 0) }));
+    setStep(next);
+  };
+  const showError = (field: string) => {
+    const at = stepOf(field);
+    setChecked((c) => Math.max(c, at));
+    setStep(at);
+    // Le champ n'existe qu'une fois son étape affichée.
+    requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById(field === "mix" ? "mix.T1" : field)?.focus()));
+  };
 
-      {/* Le formulaire reste le même : changer de point de départ n'efface pas la saisie. */}
-      <div className={clsx("grid items-start gap-8", showsPlan && "lg:grid-cols-[minmax(0,1fr)_24rem]")}>
-        {showsPlan && (
-          <section aria-label="Plan à importer" className="space-y-4 lg:sticky lg:top-6">
-            {error && <Notice tone="error">{error}</Notice>}
-            <PlanDropZone
-              onFiles={(files) => void choose(files)}
-              className={clsx(
-                "overflow-hidden rounded-xl border border-line-strong",
-                plan ? "h-[60dvh] lg:h-[calc(100dvh-10rem)]" : "grid min-h-72 place-items-center border-dashed bg-surface p-8",
-              )}
-            >
+  /** Renvoie un message en cas d'échec. */
+  const createAndOpen = async (): Promise<string | undefined> => {
+    if (!createdId.current) {
+      const { id, open, error } = await createProject(toBriefInput(state));
+      if (!id) return error;
+      createdId.current = id;
+      screen.current = open ?? null;
+    }
+    const address = `/projets/${createdId.current}`;
+    if (!plan) {
+      router.push(screen.current ? `${address}?ecran=${screen.current}` : address);
+      return;
+    }
+    const result = await remoteLibrary(createdId.current)
+      .add(plan.document, plan.file, { onProgress: setProgress, signal: new AbortController().signal })
+      .catch(() => ({ status: "error" as const, message: "La connexion a échoué pendant l'envoi." }))
+      .finally(() => setProgress(null));
+    if (result.status === "saved") {
+      router.push(`${address}?plan=${plan.document.id}`);
+      return;
+    }
+    setIsCreated(true);
+    return `Le projet est créé, mais le plan n'a pas été enregistré. ${result.message}`;
+  };
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!isLast) return goTo(step + 1);
+    setChecked(STEPS.length);
+    setServerError(undefined);
+    const [first] = Object.keys(allErrors).sort((a, b) => stepOf(a) - stepOf(b));
+    if (first) return showError(first);
+    startTransition(async () => {
+      setServerError(await createAndOpen().catch(() => "La connexion a échoué. Vérifiez votre réseau, puis réessayez."));
+    });
+  };
+
+  return (
+    <PlanDropZone disabled={plan !== null || pending} onFiles={(files) => void choosePlan(files)}>
+      <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-4">
+        <h1 className="font-display text-2xl font-bold sm:text-3xl">Nouveau projet</h1>
+        <ol aria-label="Étapes" className="flex items-center gap-1 text-sm sm:gap-2">
+          {STEPS.map(({ id, label }, i) => (
+            <li key={id} className="flex items-center gap-1 sm:gap-2">
+              {i > 0 && <span className="h-px w-3 bg-line-strong sm:w-8" aria-hidden />}
+              <button
+                type="button"
+                aria-current={i === step ? "step" : undefined}
+                disabled={pending || isCreated}
+                onClick={() => i !== step && goTo(i)}
+                className={clsx("flex items-center gap-2 rounded-lg px-1.5 py-1 font-semibold transition-colors sm:px-2", i === step ? "text-navy" : "text-ink-muted hover:text-ink")}
+              >
+                <span className={clsx("grid size-6 place-items-center rounded-full text-xs tabular-nums", i === step ? "bg-navy text-white" : i <= checked ? "bg-tint text-navy" : "border border-line-strong")}>
+                  {i < step && i <= checked ? <Check className="size-3.5" aria-hidden /> : i + 1}
+                </span>
+                {label}
+              </button>
+            </li>
+          ))}
+        </ol>
+      </div>
+
+      <form
+        onSubmit={submit}
+        noValidate
+        aria-label={title}
+        className={clsx("mt-8 grid items-start gap-x-10 gap-y-6 lg:grid-rows-[auto_1fr]", plan ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]" : "lg:grid-cols-[minmax(0,1fr)_22rem]")}
+      >
+        {/* `@container` : les champs s'adaptent à la place que le plan leur laisse. */}
+        <div className="@container max-w-2xl min-w-0">
+          <h2 ref={heading} tabIndex={-1} className="font-display text-xl font-semibold outline-none">
+            {title}
+          </h2>
+          <p className="mt-1 mb-7 text-sm text-ink-soft">{lead}</p>
+
+          {id === "project" && <ProjectStep state={state} errors={errors} plan={plan} setState={setState} />}
+          {id === "land" && <LandFields state={state} errors={errors} onChange={setState} />}
+          {id === "program" && <ProgramStep state={state} errors={errors} hasSite={site !== null} setState={setState} />}
+
+        </div>
+
+        <div className="max-w-2xl min-w-0 space-y-5 lg:sticky lg:top-6 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+          {(plan || id === "project") && (
+            <section aria-label="Plan à importer">
               {plan ? (
-                <PendingPlanViewer key={plan.document.id} plan={plan} />
+                <>
+                  <div className="h-[22rem] overflow-hidden rounded-xl border border-line lg:h-[26rem]">
+                    <PendingPlanViewer key={plan.document.id} plan={plan} />
+                  </div>
+                  <div className="mt-2 flex items-center gap-2 text-sm">
+                    <span className="min-w-0 flex-1 truncate font-medium">{plan.document.name}</span>
+                    <button type="button" aria-label="Retirer ce plan" title="Retirer ce plan" disabled={pending || isCreated} onClick={() => setPlan(null)} className="grid size-8 shrink-0 place-items-center rounded-lg text-ink-muted hover:bg-surface hover:text-ink">
+                      <X className="size-4" aria-hidden />
+                    </button>
+                  </div>
+                  <p className="text-xs text-ink-muted">Le dessin est affiché, jamais mesuré. Il sera joint au projet.</p>
+                </>
               ) : (
-                <div className="max-w-xs text-center">
-                  <p className="mb-4 text-sm text-ink-soft">Glissez un plan ici, ou choisissez un fichier.</p>
-                  <PlanPicker label="Choisir un plan" onFiles={(files) => void choose(files)} />
+                <div className="grid justify-items-center rounded-xl border border-dashed border-line-strong px-6 py-8 text-center lg:py-14">
+                  <h3 className="font-semibold">Vous avez un plan ou un règlement ?</h3>
+                  <p className="mt-1.5 mb-5 max-w-60 text-sm text-ink-soft">Glissez-le ici : vous l&apos;aurez sous les yeux pendant la saisie.</p>
+                  <PlanPicker label="Choisir un fichier" hint={null} onFiles={(files) => void choosePlan(files)} />
+                  <p className="mt-4 text-xs text-ink-muted">
+                    PDF ou image, facultatif.
+                    <br />
+                    Fichier BIM (IFC) : pas encore disponible.
+                  </p>
                 </div>
               )}
-            </PlanDropZone>
-            {plan && (
-              <div className="flex items-center gap-3">
-                <p className="min-w-0 flex-1 truncate text-sm font-medium">{plan.document.name}</p>
-                <Button variant="secondary" onClick={() => setPlan(null)}>
-                  Changer de plan
-                </Button>
-              </div>
-            )}
-            <Notice>
-              Le dessin est affiché, jamais mesuré. Si le PDF contient du texte (notice, règlement, cahier des charges), « Lire le texte du PDF » en
-              tire les consignes, que vous validez une par une.
-            </Notice>
-          </section>
-        )}
-        {/* `@container` : le formulaire s'adapte à la place que le plan lui laisse. */}
-        <div className="@container">
-          <BriefForm state={state} setState={setState} plan={showsPlan ? plan : null} landFirst={start === "land"} />
+              {planError && (
+                <Notice tone="error" className="mt-3">
+                  {planError}
+                </Notice>
+              )}
+            </section>
+          )}
+          {id !== "project" && <ProgramPreview state={state} site={site} program={program} step={id} />}
         </div>
-      </div>
-    </>
+
+        <div className="max-w-2xl min-w-0 space-y-5 lg:col-start-1">
+          {serverError && (
+            <Notice tone="error">
+              {serverError}
+            </Notice>
+          )}
+          {Object.keys(errors).some((field) => stepOf(field) === step) && (
+            <Notice tone="error">
+              Certaines informations sont à corriger.
+            </Notice>
+          )}
+          {progress !== null && (
+            <div>
+              <UploadProgress label="Envoi du plan" progress={progress} />
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-3 border-t border-line pt-6">
+            {step > 0 && !isCreated && (
+              <Button variant="quiet" className="-ml-3" disabled={pending} onClick={() => goTo(step - 1)}>
+                <ArrowLeft className="size-4" aria-hidden />
+                Retour
+              </Button>
+            )}
+            {isCreated && !pending && (
+              <Button variant="secondary" onClick={() => router.push(`/projets/${createdId.current}`)}>
+                Ouvrir le projet sans le plan
+              </Button>
+            )}
+            <Button type="submit" className="ml-auto" disabled={pending}>
+              {!isLast
+                ? id === "land" && !hasLand(state)
+                  ? "Passer cette étape"
+                  : "Continuer"
+                : isCreated
+                  ? "Renvoyer le plan"
+                  : pending
+                    ? state.toStudy
+                      ? "Recherche des implantations…"
+                      : "Création…"
+                    : state.toStudy
+                      ? "Étudier le terrain et créer le projet"
+                      : "Créer le projet"}
+            </Button>
+          </div>
+        </div>
+      </form>
+    </PlanDropZone>
   );
 }
 

@@ -7,17 +7,14 @@ export const metadata: Metadata = { title: "Nouveau projet" };
 
 export default async function NewProjectPage() {
   const { mode } = await requireSession();
+  if (mode !== "demo") return <NewProject />;
   return (
     <>
       <h1 className="font-display text-2xl font-bold sm:text-3xl">Nouveau projet</h1>
-      {mode === "demo" ? (
-        <Notice tone="warning" className="mt-6">
-          Connectez une base de données pour créer des projets. Les étapes sont dans le guide
-          d&apos;installation (docs/02-installation.md).
-        </Notice>
-      ) : (
-        <NewProject />
-      )}
+      <Notice tone="warning" className="mt-6">
+        Connectez une base de données pour créer des projets. Les étapes sont dans le guide
+        d&apos;installation (docs/02-installation.md).
+      </Notice>
     </>
   );
 }

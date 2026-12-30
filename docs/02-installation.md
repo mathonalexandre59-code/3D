@@ -74,8 +74,8 @@ relancez pas `installation.sql`.
 2. Cliquez sur **Créer un compte**, avec l'adresse e-mail de votre compte Supabase.
 3. Ouvrez l'e-mail reçu et cliquez sur le lien, dans le même navigateur.
 4. La Résidence Horizon apparaît. Créez un projet, puis rechargez la page : il doit être encore là.
-5. Dans ce projet, ouvrez l'onglet **Plans**, cliquez sur **Importer un plan** et choisissez un PDF.
-   Il doit s'afficher à la place de la maquette.
+5. Dans ce projet, cliquez sur **Plans**, en haut, puis sur **Importer un plan** et choisissez un PDF.
+   Il doit s'afficher aussitôt.
 
 **L'e-mail n'arrive pas ?** Le service d'envoi fourni par Supabase est prévu pour les essais : il est
 très limité et peut n'écrire qu'aux membres de votre équipe Supabase. Il faudra un service d'envoi

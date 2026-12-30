@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { DEMO_REQUEST, createHorizonCopy, dataPanel, expectMix, proposalBar, send } from "./assistant";
+import { DEMO_REQUEST, createHorizonCopy, dataPanel, expectMix, goTo, proposalBar, screen, send } from "./assistant";
 
 /** Le déroulé de docs/03-demonstration.md, phrase par phrase. Si l'un change, l'autre aussi. */
 test("la présentation se déroule comme le guide l'annonce", async ({ page }) => {
@@ -10,7 +10,7 @@ test("la présentation se déroule comme le guide l'annonce", async ({ page }) =
   const log = page.getByRole("log", { name: "Conversation" });
   const banner = page.getByRole("banner");
   const accept = () => log.getByRole("button", { name: "Accepter" }).click();
-  const comparison = page.getByRole("region", { name: "Comparaison des scénarios" });
+  const comparison = screen(page, "Scénarios");
 
   // 3. La phrase
   await send(page, DEMO_REQUEST);
@@ -40,7 +40,7 @@ test("la présentation se déroule comme le guide l'annonce", async ({ page }) =
   await expect(banner).toContainText("Version 3");
   await studio.getByRole("button", { name: "Bâtiment" }).click();
   await page.getByRole("button", { name: "Étudier le niveau R+1" }).click();
-  await expect(page.getByRole("button", { name: "Intérieur des logements" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("[data-model-labels]").getByText(/^T[1-5]$/)).not.toHaveCount(0);
 
   // 5. Un T2 devient un T3
   await send(page, "Entre dans un T2");
@@ -59,7 +59,7 @@ test("la présentation se déroule comme le guide l'annonce", async ({ page }) =
   await send(page, "Le prix est de 3 000 € par m²");
   await accept();
   await expect(banner).toContainText("Version 4");
-  await expect(dataPanel(page)).toContainText(/Montant estimatif8\s040\s000\s€/);
+  await expect(dataPanel(page)).toContainText(/Budget et parties communes8\s040\s000\s€/);
   await send(page, "Réduis la surface des T2 à 45 m²");
   await expect(log.getByRole("region").last()).toContainText(/8\s010\s000\s€/);
   await accept();
@@ -70,7 +70,7 @@ test("la présentation se déroule comme le guide l'annonce", async ({ page }) =
   await page.getByRole("button", { name: "Créer les 3 scénarios" }).click();
   await expect(comparison.getByRole("columnheader")).toHaveCount(4);
   await expect(comparison.getByRole("row", { name: /^Montant estimatif/ })).toBeVisible();
-  await comparison.getByRole("button", { name: "Voir la maquette" }).click();
+  await goTo(page, "Bâtiment");
 
   // 8. Le retour en arrière
   await send(page, "Reviens à la version 1");
@@ -81,10 +81,10 @@ test("la présentation se déroule comme le guide l'annonce", async ({ page }) =
   // 9. Le marché
   await send(page, "Quel programme construire ici ?");
   await expect(log).toContainText("j'ai besoin de la commune du projet");
-  const market = page.getByRole("region", { name: "Analyse de marché" });
+  const market = screen(page, "Marché");
   await market.getByLabel("Commune ou code postal").fill("Roubaix");
   await market.getByRole("option", { name: /^Roubaix/ }).click();
-  await expect(market.getByRole("heading", { name: "Marché local · Roubaix (59)" })).toBeVisible();
+  await expect(market.getByText("Roubaix (59), face à")).toBeVisible();
   await expect(market).toContainText("Estimations ANIL");
   await market.getByRole("button", { name: "Quel programme construire ici ?" }).click();
   await expect(log).toContainText("Aucune donnée publique ne dit quel programme construire à Roubaix");
@@ -93,7 +93,7 @@ test("la présentation se déroule comme le guide l'annonce", async ({ page }) =
   // 10. Le terrain
   await send(page, "Je dispose d'un terrain de 2 500 m², rue au sud. Propose-moi trois scénarios de construction.");
   await expect(log).toContainText("hypothèses de travail");
-  await comparison.getByRole("button", { name: "Voir en 3D" }).first().click();
+  await comparison.getByRole("button", { name: /^Voir en 3D/ }).first().click();
   await expect(proposalBar(page)).toBeVisible();
   await log.getByRole("button", { name: "Créer les 3 scénarios" }).click();
   await expect(comparison.getByRole("columnheader")).toHaveCount(7);
@@ -105,8 +105,8 @@ test("la présentation se déroule comme le guide l'annonce", async ({ page }) =
   await expect(banner).toContainText("Version 2");
   await send(page, "Ajoute un étage");
   await expect(log).toContainText("Cette modification ne respecterait plus votre consigne. Hauteur des bâtiments");
-  await banner.getByRole("button", { name: "Consignes" }).click();
-  await expect(page.getByRole("region", { name: "Consignes", exact: true })).toContainText("13 m au plus");
+  await goTo(page, "Consignes");
+  await expect(screen(page, "Consignes")).toContainText("13 m au plus");
 
   await expect(log).not.toContainText("interprétée par l'IA");
   expect(errors).toEqual([]);

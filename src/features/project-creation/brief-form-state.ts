@@ -139,6 +139,9 @@ function ruleErrors(state: BriefFormState): [string, string][] {
   });
 }
 
+/** Vrai si l'utilisateur a donné quelque chose sur son terrain ou ses règles. */
+export const hasLand = ({ land, rules }: BriefFormState) => Object.entries(land).some(([key, value]) => key !== "parking" && value !== "") || Object.entries(rules).some(([key, value]) => key !== "units" && value !== "");
+
 /** Les hypothèses de travail que l'étude ajoutera aux règles données. */
 export const assumptionsFor = (state: BriefFormState) => workingAssumptions(requirementsOf(state));
 

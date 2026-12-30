@@ -31,6 +31,19 @@ const centerOf = async (target: ReturnType<Page["locator"]>) => {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 };
 
+test("le catalogue suit la pièce choisie, et reste au même rayon après un ajout", async ({ page }) => {
+  await enterT3(page);
+  await openRooms(page);
+  await room(page, "Chambre 1").click();
+  await page.getByRole("tab", { name: "Meubler" }).click();
+  const bedroom = page.getByRole("radio", { name: "Chambre", exact: true });
+  await expect(bedroom).toBeChecked();
+  await page.getByRole("tabpanel").getByRole("button", { name: /^Bureau/ }).click();
+  await expect(selection(page)).toContainText("Bureau");
+  await expect(bedroom).toBeChecked();
+  await expect(page.getByRole("tabpanel").getByRole("status")).toContainText("Chambre 1");
+});
+
 test("déplacer une cloison, meubler, enregistrer pour tous les T3 et tout retrouver", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));

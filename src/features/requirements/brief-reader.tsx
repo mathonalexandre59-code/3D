@@ -122,7 +122,7 @@ export function BriefReader({ ground, documents, latitude, onDone }: { ground: G
       <div>
         <p className="mb-2 text-sm font-medium">Ou lire un PDF du projet</p>
         {pdfs.length === 0 ? (
-          <p className="text-sm text-ink-muted">Importez d&apos;abord un PDF dans l&apos;onglet « Plans » : règlement, cahier des charges, note de cadrage…</p>
+          <p className="text-sm text-ink-muted">Importez d&apos;abord un PDF dans l&apos;écran « Plans » : règlement, cahier des charges, note de cadrage…</p>
         ) : (
           <ul className="flex flex-wrap gap-2">
             {pdfs.map((document) => (

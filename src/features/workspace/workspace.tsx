@@ -1,7 +1,7 @@
 "use client";
 
 import { clsx } from "clsx";
-import { Box, ChartColumn, MessageSquare } from "lucide-react";
+import { ChartColumn, Columns3, DoorOpen, FileText, ListChecks, Box, Map, MessageSquare, PanelLeftOpen, Sofa, type LucideIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -22,7 +22,7 @@ import type { ProjectDocument } from "@/domain/documents";
 import type { MarketProfile } from "@/domain/market";
 import { scanProgram, type DesignSettings } from "@/domain/design";
 import { interiorOf, isSurveyed, roomsOf, type Interior, type Surveyed } from "@/domain/interior";
-import { checkProgram, computeMetrics, type Typology } from "@/domain/program";
+import { checkProgram, computeMetrics, plural, type Typology } from "@/domain/program";
 import {
   MAX_SCENARIOS,
   actionTo,
@@ -41,6 +41,7 @@ import { LAYOUT_LABELS, latitudeOf } from "@/domain/site";
 import { AssistantPanel } from "../assistant/assistant-panel";
 import { useConversation } from "../assistant/use-conversation";
 import { RulesDialog } from "../design/rules-dialog";
+import { DocumentList } from "../documents/document-list";
 import { DocumentView } from "../documents/document-view";
 import type { SheetChoice } from "../documents/plan-viewer";
 import { useDocuments } from "../documents/use-documents";
@@ -63,20 +64,18 @@ import { PROPOSAL, usePreviews } from "./use-previews";
 import { useScenarios } from "./use-scenarios";
 import { useUrlParam } from "./use-url-param";
 import { WorkspaceHeader } from "./workspace-header";
+import { PLACES, type Place } from "./workspace-nav";
 
-const TABS = [
-  { id: "assistant", label: "Assistant", icon: MessageSquare },
-  { id: "model", label: "Maquette", icon: Box },
-  { id: "data", label: "Données", icon: ChartColumn },
-] as const;
-type Tab = (typeof TABS)[number]["id"];
+/** Sur téléphone, un seul panneau à la fois. */
+type Tab = "assistant" | "model" | "data";
+const PLACE_ICONS: Record<Place, LucideIcon> = { site: Map, requirements: ListChecks, building: Box, comparison: Columns3, market: ChartColumn, plans: FileText };
 
 /** Ce que l'utilisateur a choisi de regarder. */
 type View = { type: "current" } | { type: "preview"; id: string } | { type: "version"; revision: ProgramRevision };
 const CURRENT: View = { type: "current" };
 
-/** Ce qui recouvre la maquette : le terrain, les consignes, la comparaison des scénarios, l'analyse de marché, un plan importé, ou le calque où l'on redessine un logement. */
-export type Screen = "site" | "requirements" | "comparison" | "market";
+/** L'écran ouvert à la place de la maquette. Dans « Plans », c'est la liste, un plan, ou le calque où l'on redessine un logement. */
+type Screen = Exclude<Place, "building">;
 type Overlay = { type: Screen } | { type: "document"; id: string } | { type: "survey" };
 
 /** Un travail non enregistré que l'on s'apprête à perdre, et ce que l'on fera ensuite. */
@@ -101,7 +100,7 @@ export function Workspace({
   documentId,
   unitId,
   market: initialMarket,
-  screen,
+  place: initialPlace,
   conversation: initialEntries,
   aiEnabled,
   canSave,
@@ -118,8 +117,8 @@ export function Workspace({
   unitId: string | null;
   /** Les données publiques de la commune du projet, si elle est choisie. */
   market: MarketProfile | null;
-  /** L'écran à montrer en arrivant, à la place de la maquette. */
-  screen: Screen | null;
+  /** L'écran à montrer en arrivant. */
+  place: Place;
   conversation: Entry[];
   aiEnabled: boolean;
   /** Faux en mode démonstration : les modifications restent à l'écran. */
@@ -136,19 +135,10 @@ export function Workspace({
   const [tab, setTab] = useState<Tab>("model");
   const [view, setView] = useState<View>(CURRENT);
   const [overlay, setOverlay] = useState<Overlay | null>(
-    documentId ? { type: "document", id: documentId } : screen ? { type: screen } : null,
+    documentId ? { type: "document", id: documentId } : initialPlace === "building" ? null : { type: initialPlace },
   );
-  const comparing = overlay?.type === "comparison";
-  const showsMarket = overlay?.type === "market";
-  const showsSite = overlay?.type === "site";
-  const showsRequirements = overlay?.type === "requirements";
-  /** Ces écrans ont besoin de place : les données, qu'ils contiennent déjà en partie, s'effacent. */
-  const isWide = comparing || showsSite || showsRequirements;
+  const [folded, setFolded] = useState(false);
   const market = useMarket(project.id, initialMarket);
-  useUrlParam("marche", showsMarket ? "1" : null, canSave);
-  useUrlParam("terrain", showsSite ? "1" : null, canSave);
-  useUrlParam("consignes", showsRequirements ? "1" : null, canSave);
-  useUrlParam("comparer", comparing ? "1" : null, canSave);
   const [scenarioError, setScenarioError] = useState<string | null>(null);
 
   /** La maquette occupe tout l'écran, pour une projection. « Échap » rend les panneaux. */
@@ -168,9 +158,14 @@ export function Workspace({
   const surveyDocument = findDocument(surveyDraft?.document.id);
   // Tant que l'on corrige le relevé d'un logement, le calque reste devant lui.
   const surveying = surveyDocument !== null && (overlay?.type === "survey" || (overlay === null && surveyDraft!.unitId !== null && view.type === "current"));
+  /** L'écran où l'on se trouve, tel que la barre du haut l'indique. */
+  const place: Place = surveying ? (surveyDraft!.unitId ? "building" : "plans") : overlay === null || overlay.type === "survey" ? "building" : overlay.type === "document" ? "plans" : overlay.type;
+  /** Vrai quand la maquette est visible. */
+  const showsModel = place === "building" && !surveying;
+  /** Les données accompagnent le bâtiment et ses logements. Les autres écrans contiennent déjà les leurs. */
+  const shownTab: Tab = tab === "data" && !showsModel ? "model" : tab;
   useUrlParam("plan", openDocument?.id ?? null, canSave);
-  /** Vrai quand la maquette est visible. Un plan supprimé lui rend la place. */
-  const showsModel = !isWide && !showsMarket && !openDocument && !surveying;
+  useUrlParam("ecran", place === "building" || openDocument || surveying ? null : PLACES.find((p) => p.id === place)!.slug, canSave);
 
   /** Montre un programme dans la maquette, à la place de la comparaison ou d'un plan. */
   const showModel = useCallback((next: View = CURRENT) => {
@@ -267,6 +262,7 @@ export function Workspace({
     canSave,
     // Sur téléphone, la conversation reste à l'écran : la carte propose d'aller voir.
     onDecision: (kind, isSingle) => {
+      setFolded(false);
       setView(kind === "proposal" ? { type: "preview", id: PROPOSAL } : CURRENT);
       setOverlay(isSingle ? null : { type: "comparison" });
     },
@@ -303,10 +299,8 @@ export function Workspace({
   const warnings = useMemo(() => checkProgram(metrics), [metrics]);
   const layout = useMemo(() => layoutBuilding(program), [program]);
   const alerts = useMemo(() => scanProgram(program, layout), [program, layout]);
-  const gaps = useMemo(
-    () => (program.site || program.requirements.length > 0 ? checkRequirements(measureProgram(program)).filter((c) => c.state === "broken").length : 0),
-    [program],
-  );
+  const checks = useMemo(() => (program.site || program.requirements.length > 0 ? checkRequirements(measureProgram(program)) : []), [program]);
+  const gaps = checks.filter((c) => c.state === "broken").length;
   const arrangedUnitIds = useMemo(() => new Set(program.plans.flatMap((p) => p.unitIds)), [program]);
   const savedUnitIds = useMemo(() => new Set(revision.program.plans.flatMap((p) => p.unitIds)), [revision.program]);
   const activeIds = useMemo(() => activeRevisionIds(history, revision), [history, revision]);
@@ -317,7 +311,7 @@ export function Workspace({
   const selectFloor = useCallback(
     (floor: number | null) => {
       setChosenFloor(floor);
-      if (floor === null) return;
+      if (floor === null) return setHiddenFloors(new Set());
       setHiddenFloors((hidden) => new Set([...hidden].filter((f) => f !== floor)));
       // Un logement sélectionné ailleurs ne serait plus visible.
       setSelectedUnitId((id) => (layout.units.find((u) => u.unitId === id)?.floor === floor ? id : null));
@@ -346,18 +340,29 @@ export function Workspace({
     [layout, selectFloor],
   );
 
+  /** Un refus ou une panne s'explique dans la conversation : on la déplie. */
+  const warn = (message: string) => {
+    setFolded(false);
+    conversation.note(message);
+  };
+  /** Une question toute prête, posée à l'assistant depuis un autre écran. */
+  const ask = (text: string) => {
+    setTab("assistant");
+    setFolded(false);
+    void conversation.send(text);
+  };
   /** Annuler, rétablir ou revenir à une version, par un bouton : le clic vaut validation. */
   const goTo = async (target: RevisionInfo, message: string) => {
     const result = await commit(actionTo(target, revision), null);
     setView(CURRENT);
     if (result.status === "saved") conversation.note(message);
     else if (result.status === "conflict") conversation.reportConflict(result.revision, []);
-    else conversation.note(result.message);
+    else warn(result.message);
   };
   const viewVersion = async (id: string) => {
     if (id === revision.id) return showModel();
     const loaded = await load(id).catch(() => null);
-    if (!loaded) return conversation.note("Cette version n'a pas pu être chargée. Réessayez dans un instant.");
+    if (!loaded) return warn("Cette version n'a pas pu être chargée. Réessayez dans un instant.");
     showModel({ type: "version", revision: loaded });
   };
 
@@ -365,7 +370,7 @@ export function Workspace({
   const succeeded = (result: { status: string } | Failure) => {
     const message = "message" in result ? result.message : null;
     setScenarioError(message);
-    if (message && !comparing) conversation.note(message);
+    if (message && place !== "comparison") warn(message);
     return message === null;
   };
   const openScenario = async (id: string) => {
@@ -620,6 +625,17 @@ export function Workspace({
     interior && isSurveyed(interior.settled) && findDocument(interior.settled.survey.document.id)
       ? { unitId: interior.shell.unitId, plan: interior.settled }
       : null;
+  /** Change d'écran. « Bâtiment » rend ce que l'on y regardait ; un second clic quitte le logement. */
+  const go = (next: Place) => {
+    setTab("model");
+    if (next === "site" || next === "requirements") return showGround(next);
+    if (next === "comparison") return showComparison();
+    if (next === "market") return showMarket();
+    if (next === "plans") return setOverlay({ type: "plans" });
+    if (place !== "building") return setOverlay(null);
+    if (surveying) closeTracing();
+    else if (interior) leaveStudio(null);
+  };
   const undo = undoTarget(history, revision);
   const undoLast =
     undo &&
@@ -634,36 +650,61 @@ export function Workspace({
         scenarios={scenarios}
         active={active}
         busy={busy}
-        canCompare={columns.length > 1}
-        comparing={comparing}
-        showsMarket={showsMarket}
-        showsSite={showsSite}
-        showsRequirements={showsRequirements}
-        gaps={gaps}
-        undo={undo}
-        redo={redo}
+        nav={{
+          place,
+          marks: {
+            requirements: { count: gaps, isAlert: true, description: gaps > 0 ? plural(gaps, "consigne non respectée", "consignes non respectées") : "" },
+            comparison: { count: columns.length > 1 ? columns.length : 0, isAlert: false, description: columns.length > 1 ? `${columns.length} à comparer` : "" },
+          },
+          onGo: go,
+        }}
+        undo={
+          interior
+            ? { label: "Annuler le dernier geste (Ctrl+Z)", hint: "Annuler le dernier geste (Ctrl+Z)", onClick: interior.canUndo ? interior.undo : undefined }
+            : { label: "Annuler la dernière modification", hint: undo ? `Annuler : ${revision.summary}` : "Rien à annuler", onClick: busy || !undoLast ? undefined : undoLast }
+        }
+        redo={
+          interior
+            ? { label: "Rétablir le geste (Ctrl+Y)", hint: "Rétablir le geste (Ctrl+Y)", onClick: interior.canRedo ? interior.redo : undefined }
+            : {
+                label: "Rétablir la modification annulée",
+                hint: redo ? `Rétablir : ${redo.summary}` : "Rien à rétablir",
+                onClick: busy || !redo ? undefined : () => void goTo(redo, `Modification rétablie : « ${redo.summary} » (version ${redo.number}).`),
+              }
+        }
         onLeave={() => {
           if (unsaved) setLeaving({ work: studio.dirty ? "interior" : survey.hasWork ? "survey" : "ground", next: () => router.push("/") });
           return !unsaved;
         }}
         onOpenScenario={(id) => void openScenario(id)}
         onDuplicate={() => void duplicate()}
-        onToggleComparison={(show) => (show ? showComparison() : showModel())}
-        onToggleMarket={(show) => (show ? showMarket() : showModel(view))}
-        onToggleSite={(show) => (show ? showGround("site") : showModel())}
-        onToggleRequirements={(show) => (show ? showGround("requirements") : showModel())}
-        onUndo={() => undoLast?.()}
-        onRedo={(target) => void goTo(target, `Modification rétablie : « ${target.summary} » (version ${target.number}).`)}
+        onCompare={showComparison}
       />
 
       <div
         className={clsx(
           "grid min-h-0 flex-1",
-          // La comparaison prend aussi la place des données, qu'elle contient déjà ; le calque a besoin de place.
-          expanded ? "lg:grid-cols-1" : isWide || surveying ? "lg:grid-cols-[20.5rem_1fr]" : "lg:grid-cols-[20.5rem_1fr_21.5rem]",
+          expanded
+            ? "lg:grid-cols-1"
+            : folded
+              ? showsModel ? "lg:grid-cols-[3.25rem_minmax(0,1fr)_21.5rem]" : "lg:grid-cols-[3.25rem_minmax(0,1fr)]"
+              : showsModel ? "lg:grid-cols-[20.5rem_minmax(0,1fr)_21.5rem]" : "lg:grid-cols-[20.5rem_minmax(0,1fr)]",
         )}
       >
-        <aside aria-label="Assistant" className={clsx("min-h-0 border-line bg-surface lg:border-r", expanded ? "lg:hidden" : "lg:block", tab !== "assistant" && "hidden")}>
+        {folded && !expanded && (
+          <button
+            type="button"
+            onClick={() => setFolded(false)}
+            aria-label="Ouvrir l'assistant"
+            title="Ouvrir l'assistant"
+            className="group hidden flex-col items-center gap-3 border-r border-line bg-surface pt-3.5 text-ink-soft transition-colors hover:bg-canvas hover:text-navy lg:flex"
+          >
+            <PanelLeftOpen className="size-[18px]" aria-hidden />
+            <span className="text-sm font-semibold [writing-mode:vertical-rl]">Assistant</span>
+            {pending && <span className="size-2 rounded-full bg-navy" title="Une proposition attend votre réponse" />}
+          </button>
+        )}
+        <aside aria-label="Assistant" className={clsx("min-h-0 border-line bg-surface lg:border-r", expanded || folded ? "lg:hidden" : "lg:block", shownTab !== "assistant" && "hidden")}>
           <AssistantPanel
             brief={project.brief}
             conversation={conversation}
@@ -677,9 +718,10 @@ export function Workspace({
             onShowProposal={() => showModel({ type: "preview", id: PROPOSAL })}
             onShowVariant={(id) => showModel({ type: "preview", id })}
             onCompare={showComparison}
+            onFold={() => setFolded(true)}
           />
         </aside>
-        <main className={clsx("min-h-0 min-w-0 flex-col lg:flex", tab === "model" ? "flex" : "hidden")}>
+        <main className={clsx("min-h-0 min-w-0 flex-col lg:flex", shownTab === "model" ? "flex" : "hidden")}>
           {viewed && showsModel ? (
             <VersionBar
               number={viewed.number}
@@ -711,8 +753,13 @@ export function Workspace({
                   documents={documents}
                   resumes={surveyDraft?.document.id === openDocument.id && surveyDraft.unitId === null && survey.hasWork}
                   onTrace={(sheet) => traceOn(openDocument, sheet)}
-                  onClose={() => showModel(view)}
+                  onClose={() => setOverlay({ type: "plans" })}
                 />
+              </div>
+            )}
+            {place === "plans" && !openDocument && !surveying && (
+              <div className="absolute inset-0 z-10">
+                <DocumentList documents={documents} onOpen={(id) => setOverlay({ type: "document", id })} />
               </div>
             )}
             {surveying && (
@@ -729,7 +776,7 @@ export function Workspace({
                 />
               </div>
             )}
-            {showsSite && (
+            {place === "site" && (
               <div className="absolute inset-0 z-10">
                 <SiteView
                   ground={ground}
@@ -743,16 +790,14 @@ export function Workspace({
                   onStudy={(request) => void study(request)}
                   onOpenRequirements={() => showGround("requirements")}
                   onOpenMarket={showMarket}
-                  onClose={() => showModel()}
                 />
               </div>
             )}
-            {showsRequirements && (
+            {place === "requirements" && (
               <div className="absolute inset-0 z-10">
                 <RequirementsView
                   key={active.id}
                   ground={ground}
-                  scenarioName={active.name}
                   lockedTotalUnits={revision.program.lockedTotalUnits}
                   otherScenarios={scenarios.length - 1}
                   sharedByDefault={sharesRules}
@@ -764,11 +809,10 @@ export function Workspace({
                   onSave={(toAll) => void commitGround(ground.operations, toAll)}
                   onUnlock={() => void unlockTotal()}
                   onOpenSite={() => showGround("site")}
-                  onClose={() => showModel()}
                 />
               </div>
             )}
-            {comparing && (
+            {place === "comparison" && (
               <div className="absolute inset-0 z-10">
                 <ScenarioComparison
                   scenarios={columns}
@@ -780,11 +824,12 @@ export function Workspace({
                   onSetMain={(id) => void state.setMain(id).then(succeeded)}
                   onRename={(id, name) => state.rename(id, name).then(succeeded)}
                   onDelete={(id) => state.remove(id).then(succeeded)}
-                  onClose={() => showModel()}
+                  onDuplicate={scenarios.length < MAX_SCENARIOS ? () => void duplicate() : null}
+                  onAsk={ask}
                 />
               </div>
             )}
-            {showsMarket && (
+            {place === "market" && (
               <div className="absolute inset-0 z-10">
                 <MarketView
                   project={project}
@@ -792,11 +837,7 @@ export function Workspace({
                   metrics={metrics}
                   programLabel={viewed ? `Version ${viewed.number}` : preview ? "Proposition" : active.name}
                   busy={busy}
-                  onAsk={(text) => {
-                    setTab("assistant");
-                    void conversation.send(text);
-                  }}
-                  onClose={() => showModel(view)}
+                  onAsk={ask}
                 />
               </div>
             )}
@@ -829,7 +870,6 @@ export function Workspace({
                 highlightedUnitIds={highlightedUnitIds}
                 selectedUnitId={selectedUnitId}
                 onSelectFloor={selectFloor}
-                onToggleFloor={toggleFloor}
                 onSelectUnit={setSelectedUnitId}
                 onEnterUnit={showsOther ? null : (id) => leaveStudio(id)}
                 expanded={expanded}
@@ -840,7 +880,7 @@ export function Workspace({
         </main>
         <aside
           aria-label="Données du projet"
-          className={clsx("min-h-0 border-line bg-surface lg:border-l", isWide || surveying || expanded ? "lg:hidden" : "lg:block", tab !== "data" && "hidden")}
+          className={clsx("min-h-0 border-line bg-surface lg:border-l", !showsModel || expanded ? "lg:hidden" : "lg:block", shownTab !== "data" && "hidden")}
         >
           {interior ? (
             <Inspector
@@ -857,7 +897,6 @@ export function Workspace({
               layout={layout}
               metrics={metrics}
               lockedTotalUnits={program.lockedTotalUnits}
-              warnings={warnings}
               previewNotice={
                 viewed
                   ? `Chiffres de la version ${viewed.number}. La version actuelle est la ${revision.number}.`
@@ -870,18 +909,11 @@ export function Workspace({
                 activeIds,
                 onView: (id) => void viewVersion(id),
               }}
-              plans={{
-                documents,
-                openId: openDocument?.id ?? null,
-                onOpen: (id) => {
-                  setOverlay({ type: "document", id });
-                  setTab("model");
-                },
-              }}
-              market={{ profile: market.market, onOpen: showMarket }}
-              ground={{ program, onOpenSite: () => showGround("site"), onOpenRequirements: () => showGround("requirements") }}
-              design={{
+              checks={{
+                warnings,
+                checks,
                 alerts,
+                onOpenRequirements: () => showGround("requirements"),
                 onOpenUnit: (id) => {
                   if (showsOther) return locateUnit(id);
                   goToUnit(id, "plan");
@@ -890,12 +922,11 @@ export function Workspace({
                 onOpenRules: showsOther ? null : () => setEditsRules(true),
               }}
               activeFloor={activeFloor}
+              hiddenFloors={hiddenFloors}
               arrangedUnitIds={arrangedUnitIds}
               selectedUnitId={selectedUnitId}
-              onSelectFloor={(floor) => {
-                selectFloor(floor);
-                setOverlay(null);
-              }}
+              onSelectFloor={selectFloor}
+              onToggleFloor={toggleFloor}
               onLocateUnit={locateUnit}
             />
           )}
@@ -925,14 +956,20 @@ export function Workspace({
 
       <RulesDialog open={editsRules} design={revision.program.design} onClose={() => setEditsRules(false)} onSave={saveRules} />
 
-      <nav aria-label="Panneaux" className="grid shrink-0 grid-cols-3 border-t border-line bg-surface lg:hidden">
-        {TABS.map(({ id, label, icon: Icon }) => (
+      <nav aria-label="Panneaux" className="grid shrink-0 auto-cols-fr grid-flow-col border-t border-line bg-surface lg:hidden">
+        {[
+          { id: "assistant" as const, label: "Assistant", icon: MessageSquare },
+          interior
+            ? { id: "model" as const, label: "Logement", icon: DoorOpen }
+            : { id: "model" as const, label: place === "building" ? "Maquette" : PLACES.find((p) => p.id === place)!.label, icon: PLACE_ICONS[place] },
+          ...(!showsModel ? [] : [interior ? { id: "data" as const, label: "Aménager", icon: Sofa } : { id: "data" as const, label: "Données", icon: ChartColumn }]),
+        ].map(({ id, label, icon: Icon }) => (
           <button
             key={id}
             type="button"
-            aria-pressed={tab === id}
+            aria-pressed={shownTab === id}
             onClick={() => setTab(id)}
-            className={clsx("flex flex-col items-center gap-1 py-2.5 text-xs font-medium", tab === id ? "text-navy" : "text-ink-muted")}
+            className={clsx("flex flex-col items-center gap-1 py-2 text-xs font-medium", shownTab === id ? "text-navy" : "text-ink-muted")}
           >
             <Icon className="size-5" aria-hidden />
             {label}

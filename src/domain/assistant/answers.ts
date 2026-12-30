@@ -100,7 +100,7 @@ const meters = (value: number) => `${formatNumber(Math.round(value * 10) / 10)} 
 function describeGround(program: Program): string {
   const { site: measure, layout } = measureProgram(program);
   if (!program.site || !measure) {
-    return "Le terrain n'est pas renseigné. Donnez-moi sa surface (« Je dispose d'un terrain de 2 500 m² »), ou dessinez-le dans l'onglet « Terrain ».";
+    return "Le terrain n'est pas renseigné. Donnez-moi sa surface (« Je dispose d'un terrain de 2 500 m² »), ou dessinez-le dans l'écran « Terrain ».";
   }
   const share = (area: number) => `${formatArea(Math.round(area))} (${formatNumber(Math.round((area / measure.area) * 100))} %)`;
   const sun = sunlightOf(program.site, layout);
@@ -121,7 +121,7 @@ function describeGround(program: Program): string {
 function describeCompliance(program: Program): string {
   const checks = checkRequirements(measureProgram(program));
   if (program.requirements.length === 0) {
-    return "Aucune consigne n'est enregistrée pour ce projet. Donnez-m'en une, par exemple « Hauteur maximale 12 m », ou lisez un texte dans l'onglet « Consignes » : chaque modification sera ensuite contrôlée.";
+    return "Aucune consigne n'est enregistrée pour ce projet. Donnez-m'en une, par exemple « Hauteur maximale 12 m », ou lisez un texte dans l'écran « Consignes » : chaque modification sera ensuite contrôlée.";
   }
   const of = (state: (typeof checks)[number]["state"]) => checks.filter((c) => c.state === state);
   const lines = (title: string, list: typeof checks) =>
@@ -136,12 +136,12 @@ function describeCompliance(program: Program): string {
 
 export const UNSUPPORTED_ANSWERS: Record<UnsupportedTopic, string> = {
   single_unit: "Je ne choisis pas la place ou l'orientation d'un logement dans l'étage. Pour changer ses cloisons, ses couleurs ou ses meubles, ouvrez-le depuis la maquette ou le tableau des logements, puis redites-moi votre demande.",
-  regulation: "Je ne peux pas dire si un projet est conforme à la réglementation : cela relève d'un architecte et d'un bureau de contrôle. Je peux en revanche contrôler, à chaque modification, les règles que vous me donnez avec leur source : « Hauteur maximale 12 m », « Emprise au sol 50 % maximum ». Elles sont réunies dans l'onglet « Consignes ».",
+  regulation: "Je ne peux pas dire si un projet est conforme à la réglementation : cela relève d'un architecte et d'un bureau de contrôle. Je peux en revanche contrôler, à chaque modification, les règles que vous me donnez avec leur source : « Hauteur maximale 12 m », « Emprise au sol 50 % maximum ». Elles sont réunies dans l'écran « Consignes ».",
   market:
     "Je n'ai pas de données sur ce sujet : programmes concurrents, demandeurs de logement social, prévisions de prix. Je préfère ne rien inventer. Je connais en revanche, pour chaque commune, les loyers d'annonce, les ventes, le parc social et la taille des ménages. Demandez-moi par exemple « Que dit le marché ? ».",
   building:
     "Je ne modifie pas encore les façades, balcons ou ascenseurs : la maquette montre une volumétrie indicative, générée à partir du programme. Je sais changer les typologies, les surfaces, le nombre de niveaux, la place des bâtiments sur le terrain et le stationnement (« 1 place par logement »). Rien n'a été modifié.",
   documents:
-    "Je ne sais pas lire un plan : je n'en devine ni surface, ni nombre de logements. Vous pouvez redessiner un logement par-dessus : importez le plan (PDF ou image) dans l'onglet « Plans », puis cliquez sur « Redessiner un logement ». Ses dimensions viennent alors de votre échelle et de vos tracés. Pour le reste du programme, donnez-moi les chiffres que vous relevez.",
+    "Je ne sais pas lire un plan : je n'en devine ni surface, ni nombre de logements. Vous pouvez redessiner un logement par-dessus : importez le plan (PDF ou image) dans l'écran « Plans », puis cliquez sur « Redessiner un logement ». Ses dimensions viennent alors de votre échelle et de vos tracés. Pour le reste du programme, donnez-moi les chiffres que vous relevez.",
   other: "Je ne peux pas traiter cette demande. Je sais modifier les typologies, les surfaces et les niveaux, et répondre aux questions sur le programme et sur le marché de la commune.",
 };

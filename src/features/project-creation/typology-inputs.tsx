@@ -23,17 +23,16 @@ export function TypologyInputs({
   const total = TYPOLOGIES.reduce((sum, t) => sum + (parseFrenchNumber(counts[t]) || 0), 0);
   return (
     <fieldset>
-      <legend className="text-sm font-medium">{toStudy ? "Répartition souhaitée" : "Typologies"}</legend>
+      <legend className="text-sm font-medium">{toStudy ? "Répartition souhaitée" : "Logements par type"}</legend>
       <p className="mt-1 text-xs text-ink-muted">
-        {toStudy && "La répartition proposée est un point de départ, à ajuster. "}
-        Les surfaces proposées sont des hypothèses de départ, à ajuster selon votre cahier des charges.
+        {toStudy ? "Répartition et surfaces de départ, à ajuster." : "Les surfaces proposées sont des hypothèses de départ, à ajuster."}
       </p>
-      <div className="mt-3 divide-y divide-line rounded-xl border border-line bg-surface">
+      <div className="mt-3 divide-y divide-line border-y border-line">
         {TYPOLOGIES.map((t) => {
           const count = parseFrenchNumber(counts[t]) || 0;
           const [mixError, areaError] = [errors[`mix.${t}`], errors[`areas.${t}`]];
           return (
-            <div key={t} className="px-4 py-3">
+            <div key={t} className="py-2.5">
               <div className="flex items-center gap-3 @md:gap-6">
                 <span className="flex w-11 items-center gap-2 text-sm font-semibold">
                   <Swatch typology={t} />

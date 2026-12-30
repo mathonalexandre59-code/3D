@@ -1,11 +1,14 @@
 "use client";
 
 import { clsx } from "clsx";
-import { ArrowLeft, Box, Check, ChevronLeft, ChevronRight, DoorOpen, Footprints, Layers, MousePointer2, PenLine, Redo2, Square, SquareX, Undo2, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Box, Check, ChevronDown, ChevronLeft, ChevronRight, DoorOpen, Footprints, Layers, MousePointer2, PenLine, Square, SquareX, type LucideIcon } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Swatch } from "@/components/charts/swatch";
 import { Button } from "@/components/ui/button";
+import { floating } from "@/components/ui/floating";
+import { Menu, MenuItem } from "@/components/ui/menu";
+import { SaveBar } from "@/components/ui/save-bar";
 import { turnItem } from "@/domain/interior";
 import { floorLabel, formatArea, plural } from "@/domain/program";
 import type { Documents } from "../documents/use-documents";
@@ -22,14 +25,20 @@ const MODES: { id: StudioMode; label: string; icon: LucideIcon }[] = [
   { id: "model", label: "Maquette", icon: Box },
   { id: "walk", label: "Visite", icon: Footprints },
 ];
-const TOOLS: { id: Tool; label: string; icon: LucideIcon; hint: string }[] = [
-  { id: "select", label: "Sélectionner", icon: MousePointer2, hint: "" },
-  { id: "wall", label: "Tracer une cloison", icon: PenLine, hint: "Appuyez sur le plan, puis tirez pour tracer la cloison. Elle s'aligne d'elle-même sur les murs." },
-  { id: "door", label: "Ajouter une porte", icon: DoorOpen, hint: "Cliquez sur une cloison pour y placer une porte." },
-  { id: "column", label: "Indiquer un poteau", icon: Square, hint: "Cliquez à l'endroit où se trouve le poteau du bâtiment." },
-  { id: "shaft", label: "Indiquer une gaine technique", icon: SquareX, hint: "Cliquez à l'endroit où se trouve la gaine du bâtiment." },
+/** Les outils courants, toujours visibles. */
+const TOOLS: { id: Tool; name: string; label: string; icon: LucideIcon; hint: string }[] = [
+  { id: "select", name: "Modifier", label: "Sélectionner", icon: MousePointer2, hint: "" },
+  { id: "wall", name: "Cloison", label: "Tracer une cloison", icon: PenLine, hint: "Appuyez sur le plan, puis tirez pour tracer la cloison. Elle s'aligne d'elle-même sur les murs." },
+  { id: "door", name: "Porte", label: "Ajouter une porte", icon: DoorOpen, hint: "Cliquez sur une cloison pour y placer une porte." },
 ];
-const floating = "rounded-xl border border-line bg-surface/95 shadow-float";
+/** Ce que l'on ne place que si on le connaît : dans un menu. */
+const STRUCTURE: typeof TOOLS = [
+  { id: "column", name: "Poteau", label: "Indiquer un poteau", icon: Square, hint: "Cliquez à l'endroit où se trouve le poteau du bâtiment." },
+  { id: "shaft", name: "Gaine", label: "Indiquer une gaine technique", icon: SquareX, hint: "Cliquez à l'endroit où se trouve la gaine du bâtiment." },
+];
+
+const toolButton = (isActive: boolean) =>
+  clsx("flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold transition-colors", isActive ? "bg-navy text-white" : "text-ink-soft hover:bg-tint hover:text-navy");
 
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
@@ -68,7 +77,7 @@ export function StudioPanel({ studio, documents, similarCount, busy, error, webg
   const unnamed = tracing ? studio.rooms.filter((r) => r.labels.length === 0).length : 0;
   const shown = useMemo(() => (showsBefore ? beforeStudio(studio) : studio), [showsBefore, studio]);
   const converted = saved.shell.typology !== shell.typology;
-  const toolHint = (tracing && TRACING_HINTS[tool]) || TOOLS.find((t) => t.id === tool)!.hint;
+  const toolHint = (tracing && TRACING_HINTS[tool]) || [...TOOLS, ...STRUCTURE].find((t) => t.id === tool)!.hint;
   const hint = mode !== "plan" ? "" : showsBefore ? "Plan enregistré, avant vos modifications." : toolHint;
 
   useEffect(() => {
@@ -100,8 +109,8 @@ export function StudioPanel({ studio, documents, similarCount, busy, error, webg
   }, [studio, tool, selection, settled, shell]);
 
   return (
-    <section aria-label={`Intérieur du logement ${shell.label}`} className="flex h-full flex-col bg-canvas">
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-surface px-3 py-2">
+    <section aria-label={`Intérieur du logement ${shell.label}`} className="@container flex h-full flex-col bg-canvas">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-surface px-3 py-1.5">
         <button
           type="button"
           onClick={onClose}
@@ -115,9 +124,9 @@ export function StudioPanel({ studio, documents, similarCount, busy, error, webg
           <h2 className="flex items-center gap-2 font-display font-semibold whitespace-nowrap">
             <Swatch typology={shell.typology} />
             {shell.label}
-            <span className="hidden text-sm font-medium text-ink-muted sm:inline lg:hidden min-[1400px]:inline">
+            <span className="hidden text-sm font-medium text-ink-muted @xl:inline">
               {converted && `${saved.shell.typology} → `}
-              {shell.typology} · {formatArea(shell.area)} · {floorLabel(shell.floor)}
+              {shell.typology}, {formatArea(shell.area)}, {floorLabel(shell.floor)}
             </span>
           </h2>
           <StepButton label="Logement suivant" icon={ChevronRight} onClick={() => onStep(1)} />
@@ -138,10 +147,6 @@ export function StudioPanel({ studio, documents, similarCount, busy, error, webg
               {label}
             </button>
           ))}
-        </div>
-        <div className="flex">
-          <StepButton label="Annuler le dernier geste (Ctrl+Z)" icon={Undo2} disabled={!studio.canUndo} onClick={studio.undo} />
-          <StepButton label="Rétablir le geste (Ctrl+Y)" icon={Redo2} disabled={!studio.canRedo} onClick={studio.redo} />
         </div>
       </header>
 
@@ -165,7 +170,7 @@ export function StudioPanel({ studio, documents, similarCount, busy, error, webg
 
         {mode === "plan" && !showsBefore && (
           <div role="group" aria-label="Outils du plan" className={clsx(floating, "absolute top-3 left-3 z-10 flex p-1")}>
-            {TOOLS.map(({ id, label, icon: Icon }) => (
+            {TOOLS.map(({ id, name, label, icon: Icon }) => (
               <button
                 key={id}
                 type="button"
@@ -173,11 +178,43 @@ export function StudioPanel({ studio, documents, similarCount, busy, error, webg
                 title={label}
                 aria-pressed={tool === id}
                 onClick={() => studio.setTool(id)}
-                className={clsx("grid size-9 place-items-center rounded-lg transition-colors", tool === id ? "bg-navy text-white" : "text-ink-soft hover:bg-tint hover:text-navy")}
+                className={toolButton(tool === id)}
               >
-                <Icon className="size-[18px]" aria-hidden />
+                <Icon className="size-4" aria-hidden />
+                <span className="hidden @lg:inline">{name}</span>
               </button>
             ))}
+            <Menu
+              label="Éléments du bâtiment"
+              title="Indiquer un poteau ou une gaine"
+              className="top-full left-0 mt-2.5 w-72 max-sm:right-0 max-sm:left-auto"
+              triggerClassName={toolButton(STRUCTURE.some((t) => t.id === tool))}
+              trigger={() => (
+                <>
+                  <Square className="size-4 @lg:hidden" aria-hidden />
+                  <span className="hidden @lg:inline">{STRUCTURE.find((t) => t.id === tool)?.name ?? "Structure"}</span>
+                  <span className="sr-only @lg:hidden">Structure</span>
+                  <ChevronDown className="size-3.5" aria-hidden />
+                </>
+              )}
+            >
+              {(close) =>
+                STRUCTURE.map(({ id, label, icon }) => (
+                  <MenuItem
+                    key={id}
+                    icon={icon}
+                    hint="Seulement si vous savez où il se trouve"
+                    label={label}
+                    onClick={() => {
+                      close();
+                      studio.setTool(id);
+                    }}
+                  >
+                    {label}
+                  </MenuItem>
+                ))
+              }
+            </Menu>
           </div>
         )}
         {mode === "plan" && !showsBefore && underlay && (
@@ -223,42 +260,39 @@ export function StudioPanel({ studio, documents, similarCount, busy, error, webg
         )}
 
         {(dirty || error || tracing) && (
-          <div ref={reserveSpace} role="region" aria-label="Enregistrement" className={clsx(floating, "absolute inset-x-3 bottom-3 z-20 mx-auto flex w-fit max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5")}>
-            <p className={clsx("max-w-md text-sm font-medium", error || blocking.length > 0 ? "text-danger" : "text-ink-soft")} role={error ? "alert" : undefined}>
-              {error ??
-                (blocking.length > 0
-                  ? `Enregistrement impossible. ${blocking[0].message}`
-                  : tracing
-                    ? `Relevé en cours${dirty ? ", non enregistré" : ""}. ${unnamed > 0 ? `${plural(unnamed, "pièce")} à nommer.` : ""}`.trim()
-                    : converted
-                      ? `${saved.shell.typology} → ${shell.typology}, non enregistré`
-                      : "Aménagement non enregistré")}
-            </p>
+          <SaveBar
+            ref={reserveSpace}
+            isError={error !== null || blocking.length > 0}
+            message={
+              error ??
+              (blocking.length > 0
+                ? `Enregistrement impossible. ${blocking[0].message}`
+                : tracing
+                  ? `Relevé en cours${dirty ? ", non enregistré" : ""}. ${unnamed > 0 ? `${plural(unnamed, "pièce")} à nommer.` : ""}`.trim()
+                  : converted
+                    ? `${saved.shell.typology} → ${shell.typology}, non enregistré`
+                    : "Aménagement modifié")
+            }
+            busy={busy}
+            canSave={dirty && blocking.length === 0}
+            onDiscard={dirty || error ? studio.discard : undefined}
+            onSave={dirty || error ? () => onSave(toSimilar && similarCount > 0) : undefined}
+            extra={
+              tracing && (
+                <Button className="h-9 px-3" disabled={busy} onClick={() => onFinish(toSimilar && similarCount > 0)}>
+                  <Check className="size-4" aria-hidden />
+                  Terminer le relevé
+                </Button>
+              )
+            }
+          >
             {similarCount > 0 && dirty && (
               <label className="flex items-center gap-2 text-sm text-ink-soft">
                 <input type="checkbox" checked={toSimilar} onChange={(e) => setToSimilar(e.target.checked)} className="size-4 accent-navy" />
                 {similarCount === 1 ? `Aussi pour l'autre ${saved.shell.typology} identique` : `Aussi pour les ${similarCount} autres ${saved.shell.typology} identiques`}
               </label>
             )}
-            <div className="ml-auto flex flex-wrap justify-end gap-2">
-              {(dirty || error) && (
-                <>
-                  <Button variant="secondary" className="h-9 px-3" disabled={busy} onClick={studio.discard}>
-                    Abandonner
-                  </Button>
-                  <Button variant={tracing ? "secondary" : "primary"} className="h-9 px-3" disabled={busy || !dirty || blocking.length > 0} onClick={() => onSave(toSimilar && similarCount > 0)}>
-                    {busy ? "Enregistrement…" : "Enregistrer"}
-                  </Button>
-                </>
-              )}
-              {tracing && (
-                <Button className="h-9 px-3" disabled={busy} onClick={() => onFinish(toSimilar && similarCount > 0)}>
-                  <Check className="size-4" aria-hidden />
-                  Terminer le relevé
-                </Button>
-              )}
-            </div>
-          </div>
+          </SaveBar>
         )}
       </div>
     </section>

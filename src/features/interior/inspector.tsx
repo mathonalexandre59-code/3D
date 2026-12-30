@@ -1,8 +1,9 @@
 "use client";
 
 import { clsx } from "clsx";
-import { ArrowLeftRight, Copy, Eraser, FlipHorizontal2, Layers, PenLine, RotateCw, Ruler, Sofa, SquareSplitHorizontal, Trash2 } from "lucide-react";
+import { ArrowLeftRight, ChevronDown, Copy, Eraser, FlipHorizontal2, Layers, PenLine, RotateCw, Ruler, Sofa, SquareSplitHorizontal, Trash2, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { Tabs } from "@/components/ui/tabs";
 import { ORIGINS } from "@/domain/design";
 import {
   addDoor,
@@ -58,7 +59,10 @@ const TABS = [
   ["analysis", "Analyse"],
 ] as const satisfies readonly (readonly [StudioTab, string])[];
 
-/** Le panneau de droite quand un logement est ouvert : ce que l'on a choisi, et ce que l'on peut ajouter. */
+/**
+ * Le panneau de droite quand un logement est ouvert. Ce que l'on choisit sur le plan se règle en
+ * haut de « Meubler » ou de « Pièces » ; les deux autres onglets le rappellent sur une ligne.
+ */
 export function Inspector({
   studio,
   similarCount,
@@ -79,37 +83,36 @@ export function Inspector({
   /** Rouvre le calque d'un logement redessiné. `null` si le plan importé a été supprimé. */
   onReviseSurvey: (() => void) | null;
 }) {
-  const { tab, setTab } = studio;
+  const { tab, setTab, selection } = studio;
   const warnings = studio.findings.filter((f) => f.level !== "info").length;
+  const edits = tab === "furnish" || tab === "rooms";
+  // Un mur ou une porte n'a rien à voir avec les meubles : on ne montre que ses réglages.
+  const showsCatalogue = selection === null || selection.type === "item" || selection.type === "room";
   return (
     <div className="flex h-full flex-col">
-      <SelectionCard studio={studio} />
-      <div className="flex gap-1 border-b border-line px-4 pt-3" role="tablist" aria-label="Aménagement">
-        {TABS.map(([id, label]) => (
-          <button
-            key={id}
-            id={`studio-tab-${id}`}
-            role="tab"
-            type="button"
-            aria-selected={tab === id}
-            aria-controls={`studio-panel-${id}`}
-            onClick={() => setTab(id)}
-            className={clsx(
-              "-mb-px flex items-center gap-1.5 border-b-2 px-1.5 pt-1 pb-2.5 text-sm font-semibold transition-colors",
-              tab === id ? "border-navy text-navy" : "border-transparent text-ink-muted hover:text-ink",
-            )}
-          >
-            {label}
-            {id === "analysis" && warnings > 0 && (
-              <span className={clsx("rounded-full px-1.5 text-xs tabular-nums", studio.blocking.length > 0 ? "bg-danger-tint text-danger" : "bg-warning-tint text-warning-ink")}>
-                {warnings}
-              </span>
-            )}
-          </button>
-        ))}
-      </div>
-      <div id={`studio-panel-${tab}`} role="tabpanel" aria-labelledby={`studio-tab-${tab}`} className="min-h-0 flex-1 overflow-y-auto">
-        {tab === "furnish" && <Catalogue studio={studio} />}
+      <Tabs
+        id="studio"
+        label="Aménagement"
+        tabs={TABS}
+        value={tab}
+        onChange={(next) => {
+          // Choisir « Meubler », c'est vouloir les meubles : un mur ou une porte ne les cache plus.
+          if (next === "furnish" && !showsCatalogue) studio.select(null);
+          setTab(next);
+        }}
+        badges={
+          warnings > 0
+            ? {
+                analysis: (
+                  <span className={clsx("rounded-full px-1.5 text-xs tabular-nums", studio.blocking.length > 0 ? "bg-danger-tint text-danger" : "bg-warning-tint text-warning-ink")}>{warnings}</span>
+                ),
+              }
+            : undefined
+        }
+      />
+      <div id={`studio-panel-${tab}`} role="tabpanel" aria-labelledby={`studio-tab-${tab}`} className="relative min-h-0 flex-1 overflow-y-auto">
+        {selection && (edits ? <SelectionCard studio={studio} /> : <SelectionLine studio={studio} />)}
+        {tab === "furnish" && showsCatalogue && <Catalogue studio={studio} />}
         {tab === "rooms" && <RoomList studio={studio} similarCount={similarCount} onReset={onReset} onApplyToSimilar={onApplyToSimilar} onReviseSurvey={onReviseSurvey} />}
         {tab === "variants" && <VariantsTab studio={studio} onShowPlan={onShowPlan} />}
         {tab === "analysis" && <AnalysisTab studio={studio} onOpenRules={onOpenRules} />}
@@ -120,25 +123,49 @@ export function Inspector({
 
 // ─────────────────────────── Sélection ───────────────────────────
 
-function Card({ title, detail, children }: { title: string; detail?: string; children: ReactNode }) {
+function Card({ title, detail, onClose, children }: { title: string; detail?: string; onClose: () => void; children: ReactNode }) {
   return (
-    <section aria-label="Sélection" className="border-b border-line bg-tint/40 px-5 py-4">
-      <h2 className="font-display font-semibold">{title}</h2>
+    <section aria-label="Sélection" className="border-b border-line px-5 pt-4 pb-5">
+      <div className="flex items-start justify-between gap-3">
+        <h2 className="font-display font-semibold">{title}</h2>
+        <button type="button" onClick={onClose} aria-label="Fermer la sélection" title="Fermer (Échap)" className="-mt-1 -mr-2 rounded-md p-1.5 text-ink-muted hover:bg-canvas hover:text-ink">
+          <X className="size-4" aria-hidden />
+        </button>
+      </div>
       {detail && <p className="mt-0.5 text-sm text-ink-soft">{detail}</p>}
-      <div className="mt-3 flex flex-wrap gap-2">{children}</div>
+      <div className="mt-3.5 flex flex-wrap gap-1.5">{children}</div>
     </section>
+  );
+}
+
+/** Dans « Variantes » et « Analyse » : ce qui est choisi, sans prendre la place de la liste. */
+function SelectionLine({ studio }: { studio: OpenStudio }) {
+  const { selection, plan, rooms } = studio;
+  const name =
+    selection?.type === "room"
+      ? rooms.find((r) => r.id === selection.id)?.name
+      : selection?.type === "item"
+        ? plan.items.filter((i) => i.id === selection.id).map((i) => FURNITURE[i.type].label)[0]
+        : selection?.type === "door"
+          ? "Porte"
+          : selection?.type === "fixture"
+            ? plan.fixtures.filter((f) => f.id === selection.id).map((f) => FIXTURE_LABELS[f.kind])[0]
+            : plan.walls.some((w) => w.id === selection?.id && isBearing(w)) ? "Mur porteur" : "Cloison";
+  if (!name) return null;
+  return (
+    <p className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-line bg-tint px-5 py-2 text-sm">
+      <span className="min-w-0 truncate font-medium">{name}</span>
+      <button type="button" onClick={() => studio.setTab("furnish")} className="shrink-0 font-semibold text-navy underline-offset-4 hover:underline">
+        Modifier
+      </button>
+    </p>
   );
 }
 
 function SelectionCard({ studio }: { studio: OpenStudio }) {
   const { selection, plan, rooms, settled, shell, edit } = studio;
-  if (!selection) {
-    return (
-      <p className="border-b border-line bg-tint/40 px-5 py-4 text-sm text-ink-soft">
-        Cliquez sur une pièce, un mur, une porte ou un meuble pour le modifier.
-      </p>
-    );
-  }
+  if (!selection) return null;
+  const close = () => studio.select(null);
   const remove = (label = "Supprimer") => (
     <Action icon={Trash2} onClick={studio.removeSelected}>
       {label}
@@ -156,7 +183,7 @@ function SelectionCard({ studio }: { studio: OpenStudio }) {
         studio.select({ type: "item", id: copy.itemId });
       };
       return (
-        <Card title={label} detail={`${meters(width)} × ${meters(depth)} · ${roomAt(rooms, item)?.name ?? ""}`}>
+        <Card onClose={close} title={label} detail={`${meters(width)} × ${meters(depth)} · ${roomAt(rooms, item)?.name ?? ""}`}>
           <Action icon={RotateCw} onClick={() => edit(turnItem(settled, shell, item.id))}>
             Tourner
           </Action>
@@ -183,6 +210,7 @@ function SelectionCard({ studio }: { studio: OpenStudio }) {
       };
       return (
         <Card
+          onClose={close}
           title={bearing ? "Mur porteur" : "Cloison"}
           detail={`${meters(span.to - span.from)} de long. ${bearing ? "Il ne se déplace pas et ne se supprime pas : il soutient le bâtiment." : lock ? "Elle rejoint un mur porteur : elle ne peut pas bouger." : "Faites-la glisser pour la déplacer."}`}
         >
@@ -214,6 +242,7 @@ function SelectionCard({ studio }: { studio: OpenStudio }) {
       const change = (value: Parameters<typeof updateFixture>[3]) => edit(updateFixture(settled, shell, fixture.id, value));
       return (
         <Card
+          onClose={close}
           title={FIXTURE_LABELS[fixture.kind]}
           detail={`${roomAt(rooms, fixture)?.name ?? ""}. ${fixture.kind === "column" ? "Un poteau soutient le bâtiment" : "Une gaine dessert tous les niveaux"} : faites glisser ce repère à sa vraie place, puis organisez le plan autour.`}
         >
@@ -299,7 +328,7 @@ function DoorCard({ studio, selection, remove }: { studio: OpenStudio; selection
   const { door } = placed;
   const beside = roomsBeside(rooms, placed).map((r) => r?.name ?? "extérieur");
   return (
-    <Card title={door.kind === "opening" ? "Passage" : "Porte"} detail={`Entre ${beside.join(" et ")}`}>
+    <Card onClose={() => studio.select(null)} title={door.kind === "opening" ? "Passage" : "Porte"} detail={`Entre ${beside.join(" et ")}`}>
       <Choice label="Type de porte" value={door.kind} options={DOOR_KINDS} onChange={(kind) => edit(updateDoor(settled, door.id, { kind }))} />
       <label className="flex w-full items-center gap-3 text-xs font-medium text-ink-soft">
         Largeur
@@ -356,9 +385,12 @@ function Swatches<T extends string>({ label, values, colors, labels, value, onCh
   );
 }
 
+const field = "mt-1 h-9 w-full rounded-lg border border-line-strong bg-surface px-2 text-sm text-ink";
+
 function RoomCard({ studio, room }: { studio: OpenStudio; room: Room }) {
   const { settled, shell, edit, select } = studio;
   const [name, setName] = useState(room.labels.length === 1 ? (room.labels[0].name ?? "") : "");
+  const [showsMore, setShowsMore] = useState(false);
   const change = (value: Parameters<typeof setRoom>[2]) => {
     // La pièce peut n'avoir encore aucune étiquette : sa clé change alors avec elle.
     const next = setRoom(settled, room, value);
@@ -376,43 +408,18 @@ function RoomCard({ studio, room }: { studio: OpenStudio; room: Room }) {
   const { x0, x1, y0, y1 } = room.bounds;
   const isRectangle = room.cells.reduce((sum, c) => sum + (c.x1 - c.x0) * (c.y1 - c.y0), 0) > (x1 - x0) * (y1 - y0) - 0.01;
   return (
-    <Card title={room.name} detail={`${formatArea(Math.round(room.area * 10) / 10)}${isRectangle ? ` · ${meters(x1 - x0)} × ${meters(y1 - y0)}` : ""}`}>
-      <div className="grid w-full grid-cols-2 gap-2">
-        <label className="text-xs font-medium text-ink-soft">
-          Usage
-          <select
-            value={room.labels.length > 1 ? "" : room.kind}
-            onChange={(e) => change({ kind: e.target.value as RoomKind })}
-            className="mt-1 h-9 w-full rounded-lg border border-line-strong bg-surface px-2 text-sm text-ink"
-          >
-            {room.labels.length > 1 && <option value="">Plusieurs usages</option>}
-            {ROOM_KINDS.map((kind) => (
-              <option key={kind} value={kind}>
-                {ROOMS[kind].label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="text-xs font-medium text-ink-soft">
-          Nom
-          <input
-            value={name}
-            maxLength={40}
-            placeholder={room.name}
-            onChange={(e) => setName(e.target.value)}
-            onBlur={() => {
-              const next = name.trim() || null;
-              if (next !== (room.labels[0]?.name ?? null) && (next || room.labels.length === 1)) change({ name: next });
-            }}
-            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-            className="mt-1 h-9 w-full rounded-lg border border-line-strong bg-surface px-2 text-sm text-ink"
-          />
-        </label>
-      </div>
-      <div className="w-full space-y-2.5 py-1">
-        <Swatches label="Sol" values={FLOORS} colors={FLOOR_COLORS} labels={FLOOR_LABELS} value={room.floor} onChange={(floor) => change({ floor })} />
-        <Swatches label="Murs" values={PAINTS} colors={PAINT_COLORS} labels={PAINT_LABELS} value={room.paint} onChange={(paint) => change({ paint })} />
-      </div>
+    <Card onClose={() => select(null)} title={room.name} detail={`${formatArea(Math.round(room.area * 10) / 10)}${isRectangle ? `, ${meters(x1 - x0)} × ${meters(y1 - y0)}` : ""}`}>
+      <label className="w-full text-xs font-medium text-ink-soft">
+        Usage
+        <select value={room.labels.length > 1 ? "" : room.kind} onChange={(e) => change({ kind: e.target.value as RoomKind })} className={field}>
+          {room.labels.length > 1 && <option value="">Plusieurs usages</option>}
+          {ROOM_KINDS.map((kind) => (
+            <option key={kind} value={kind}>
+              {ROOMS[kind].label}
+            </option>
+          ))}
+        </select>
+      </label>
       <Action icon={SquareSplitHorizontal} onClick={divide}>
         Diviser en deux
       </Action>
@@ -422,39 +429,139 @@ function RoomCard({ studio, room }: { studio: OpenStudio; room: Room }) {
       <Action icon={Eraser} disabled={count === 0} onClick={() => edit(clearItems(settled, room))}>
         Vider
       </Action>
-      {neighbours.length > 0 && (
-        <label className="w-full text-xs font-medium text-ink-soft">
-          Réunir avec une pièce voisine
-          <select
-            value=""
-            onChange={(e) => {
-              edit(joinRooms(settled, shell, room.id, e.target.value));
-              select(null);
-            }}
-            className="mt-1 h-9 w-full rounded-lg border border-line-strong bg-surface px-2 text-sm text-ink"
-          >
-            <option value="">Choisir…</option>
-            {neighbours.map((n) => (
-              <option key={n.id} value={n.id}>
-                {n.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
+      <details className="group w-full" open={showsMore} onToggle={(e) => setShowsMore(e.currentTarget.open)}>
+        <summary className="flex w-fit cursor-pointer list-none items-center gap-1 py-1 text-xs font-semibold text-navy [&::-webkit-details-marker]:hidden">
+          Nom, couleurs, réunion
+          <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" aria-hidden />
+        </summary>
+        <div className="space-y-3 pt-2">
+          <label className="block text-xs font-medium text-ink-soft">
+            Nom
+            <input
+              value={name}
+              maxLength={40}
+              placeholder={room.name}
+              onChange={(e) => setName(e.target.value)}
+              onBlur={() => {
+                const next = name.trim() || null;
+                if (next !== (room.labels[0]?.name ?? null) && (next || room.labels.length === 1)) change({ name: next });
+              }}
+              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+              className={field}
+            />
+          </label>
+          <Swatches label="Sol" values={FLOORS} colors={FLOOR_COLORS} labels={FLOOR_LABELS} value={room.floor} onChange={(floor) => change({ floor })} />
+          <Swatches label="Murs" values={PAINTS} colors={PAINT_COLORS} labels={PAINT_LABELS} value={room.paint} onChange={(paint) => change({ paint })} />
+          {neighbours.length > 0 && (
+            <label className="block text-xs font-medium text-ink-soft">
+              Réunir avec une pièce voisine
+              <select
+                value=""
+                onChange={(e) => {
+                  edit(joinRooms(settled, shell, room.id, e.target.value));
+                  select(null);
+                }}
+                className={field}
+              >
+                <option value="">Choisir…</option>
+                {neighbours.map((n) => (
+                  <option key={n.id} value={n.id}>
+                    {n.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+      </details>
     </Card>
   );
 }
 
 // ─────────────────────────── Onglets ───────────────────────────
 
+type Group = (typeof FURNITURE_GROUPS)[number];
+/** Les meubles que l'on cherche d'abord dans chaque pièce. */
+const USUAL_GROUP: Partial<Record<RoomKind, Group>> = {
+  kitchen: "Repas et cuisine",
+  bedroom: "Chambre",
+  office: "Chambre",
+  bathroom: "Salle de bains",
+  toilet: "Salle de bains",
+  laundry: "Salle de bains",
+  entrance: "Rangement et entrée",
+  dressing: "Rangement et entrée",
+  storage: "Rangement et entrée",
+};
+const SHORT_NAMES: Partial<Record<Group, string>> = { "Repas et cuisine": "Cuisine", "Rangement et entrée": "Rangement", "Salle de bains": "Bains" };
+
 function Catalogue({ studio }: { studio: OpenStudio }) {
   const { settled, shell, rooms, selection, edit, select } = studio;
   const [message, setMessage] = useState<string | null>(null);
   const target = selection?.type === "room" ? rooms.find((r) => r.id === selection.id) : undefined;
+  const [group, setGroup] = useState<Group>((target && USUAL_GROUP[target.kind]) ?? "Séjour");
+  // Une autre pièce choisie ouvre ses meubles. Le meuble que l'on vient de poser, lui, ne change pas de rayon.
+  const [followed, setFollowed] = useState(target?.id);
+  if (target && target.id !== followed) {
+    setFollowed(target.id);
+    setGroup(USUAL_GROUP[target.kind] ?? group);
+    setMessage(null);
+  }
   return (
     <div className="px-5 py-4">
-      <div className="flex flex-wrap gap-2">
+      {!target && selection === null && (
+        <p className="mb-4 text-sm text-ink-soft">Cliquez sur une pièce, un mur, une porte ou un meuble du plan pour le modifier. Ajoutez des meubles d&apos;un clic, ou en les faisant glisser.</p>
+      )}
+      <div role="radiogroup" aria-label="Meubles" className="-mx-1.5 flex flex-wrap justify-between gap-y-1">
+        {FURNITURE_GROUPS.map((name) => (
+          <button
+            key={name}
+            type="button"
+            role="radio"
+            aria-checked={group === name}
+            aria-label={name}
+            title={name}
+            onClick={() => setGroup(name)}
+            className="h-8 rounded-lg px-1.5 text-xs font-semibold text-ink-soft transition-colors hover:bg-canvas aria-checked:bg-tint aria-checked:text-navy"
+          >
+            {SHORT_NAMES[name] ?? name}
+          </button>
+        ))}
+      </div>
+      <p role="status" className={clsx("text-xs text-ink-muted", (message || target) && "mt-3")}>
+        {message ?? (target ? `Un clic ajoute le meuble dans « ${target.name} ».` : "")}
+      </p>
+      <ul aria-label={group} className="mt-3 grid grid-cols-3 gap-2">
+        {FURNITURE_TYPES.filter((t) => FURNITURE[t].group === group).map((type) => (
+          <li key={type}>
+            <button
+              type="button"
+              draggable
+              onDragStart={(event) => {
+                event.dataTransfer.setData(DRAG_TYPE, type);
+                event.dataTransfer.effectAllowed = "copy";
+              }}
+              onClick={() => {
+                const added = addItem(settled, shell, type, target?.id);
+                if (!added) return setMessage("Ce logement contient déjà beaucoup de meubles.");
+                edit(added.plan);
+                select({ type: "item", id: added.itemId });
+                setMessage(
+                  added.placed
+                    ? `${FURNITURE[type].label} : ajouté dans « ${added.room.name} ».`
+                    : `${FURNITURE[type].label} : pas assez de place dans « ${added.room.name} ». Il est posé au milieu, à vous de l'ajuster.`,
+                );
+              }}
+              title={`${FURNITURE[type].label}, ${meters(FURNITURE[type].width)} × ${meters(FURNITURE[type].depth)}`}
+              className="flex h-full w-full flex-col items-center gap-1.5 rounded-lg p-2 text-center text-[11px] leading-tight font-medium text-ink-soft transition-colors hover:bg-tint"
+            >
+              <FurnitureIcon type={type} className="h-12 w-full" />
+              {FURNITURE[type].label}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-4">
         <Action icon={Sofa} onClick={() => edit(refurnish(settled, shell))}>
           Meubler tout le logement
         </Action>
@@ -462,48 +569,7 @@ function Catalogue({ studio }: { studio: OpenStudio }) {
           Tout vider
         </Action>
       </div>
-      <p role="status" className="mt-3 text-xs text-ink-muted">
-        {message ??
-          (target
-            ? `Un clic ajoute le meuble dans « ${target.name} ».`
-            : "Un clic place le meuble dans la pièce qui lui convient. Vous pouvez aussi le faire glisser sur le plan.")}
-      </p>
-      {FURNITURE_GROUPS.map((group) => (
-        <section key={group} aria-label={group}>
-          <h3 className="mt-4 mb-2 text-xs font-semibold text-ink-soft">{group}</h3>
-          <ul className="grid grid-cols-3 gap-2">
-            {FURNITURE_TYPES.filter((t) => FURNITURE[t].group === group).map((type) => (
-              <li key={type}>
-                <button
-                  type="button"
-                  draggable
-                  onDragStart={(event) => {
-                    event.dataTransfer.setData(DRAG_TYPE, type);
-                    event.dataTransfer.effectAllowed = "copy";
-                  }}
-                  onClick={() => {
-                    const added = addItem(settled, shell, type, target?.id);
-                    if (!added) return setMessage("Ce logement contient déjà beaucoup de meubles.");
-                    edit(added.plan);
-                    select({ type: "item", id: added.itemId });
-                    setMessage(
-                      added.placed
-                        ? `${FURNITURE[type].label} : ajouté dans « ${added.room.name} ».`
-                        : `${FURNITURE[type].label} : pas assez de place dans « ${added.room.name} ». Il est posé au milieu, à vous de l'ajuster.`,
-                    );
-                  }}
-                  title={`${FURNITURE[type].label}, ${meters(FURNITURE[type].width)} × ${meters(FURNITURE[type].depth)}`}
-                  className="flex h-full w-full flex-col items-center gap-1.5 rounded-lg border border-line p-2 text-center text-[11px] leading-tight font-medium text-ink-soft transition-colors hover:border-navy/40 hover:bg-tint/60"
-                >
-                  <FurnitureIcon type={type} className="h-12 w-full" />
-                  {FURNITURE[type].label}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
-      <p className="mt-4 text-xs text-ink-muted">Dimensions courantes, données à titre indicatif.</p>
+      <p className="mt-3 text-xs text-ink-muted">Dimensions courantes, données à titre indicatif.</p>
     </div>
   );
 }

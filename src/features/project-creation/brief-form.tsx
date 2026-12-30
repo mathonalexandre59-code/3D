@@ -17,7 +17,7 @@ import {
   type Typology,
 } from "@/domain/program";
 import type { NewDocument } from "@/domain/documents";
-import { checkRequirements, describeExpected, describeRequirement, measureProgram, requirementLabel } from "@/domain/requirements";
+import { checkRequirements, describeExpected, describeRequirement, measureProgram, requirementLabel, subjectInfo } from "@/domain/requirements";
 import { findCommunes } from "@/server/market/actions";
 import { createProject } from "@/server/projects/actions";
 import { remoteLibrary } from "../documents/library";
@@ -408,12 +408,21 @@ function Summary({ program }: { program: ReturnType<typeof previewProgram> }) {
 /** Les consignes que le programme de départ ne respecte pas : mieux vaut le savoir avant de créer le projet. */
 function Gaps({ program }: { program: Program }) {
   const broken = checkRequirements(measureProgram(program)).filter((c) => c.state === "broken");
-  if (broken.length === 0) return <p className="text-sm font-semibold text-good">Consignes respectées</p>;
+  // Ce qui dépend de l'implantation se règle à la création : le bâtiment n'est encore posé que provisoirement.
+  const settled = broken.filter(({ requirement }) => requirement.id !== "inside" && !subjectInfo(requirement.subject).site);
   return (
-    <ul aria-label="Consignes non respectées" className="space-y-2">
-      {broken.map((check) => (
-        <CheckLine key={check.requirement.id} check={check} />
-      ))}
-    </ul>
+    <>
+      {settled.length > 0 && (
+        <ul aria-label="Consignes non respectées" className="space-y-2">
+          {settled.map((check) => (
+            <CheckLine key={check.requirement.id} check={check} />
+          ))}
+        </ul>
+      )}
+      {broken.length > settled.length && (
+        <p className="text-xs text-ink-soft">Emplacement provisoire : à la création, l&apos;application cherche où poser ces logements pour respecter vos consignes.</p>
+      )}
+      {broken.length === 0 && <p className="text-sm font-semibold text-good">Consignes respectées</p>}
+    </>
   );
 }

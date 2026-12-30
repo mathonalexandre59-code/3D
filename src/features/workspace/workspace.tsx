@@ -37,7 +37,7 @@ import {
   type Scenario,
 } from "@/domain/projects";
 import { checkRequirements, measureProgram } from "@/domain/requirements";
-import { latitudeOf } from "@/domain/site";
+import { LAYOUT_LABELS, latitudeOf } from "@/domain/site";
 import { AssistantPanel } from "../assistant/assistant-panel";
 import { useConversation } from "../assistant/use-conversation";
 import { RulesDialog } from "../design/rules-dialog";
@@ -390,7 +390,7 @@ export function Workspace({
     };
     return [
       ...scenarios.map(({ id, name, isMain, revision: { program } }) => ({
-        id, name, program, isMain, isActive: id === active.id, isProposal: false, note: null, pros: [], cons: [],
+        id, name, program, isMain, isActive: id === active.id, isProposal: false, note: program.site && program.site.kind !== "custom" ? LAYOUT_LABELS[program.site.kind].name : null, pros: [], cons: [],
       })),
       ...proposed.map(({ id, name, program, summary }) => ({
         id, name, program, isMain: false, isActive: false, isProposal: true, note: summary, ...argumentsOf(id),

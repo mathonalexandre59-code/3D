@@ -160,8 +160,8 @@ test("un scénario supprimé ailleurs est signalé, sans rien casser", async ({ 
   await expect(variants(page)).toContainText("2 scénarios créés");
 
   const colleague = await context.newPage();
+  // L'adresse retient l'écran affiché : le collègue arrive sur la comparaison.
   await colleague.goto(page.url());
-  await banner(colleague).getByRole("button", { name: "Comparer" }).click();
   await comparison(colleague).getByRole("button", { name: "Supprimer Scénario C" }).click();
   await comparison(colleague).getByRole("button", { name: "Supprimer", exact: true }).click();
   await expect(comparison(colleague).getByRole("columnheader")).toHaveCount(2);

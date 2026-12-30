@@ -100,7 +100,7 @@ export function ScenarioComparison({
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div className="relative min-h-0 flex-1 overflow-auto">
         <table className="w-full border-separate border-spacing-0 text-sm tabular-nums">
           <caption className="sr-only">Comparaison des scénarios du projet</caption>
           <thead>
@@ -260,8 +260,9 @@ function ColumnHeader({
     <div className="mt-3">
       <p className="text-[15px] leading-tight font-semibold break-words">{name}</p>
       <p className="mt-0.5 min-h-4 text-xs text-ink-muted">
-        {isProposal ? "Proposition" : isMain ? <span className="font-medium text-good">Scénario principal</span> : note}
-        {isProposal && note && ` · ${note}`}
+        {isProposal ? "Proposition" : isMain && <span className="font-medium text-good">Scénario principal</span>}
+        {(isProposal || isMain) && note && " · "}
+        {note}
       </p>
       {mode === "delete" ? (
         <div className="mt-2">

@@ -3,12 +3,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { Entry } from "@/domain/assistant";
-import { applyChange, type Operation } from "@/domain/changes";
+import { startFromSite, type Entry } from "@/domain/assistant";
+import { applyChange, workingAssumptions, type Operation } from "@/domain/changes";
 import { DEFAULT_DESIGN, proposeVariants } from "@/domain/design";
 import { divideRoom, drawWall, interiorOf, measuredArea, placeOpening, roomsOf, startSurvey, type Interior, type Surveyed } from "@/domain/interior";
 import type { Program } from "@/domain/program";
 import { scenarioService, type NewScenario } from "@/domain/projects";
+import { newSite, rectangle } from "@/domain/site";
 import { LocalUsageStore, SupabaseUsageStore } from "@/server/ai/usage";
 import { LocalProjectRepository } from "@/server/projects/local-repository";
 import type { ProjectRepository } from "@/server/projects/repository";
@@ -43,6 +44,33 @@ function repositoryContract(open: () => Promise<ProjectRepository>) {
     });
     expect(saved!.mainScenario.revision.program).toEqual(project.program);
     expect((await repository.list()).map((p) => p.id)).toContain(id);
+  });
+
+  it("enregistre un projet étudié à partir de son terrain : consignes, sources et scénarios", async () => {
+    const requirements = [
+      { id: "h", subject: "height" as const, typology: null, min: null, max: 13, text: "", level: "required" as const, source: { kind: "document" as const, label: "Essai zone U1", quote: "Hauteur maximale 13 m", page: 2, date: "2025-03-14" } },
+      ...workingAssumptions([]).filter((r) => r.subject !== "floors"),
+    ];
+    const start = startFromSite({ ...horizon().program, requirements, site: newSite({ outline: rectangle(48, 66), assumedShape: false, latitude: 50.6 }, requirements) });
+    if (!start.ok) throw new Error(start.message);
+    const id = await repository.create({ ...horizon(), program: start.program });
+    const main = (await repository.get(id))!.mainScenario;
+    expect(main.revision.program).toEqual(start.program);
+    expect(main.revision.program.requirements.find((r) => r.id === "h")).toEqual(requirements[0]);
+
+    const service = scenarioService(repository, id);
+    const created = await service.create({ scenarioId: main.id, revisionId: main.revision.id, drafts: start.drafts, prompt: "Étude du terrain" });
+    expect(created.status).toBe("saved");
+    const scenarios = await repository.scenarios(id);
+    expect(scenarios).toHaveLength(start.drafts.length + 1);
+    expect(new Set(scenarios.map((s) => s.revision.program.site!.kind)).size).toBe(scenarios.length);
+
+    // Une demande qui enfreint une consigne obligatoire est refusée par le serveur aussi.
+    const refused = await service.commit({
+      scenarioId: main.id, baseRevisionId: main.revision.id, prompt: null,
+      action: { type: "change", request: { operations: [{ action: "set_floor_count", floorCount: 9 }], preserveTotalUnits: true } },
+    });
+    expect(refused).toMatchObject({ status: "error", message: expect.stringMatching(/hauteur/i) });
   });
 
   it("retrouve les démonstrations de l'utilisateur, et elles seules", async () => {

@@ -83,7 +83,8 @@ export function siteEdges({ outline, streets }: Pick<Site, "outline" | "streets"
     // À l'écran, dans le sens des aiguilles d'une montre, l'intérieur est à droite de la marche.
     const inward = clockwise ? { x: -along.y, y: along.x } : { x: along.y, y: -along.x };
     // La façade avant d'un bâtiment d'angle 0 regarde vers le bas (+y) : elle doit tourner le dos à l'intérieur.
-    const angle = Math.round((Math.atan2(inward.x, -inward.y) / RAD) * 100) / 100;
+    // `+ 0` : un « moins zéro » ne survit pas à l'enregistrement et ferait croire à un changement.
+    const angle = Math.round((Math.atan2(inward.x, -inward.y) / RAD) * 100) / 100 + 0;
     return { index, a, b, length, street: streets.includes(index), angle, inward };
   });
 }

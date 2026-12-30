@@ -89,7 +89,7 @@ export function MarketView({
           Voir la maquette
         </button>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="relative min-h-0 flex-1 overflow-y-auto">
         {choosing ? (
           <CommunePicker
             initialText={market ? "" : project.isDemo ? "" : project.city}

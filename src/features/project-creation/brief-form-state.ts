@@ -1,4 +1,4 @@
-import { goalsFrom, noteFrom, type BriefReading, type Found } from "@/domain/brief";
+import { goalsFrom, mixTotal, noteFrom, type BriefReading, type Found } from "@/domain/brief";
 import { workingAssumptions } from "@/domain/changes";
 import { DEFAULT_AREAS, TYPOLOGIES, byTypology, formatNumber, type ByTypology, type Program } from "@/domain/program";
 import { briefErrors, programFromBrief, projectBriefSchema } from "@/domain/projects";
@@ -217,6 +217,7 @@ function fill(state: BriefFormState, found: Found) {
   switch (found.kind) {
     case "mix":
       state.mix = byTypology((t) => String(found.mix[t] ?? 0));
+      state.shares = byTypology((t) => String(Math.round(((found.mix[t] ?? 0) / mixTotal(found.mix)) * 100)));
       return;
     case "floors":
       state.floorCount = String(found.count);

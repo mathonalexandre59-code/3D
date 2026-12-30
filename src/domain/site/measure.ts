@@ -308,12 +308,17 @@ export function measureSite(program: SiteProgram, site: Site, layout: BuildingLa
   }
 
   // ───────────── Allées piétonnes ─────────────
-  const pedestrian = site.pedestrianAccess ?? { edge: street.index, at: 0.5 };
   const doors = layout.cages.map(({ building, core }) => {
     const owner = layout.buildings.find((b) => b.index === building)!;
     const { x, z } = toSite(owner, { x: core.x, z: core.z + core.depth / 2 + 1.2 });
     return { x, y: z };
   });
+  // Sans indication, l'entrée des piétons est au milieu de la rue ; à l'écart des voitures si elles y passent déjà.
+  const aside = SITE_DRAWING.lane * 1.3;
+  const entrances = [0, 1, -1].map((way): Access => ({ edge: street.index, at: Math.max(0.05, Math.min(0.95, 0.5 + (way * aside) / street.length)) }));
+  const isClear = (access: Access) => !best.entry || distance(entry(access), best.entry) > aside - 0.5;
+  const toDoor = (access: Access) => Math.min(...doors.map((door) => distance(door, entry(access))));
+  const pedestrian = site.pedestrianAccess ?? (isClear(entrances[0]) ? entrances[0] : (entrances.slice(1).filter(isClear).sort((a, b) => toDoor(a) - toDoor(b))[0] ?? entrances[0]));
   const walk = passable(SITE_DRAWING.path, pedestrian, (m) => {
     bodies.forEach((quad) => paint(grid, m, quad, 0, 0.6));
     for (const bay of best.bays) {

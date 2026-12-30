@@ -37,7 +37,8 @@ export function MetersInput({
     <label className={clsx("text-xs font-medium text-ink-soft", className)}>
       {label} (m)
       <input
-        key={value}
+        // Au centimètre affiché : un écart d'arrondi ne doit pas recréer le champ pendant la frappe.
+        key={written(value)}
         aria-invalid={isRefused}
         aria-describedby={isRefused ? errorId : undefined}
         onChange={() => setRefused(false)}

@@ -91,25 +91,37 @@ export async function readPdfText(file: Blob, onProgress: (progress: number) => 
   }
 }
 
-/** Rassemble les morceaux de texte d'une page. Un grand blanc entre deux lignes sépare deux paragraphes. */
+/**
+ * Rassemble les morceaux de texte d'une page. Un grand blanc entre deux lignes sépare deux
+ * paragraphes. Un titre reste attaché au texte qu'il annonce : il dit souvent de quoi l'on parle
+ * (« Implantation par rapport aux voies : 5 mètres au moins »).
+ */
 export function joinLines(parts: readonly { text: string; endsLine: boolean; y: number; height: number }[]): string {
   let result = "";
   let line = "";
-  let last = null as { y: number; height: number } | null;
-  const flush = (y: number, height: number) => {
+  /** Position et taille de la ligne en cours, puis de la précédente. Un morceau vide ne compte pas : il porte la position de la ligne suivante. */
+  let here = { y: 0, height: 0 };
+  let last = null as typeof here | null;
+  const flush = () => {
     if (line.trim() !== "") {
-      const isApart = last !== null && Math.abs(last.y - y) > 1.9 * Math.max(last.height, height, 1);
-      result += (result === "" ? "" : isApart ? "\n\n" : "\n") + line.trim();
-      last = { y, height };
+      if (last) {
+        const isTitle = here.height > last.height * 1.12;
+        const isApart = Math.abs(last.y - here.y) > 1.9 * Math.max(last.height, here.height, 1);
+        const followsTitle = last.height > here.height * 1.12 && /[\p{L}\d)]$/u.test(result);
+        result += isTitle || isApart ? "\n\n" : followsTitle ? " :\n" : "\n";
+      }
+      result += line.trim();
+      last = here;
     }
     line = "";
+    here = { y: 0, height: 0 };
   };
   for (const { text, endsLine, y, height } of parts) {
     line += text;
-    if (endsLine) flush(y, height || last?.height || 0);
+    if (text.trim() !== "" && height >= here.height) here = { y, height };
+    if (endsLine) flush();
   }
-  const end = parts.at(-1);
-  if (end) flush(end.y, end.height);
+  flush();
   // Un mot coupé en fin de ligne : « station-\nnement ».
   return result.replace(/(\p{Ll})-\n(?=\p{Ll})/gu, "$1");
 }

@@ -73,7 +73,7 @@ export function DocumentList({
         </ul>
       )}
       <p className="mt-5 px-2 text-xs text-ink-muted">
-        Les plans sont affichés, pas analysés : aucune surface ni aucun logement n&apos;en est déduit. Ouvrez-en un pour redessiner un logement par-dessus.
+        Les dessins sont affichés, pas mesurés : aucune surface n&apos;en est déduite. Ouvrez-en un pour redessiner un logement par-dessus. Le texte d&apos;un PDF peut être lu dans « Consignes ».
       </p>
     </PlanDropZone>
   );

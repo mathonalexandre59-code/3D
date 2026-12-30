@@ -1,5 +1,5 @@
-import { describeOption, firstStudy } from "../changes";
-import type { Program } from "../program";
+import { describeOption, firstStudy, placeProgram } from "../changes";
+import { plural, type Program } from "../program";
 import type { ScenarioDraft } from "../projects";
 import type { Entry } from "./conversation";
 import { studyItems } from "./brief-reply";
@@ -30,15 +30,20 @@ export function startFromSite(base: Program, count = 3): ProjectStart {
     ok: true,
     program,
     drafts: items.map(({ id, name, request }) => ({ id, name, request })),
-    welcome: [
-      {
-        id: 0,
-        kind: "message",
-        text: text.slice(0, 10_000),
-        suggestions: items.length > 0 ? ["Compare les scénarios", "Quelles consignes sont respectées ?"] : ["Quelles consignes sont respectées ?"],
-        table: null,
-        byAi: false,
-      },
-    ],
+    welcome: [message(text, items.length > 0 ? ["Compare les scénarios", RULES_QUESTION] : [RULES_QUESTION])],
   };
 }
+
+/** Un programme connu et un terrain : l'application cherche où le poser, sans rien y changer. */
+export function startWithProgram(program: Program): Extract<ProjectStart, { ok: true }> {
+  if (!program.site) return { ok: true, program, drafts: [], welcome: [] };
+  const units = plural(program.units.length, "logement");
+  const placed = placeProgram(program);
+  const text = placed
+    ? `J'ai cherché où poser vos ${units} sur le terrain. Implantation retenue : ${placed.option.title.toLocaleLowerCase("fr")}. ${program.requirements.length > 0 ? "Elle respecte toutes vos consignes" : "Rien ne dépasse du terrain"}. Déplacez le bâtiment dans « Terrain », ou demandez-moi d'autres implantations.`
+    : `Je n'ai pas trouvé d'implantation qui respecte toutes vos consignes avec ${units} sur ${plural(program.floorCount, "niveau", "niveaux")}. Le bâtiment est posé provisoirement : les écarts sont listés dans « Consignes ». Demandez une étude pour voir ce que ce terrain accepte.`;
+  return { ok: true, program: placed?.program ?? program, drafts: [], welcome: [message(text, ["Étudie le terrain", RULES_QUESTION])] };
+}
+
+const RULES_QUESTION = "Quelles consignes sont respectées ?";
+const message = (text: string, suggestions: string[]): Entry => ({ id: 0, kind: "message", text: text.slice(0, 10_000), suggestions, table: null, byAi: false });

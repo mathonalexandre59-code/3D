@@ -80,7 +80,7 @@ export function DataPanel(props: DataPanelProps) {
           </button>
         ))}
       </div>
-      <div id={`panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`} className="min-h-0 flex-1 overflow-y-auto">
+      <div id={`panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`} className="relative min-h-0 flex-1 overflow-y-auto">
         {props.previewNotice && showsFigures && (
           <p role="status" className="sticky top-0 z-20 border-b border-line bg-tint px-5 py-2.5 text-sm font-medium text-navy">
             {props.previewNotice}

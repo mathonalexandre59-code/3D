@@ -23,7 +23,7 @@ test("importer un plan, le consulter, le retrouver", async ({ page }) => {
   await createHorizonCopy(page);
   await openPlans(page);
   await expect(dataPanel(page)).toContainText("Aucun plan pour l'instant");
-  await expect(dataPanel(page)).toContainText("aucune surface ni aucun logement n'en est déduit");
+  await expect(dataPanel(page)).toContainText("aucune surface n'en est déduite");
 
   // Plusieurs fichiers à la fois : le format refusé n'empêche pas les autres.
   await uploadPlans(page, [PLAN, { name: "maquette.ifc", mimeType: "", buffer: Buffer.from("ISO-10303-21;") }, FACADE]);
@@ -97,7 +97,7 @@ test("créer un projet en recopiant les chiffres d'un plan affiché", async ({ p
   await page.goto("/projets/nouveau");
   await page.getByLabel("Nom du projet").fill("Projet depuis un plan");
   await page.getByRole("button", { name: /Importer un plan/ }).click();
-  await expect(page.getByText("L'application affiche le plan, mais ne le lit pas")).toBeVisible();
+  await expect(page.getByText("Le dessin est affiché, jamais mesuré")).toBeVisible();
   await uploadPlans(page, [{ name: "plan.pdf", mimeType: "application/pdf", buffer: Buffer.from("<html>") }]);
   await expect(page.getByRole("alert").filter({ hasText: "son contenu est différent ou abîmé" })).toBeVisible();
   await uploadPlans(page, [PLAN]);

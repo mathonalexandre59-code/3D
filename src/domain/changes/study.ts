@@ -1,6 +1,6 @@
 import { GEOMETRY, layoutBuilding, levelsUnder, type BuildingLayout } from "../building";
-import { DEFAULT_AREAS, LIMITS, buildProgram, byTypology, computeMetrics, floorLabel, formatNumber, plural, type Program } from "../program";
-import { checkRequirements, findRequirement, measureProgram, type Requirement, type RequirementCheck, type Subject } from "../requirements";
+import { DEFAULT_AREAS, LIMITS, TYPOLOGIES, buildProgram, byTypology, computeMetrics, floorLabel, formatNumber, plural, type Program } from "../program";
+import { checkRequirements, findRequirement, measureProgram, mergeRequirements, type Requirement, type RequirementCheck, type Subject } from "../requirements";
 import {
   LAYOUT_LABELS,
   add,
@@ -51,6 +51,7 @@ export interface Study {
 const KINDS = ["street", "corner", "parallel", "blocks", "perpendicular", "back"] as const;
 /** Pour proposer des solutions vraiment différentes, on prend d'abord une solution par famille. */
 const FAMILY: Record<(typeof KINDS)[number], number> = { street: 0, back: 0, perpendicular: 0, corner: 1, parallel: 1, blocks: 2 };
+const TARGET = "L'objectif de";
 /** Sans hauteur ni nombre de niveaux, l'étude ne monte pas plus haut. C'est annoncé. */
 const DEFAULT_FLOORS = 4;
 
@@ -256,7 +257,7 @@ export function studySite(program: Program, count = 3): Study {
     notes.push(`${plural(chosen.length, "implantation")} sur les ${count} demandées : les autres formes ne tiennent pas sur ce terrain avec vos consignes.`);
   }
   if (wanted !== null && chosen[0].totalUnits < wanted) {
-    notes.push(`L'objectif de ${plural(wanted, "logement")} n'est pas atteint : ${chosen[0].totalUnits} au plus avec ces consignes.`);
+    notes.push(`${TARGET} ${plural(wanted, "logement")} n'est pas atteint : ${chosen[0].totalUnits} au plus avec ces consignes.`);
   }
   if (site.assumedShape) notes.push("La forme du terrain est supposée : un rectangle de la surface indiquée. Dessinez le vrai contour pour une étude plus juste.");
   if (site.north === null) notes.push("L'orientation du terrain n'est pas indiquée : l'ensoleillement n'est pas comparé.");
@@ -330,7 +331,27 @@ export function firstStudy(base: Program, count = 3): FirstStudy {
   const others = studySite(result.program, count);
   const options = [best, ...others.options.filter((o) => o.kind !== best.kind).slice(0, count - 1)].map((o) => ({ ...o, pros: [], cons: [] }));
   weigh(options, value(base.requirements, "units", "min"));
-  return { ok: true, program: result.program, options, notes: [...new Set([...notes, ...others.notes])] };
+  return { ok: true, program: result.program, options, notes: [...notes, ...others.notes.filter((n) => !notes.includes(n) && !n.startsWith(TARGET))] };
+}
+
+/**
+ * Cherche où poser un programme connu, sans y toucher : mêmes logements, même nombre de niveaux.
+ * `null` si aucune implantation ne respecte toutes les consignes.
+ */
+export function placeProgram(program: Program): { program: Program; option: StudyOption } | null {
+  const [units, floors] = [program.units.length, program.floorCount];
+  const most = value(program.requirements, "floors", "max");
+  if (!program.site || (most !== null && most < floors)) return null;
+  const same = (subject: Subject, n: number): Requirement => ({
+    id: `same-${subject}`, subject, typology: null, min: n, max: n, text: "", level: "wish",
+    source: { kind: "assumption", label: "", quote: "", page: null, date: null },
+  });
+  const { options: [option] } = studySite({ ...program, requirements: mergeRequirements(program.requirements, [same("units", units), same("floors", floors)]) }, 1);
+  if (!option || option.totalUnits !== units || option.floorCount !== floors) return null;
+  const result = applyChange(program, { operations: [buildOption(option)], preserveTotalUnits: false });
+  if (!result.ok) return null;
+  const [before, after] = [computeMetrics(program).byTypology, computeMetrics(result.program).byTypology];
+  return TYPOLOGIES.every((t) => before[t].count === after[t].count) ? { program: result.program, option } : null;
 }
 
 const counter = () => {

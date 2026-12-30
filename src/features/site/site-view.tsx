@@ -107,7 +107,7 @@ function Start({ onStart }: { onStart: (outline: Site["outline"], assumedShape: 
   const value = Number(area.replace(/[^\d,.]/g, "").replace(",", "."));
   const isValid = value >= SITE_LIMITS.minArea && value <= SITE_LIMITS.maxArea;
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-5 py-8">
+    <div className="relative min-h-0 flex-1 overflow-y-auto px-5 py-8">
       <div className="mx-auto max-w-2xl">
         <h3 className="font-display text-xl font-semibold">Que peut-on construire sur votre terrain ?</h3>
         <p className="mt-2 text-sm leading-relaxed text-ink-soft">
@@ -185,7 +185,7 @@ function Editor({ site, ground, freeScenarios, latitude, communeName, busy, onSt
     boundary: findRequirement(ground.requirements, "boundary_setback")?.min ?? 0,
   };
   return (
-    <div className="grid min-h-0 flex-1 grid-rows-[minmax(20rem,1fr)_auto] overflow-y-auto lg:grid-cols-[1fr_21.5rem] lg:grid-rows-1 lg:overflow-hidden">
+    <div className="relative grid min-h-0 flex-1 grid-rows-[minmax(20rem,1fr)_auto] overflow-y-auto lg:grid-cols-[1fr_21.5rem] lg:grid-rows-1 lg:overflow-hidden">
       <SiteCanvas
         site={site}
         layout={layout}
@@ -196,7 +196,7 @@ function Editor({ site, ground, freeScenarios, latitude, communeName, busy, onSt
         onSelect={setSelection}
         onChange={(next, isGesture) => ground.change({ site: next }, isGesture)}
       />
-      <div className="border-line lg:min-h-0 lg:overflow-y-auto lg:border-l">
+      <div className="relative border-line lg:min-h-0 lg:overflow-y-auto lg:border-l">
         <StudyBox ground={ground} overflows={(measured.site?.overhang ?? 0) > 0.01} freeScenarios={freeScenarios} busy={busy} onStudy={onStudy} onOpenRequirements={onOpenRequirements} />
         <SitePanel
           site={site}

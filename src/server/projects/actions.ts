@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { startFromSite, type ProjectStart } from "@/domain/assistant";
+import { startFromSite, startWithProgram, type ProjectStart } from "@/domain/assistant";
 import { briefErrors, programFromBrief, projectBriefSchema, scenarioService } from "@/domain/projects";
 import { requireSession } from "../auth/session";
 import { documentStore } from "../documents";
@@ -39,16 +39,16 @@ export async function createProject(input: unknown): Promise<ActionResult & { id
       return { error: "Certaines informations sont à corriger.", fieldErrors: { city: "Choisissez la commune dans la liste." } };
     }
     const program = programFromBrief(parsed.data);
-    const start = toStudy ? startFromSite(program) : null;
-    if (start && !start.ok) return { error: start.message };
+    const start = toStudy ? startFromSite(program) : startWithProgram(program);
+    if (!start.ok) return { error: start.message };
     const repository = await projectRepository();
-    const id = await repository.create({ name, city, communeCode, brief, program: start?.program ?? program });
-    if (start) {
+    const id = await repository.create({ name, city, communeCode, brief, program: start.program });
+    if (start.welcome.length > 0) {
       // Le projet existe déjà : un échec ici ne doit pas inviter à le créer une seconde fois.
       await addStudiedScenarios(id, start).catch((e) => console.error("[projets] scénarios de l'étude non créés :", e));
     }
     revalidatePath("/");
-    return { id, open: start && start.drafts.length > 0 ? "comparer" : program.site ? "terrain" : undefined };
+    return { id, open: start.drafts.length > 0 ? "comparer" : program.site ? "terrain" : undefined };
   } catch (error) {
     return failure("création impossible", error);
   }

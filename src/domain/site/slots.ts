@@ -230,4 +230,4 @@ export function defaultPlacement(site: Pick<Site, "outline" | "streets">, cleara
   const ys = site.outline.map((p) => p.y);
   return [{ ...roundPoint({ x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 }), angle: mainStreet(siteEdges(site)).angle, share: 1 }];
 }
-export const roundPoint = ({ x, y }: SitePoint): SitePoint => ({ x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 });
+export const roundPoint = ({ x, y }: SitePoint): SitePoint => ({ x: Math.round(x * 100) / 100 + 0, y: Math.round(y * 100) / 100 + 0 });

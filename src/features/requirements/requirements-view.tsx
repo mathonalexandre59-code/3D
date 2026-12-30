@@ -115,7 +115,7 @@ export function RequirementsView({ ground, scenarioName, lockedTotalUnits, other
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="relative min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-4xl space-y-8 px-5 py-6">
           <div>
             <p className="max-w-2xl text-sm leading-relaxed text-ink-soft">
@@ -266,7 +266,7 @@ function Row({ check, onLevel, onEdit, onDelete, onOpenSite }: {
           {source.quote && !isNote && <span className="line-clamp-2">« {source.quote} »</span>}
         </p>
       </div>
-      <div className="col-start-2 sm:col-start-auto sm:text-right">
+      <div className="col-span-2 col-start-2 sm:col-span-1 sm:col-start-auto sm:text-right">
         {needsSite ? (
           <button type="button" onClick={onOpenSite} className="font-semibold text-navy underline-offset-4 hover:underline">
             Renseigner le terrain
@@ -280,7 +280,7 @@ function Row({ check, onLevel, onEdit, onDelete, onOpenSite }: {
           </>
         )}
       </div>
-      <div className="col-start-3 row-start-1 flex items-start gap-1 sm:col-start-4">
+      <div className="col-span-2 col-start-2 flex items-start gap-1 sm:col-span-1 sm:col-start-4 sm:row-start-1">
         {!isOwn && (
           <>
             {!isNote && (

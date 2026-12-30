@@ -35,7 +35,7 @@ s'exécute à Paris (réglage `regions` du fichier `vercel.json`).
 4. Sur GitHub, ouvrez le fichier `supabase/installation.sql` et cliquez sur l'icône **Copy raw file**
    (deux petits carrés, en haut à droite du texte).
 5. Dans Supabase, ouvrez **SQL Editor** dans le menu de gauche, collez le texte, puis cliquez sur **Run**.
-   Le message attendu est **Success. No rows returned**. Si une fenêtre demande de confirmer, acceptez.
+   Le résultat attendu est **Installation terminée**. Si une fenêtre demande de confirmer, acceptez.
 
 Ce fichier ne s'exécute qu'une fois, sur une base vide. En cas d'erreur, rien n'est installé à moitié :
 envoyez-moi le message exact.

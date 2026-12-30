@@ -25,7 +25,7 @@ done
 curl -fsS -o /dev/null -H 'Content-Type: application/json' http://127.0.0.1:54399/auth/v1/signup \
   -d '{"email":"avant-installation@example.com","password":"un-mot-de-passe-de-test","data":{"organization_name":"Pionniers"}}'
 # Le fichier que l'on colle dans Supabase, en une seule fois comme là-bas.
-sql --single-transaction < "$root/supabase/installation.sql"
+sql --single-transaction --output /dev/null < "$root/supabase/installation.sql"
 # Propre aux tests : rejoindre une organisation avec un rôle donné. L'application n'a
 # pas encore d'invitations, et aucune règle ne permet de s'ajouter soi-même.
 sql <<'SQL'

@@ -2,6 +2,14 @@
 -- À coller en entier dans « SQL Editor », puis « Run ». Une erreur annule tout : rien n'est fait à moitié.
 -- Ce fichier est produit par « npm run db:installation ». Ne le modifiez pas à la main.
 
+do $$
+begin
+  if to_regclass('public.projects') is not null then
+    raise exception 'La base est déjà installée. Rien n''a été modifié.';
+  end if;
+end;
+$$;
+
 -- ════════ 20261230000001_initial_schema.sql ════════
 
 -- ARCHI CHAT AI — schéma initial
@@ -923,3 +931,8 @@ begin
   end loop;
 end;
 $$;
+
+-- L'application voit les nouvelles tables sans attendre.
+notify pgrst, 'reload schema';
+
+select 'Installation terminée' as resultat;

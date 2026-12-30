@@ -95,9 +95,9 @@ test("modifier le programme par conversation, puis suivre la consommation de l'I
 
   await page.goto("/parametres");
   await expect(page.getByRole("main")).toContainText("Ce mois-ci : 1 demande à l'IA");
-  // « Tester l'IA » pose quatre vraies demandes, comptées comme les autres.
+  // « Tester l'IA » pose cinq vraies demandes, comptées comme les autres.
   await page.getByRole("button", { name: "Tester l'IA" }).click();
-  await expect(page.getByRole("status")).toContainText("L'IA fonctionne : 4 sur 4");
+  await expect(page.getByRole("status")).toContainText("L'IA fonctionne : 5 sur 5");
   await expect(page.getByRole("main")).toContainText("Ce mois-ci : 5 demandes à l'IA");
   await page.goto("/");
   await expect(page.getByRole("row", { name: /Résidence Horizon/ })).toContainText("40");

@@ -7,6 +7,7 @@ import {
   reconcileEntries,
   recentEntries,
   replyTo,
+  replyToBrief,
   replyToHistory,
   replyToMarket,
   replyToScenario,
@@ -140,7 +141,7 @@ export function useConversation({
       });
   }, [projectId, entries, busy, canSave]);
 
-  const reply = async (interpretation: Exclude<Interpretation, InteriorSteps>): Promise<Reply> => {
+  const reply = async (interpretation: Exclude<Interpretation, InteriorSteps>, said: string): Promise<Reply> => {
     switch (interpretation.kind) {
       case "history":
         return replyToHistory(interpretation, { current: revision, history, load });
@@ -150,6 +151,13 @@ export function useConversation({
         return replyToScenario(interpretation, { scenarios, active });
       case "market":
         return replyToMarket(interpretation, market, revision.program);
+      case "brief":
+        return replyToBrief(interpretation, {
+          program: revision.program,
+          scenarioNames: scenarios.map((s) => s.name),
+          commune: market?.commune ?? null,
+          said,
+        });
       default:
         return replyTo(interpretation, revision.program);
     }
@@ -199,7 +207,7 @@ export function useConversation({
         return note(text, suggestions, true);
       }
       if (interpretation.kind === "market" && !market) onMissingCommune();
-      const answer = await reply(interpretation);
+      const answer = await reply(interpretation, text);
       const byAi = !local;
       if (answer.kind === "message") return add({ ...answer, byAi });
       if (answer.kind === "navigate") {

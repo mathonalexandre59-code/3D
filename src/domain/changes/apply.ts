@@ -19,10 +19,10 @@ import {
 import { layoutBuilding } from "../building";
 import { newBlocking, ruleTitle } from "../design";
 import { interiorOf, isSurveyed, MAX_PLANS, measuredArea, planProblem, type SavedPlan, type UnitInterior } from "../interior";
-import { INSIDE, checkRequirements, describeBreach, measureProgram, newBreaches, type Subject } from "../requirements";
+import { INSIDE, checkRequirements, describeBreach, measureProgram, newBreaches, type RequirementCheck, type Subject } from "../requirements";
 import type { ChangeRequest, Operation } from "./schema";
 import type { Site } from "../site";
-import { scaleMix, settleBuildings } from "./study";
+import { scaleMix, settleBuildings } from "./placing";
 
 export type ProblemCode =
   | "not_enough_units"
@@ -369,7 +369,10 @@ export function applyChange(
   //    Toute autre modification est jugée face aux règles telles qu'elles sont maintenant.
   const isBuildingMove = sites.length > 0 && program.site !== null && site !== null && sameGround(program.site, site);
   const setsRules = request.operations.every((o) => o.action === "set_requirements" || (o.action === "set_site" && !isBuildingMove));
-  if (!setsRules && (requirements.length > 0 || site)) {
+  if (setsRules) {
+    const all = checkRequirements(measureProgram(next));
+    notes.push(...describeGaps(newBreaches(checkRequirements(measureProgram(program)), all), all));
+  } else if (requirements.length > 0 || site) {
     const before = checkRequirements(measureProgram({ ...program, requirements, site: build || !site ? site : (program.site ?? site) }));
     let broken = newBreaches(before, checkRequirements(measureProgram(next)));
     if (next.site && !build && sites.length === 0 && broken.some((c) => c.requirement === INSIDE || PLACEMENT_RULES.has(c.requirement.subject))) {
@@ -383,14 +386,14 @@ export function applyChange(
       }
     }
     // Une solution de l'étude part d'un autre bâtiment : seul compte ce qu'elle respecte elle-même.
-    const refused = broken.filter((c) => c.requirement.level === "required");
+    const refused = withoutEchoes(broken.filter((c) => c.requirement.level === "required"));
     if (refused.length > 0) {
       return refuse(
         "requirement",
         `${refused[0].requirement === INSIDE && refused.length === 1 ? "Cette modification n'est pas possible." : `Cette modification ne respecterait plus ${refused.length > 1 ? "vos consignes" : "votre consigne"}.`} ${refused.map((c) => `${describeBreach(c)}.`).join(" ")} Changez la demande, ou assouplissez la consigne dans « Consignes ».`,
       );
     }
-    notes.push(...broken.map((c) => `Écart avec un souhait. ${describeBreach(c)}.`));
+    notes.push(...withoutEchoes(broken).map((c) => `Écart avec un souhait. ${describeBreach(c)}.`));
   }
 
   if (isSameProgram(program, next)) {
@@ -406,6 +409,21 @@ export function applyChange(
 
 /** Les consignes que l'on peut retrouver en déplaçant un bâtiment. */
 const PLACEMENT_RULES = new Set<Subject>(["street_setback", "boundary_setback", "boundary_height", "building_gap"]);
+/** Un bâtiment qui sort du terrain n'a plus aucun retrait : inutile de le répéter pour chaque règle. */
+const withoutEchoes = (broken: RequirementCheck[], all: readonly RequirementCheck[] = broken) => {
+  const isOut = all.some((c) => c.requirement === INSIDE && c.state === "broken");
+  return broken.filter((c) => !(isOut && PLACEMENT_RULES.has(c.requirement.subject)));
+};
+/** Une nouvelle règle peut contredire le programme affiché : on l'accepte, et on le dit. */
+function describeGaps(broken: RequirementCheck[], all: readonly RequirementCheck[]): string[] {
+  const list = withoutEchoes(broken, all);
+  if (list.length === 0) return [];
+  const isOut = list.some((c) => c.requirement === INSIDE);
+  return [
+    ...list.slice(0, 5).map((c) => (c.requirement === INSIDE ? `Le programme affiché ne tient pas sur ce terrain : ${c.actual}.` : `Le programme affiché ne respecte pas cette consigne. ${describeBreach(c)}.`)),
+    ...(isOut ? ["Lancez ensuite l'étude : « Propose-moi trois implantations sur le terrain »."] : []),
+  ];
+}
 /** Vrai si seuls les bâtiments ont bougé. */
 const sameGround = (a: Site, b: Site) => JSON.stringify({ ...a, kind: null, buildings: null }) === JSON.stringify({ ...b, kind: null, buildings: null });
 

@@ -67,6 +67,8 @@ export function replyToVariants({ count, items }: VariantsRequest, { scenarios, 
       summary: change ? describeChange(program, change.program) : `Copie de « ${active.name} »`,
       totalUnits: metrics.totalUnits,
       habitableArea: metrics.habitableArea,
+      pros: [],
+      cons: [],
     });
   }
   if (result.length === 0) return message(notes.at(-1)!);

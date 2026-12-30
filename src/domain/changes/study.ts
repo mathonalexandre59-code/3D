@@ -1,24 +1,24 @@
-import { GEOMETRY, heightOf, layoutBuilding, levelsUnder, type BuildingLayout } from "../building";
-import { DEFAULT_AREAS, LIMITS, TYPOLOGIES, buildProgram, byTypology, computeMetrics, plural, type ByTypology, type Program } from "../program";
-import { checkRequirements, findRequirement, type Requirement, type RequirementCheck, type Subject } from "../requirements";
+import { GEOMETRY, layoutBuilding, levelsUnder, type BuildingLayout } from "../building";
+import { DEFAULT_AREAS, LIMITS, buildProgram, byTypology, computeMetrics, floorLabel, formatNumber, plural, type Program } from "../program";
+import { checkRequirements, findRequirement, measureProgram, type Requirement, type RequirementCheck, type Subject } from "../requirements";
 import {
   LAYOUT_LABELS,
   add,
-  buildingQuads,
   direction,
   measureBuildings,
   measureSite,
   roundPoint,
   slotFinder,
   sunlightOf,
-  type Clearances,
   type LayoutKind,
   type Placement,
-  type Site,
   type SiteMeasure,
   type Slot,
   type Sunlight,
 } from "../site";
+import { applyChange } from "./apply";
+import { clearancesFor, scaleMix, value } from "./placing";
+import type { Operation } from "./schema";
 
 /**
  * L'étude de faisabilité : ce que l'on peut construire sur un terrain, avec les consignes du projet.
@@ -36,6 +36,11 @@ export interface StudyOption {
   habitableArea: number;
   measure: SiteMeasure;
   sunlight: Sunlight | null;
+  /** Chaque cage a son escalier et son ascenseur. */
+  cages: number;
+  /** Mesurés, face aux autres solutions de la même étude. */
+  pros: string[];
+  cons: string[];
 }
 export interface Study {
   options: StudyOption[];
@@ -49,26 +54,8 @@ const FAMILY: Record<(typeof KINDS)[number], number> = { street: 0, back: 0, per
 /** Sans hauteur ni nombre de niveaux, l'étude ne monte pas plus haut. C'est annoncé. */
 const DEFAULT_FLOORS = 4;
 
-const value = (list: readonly Requirement[], subject: Subject, side: "min" | "max") => findRequirement(list, subject)?.[side] ?? null;
-
-/** Les distances imposées à une hauteur donnée. */
-export function clearancesFor(requirements: readonly Requirement[], height: number): Clearances {
-  return {
-    street: value(requirements, "street_setback", "min") ?? 0,
-    boundary: Math.max(value(requirements, "boundary_setback", "min") ?? 0, (value(requirements, "boundary_height", "min") ?? 0) * height),
-    gap: Math.max(value(requirements, "building_gap", "min") ?? 0, 3),
-  };
-}
-
-/** Garde les proportions d'un programme pour un autre nombre de logements. */
-export function scaleMix(mix: ByTypology<number>, total: number): ByTypology<number> {
-  const whole = TYPOLOGIES.reduce((n, t) => n + mix[t], 0);
-  const exact = byTypology((t) => (mix[t] / whole) * total);
-  const result = byTypology((t) => Math.floor(exact[t] + 1e-9));
-  const missing = total - TYPOLOGIES.reduce((n, t) => n + result[t], 0);
-  [...TYPOLOGIES].sort((a, b) => (exact[b] % 1) - (exact[a] % 1) || mix[b] - mix[a]).slice(0, missing).forEach((t) => (result[t] += 1));
-  return result;
-}
+const NOTHING_FITS =
+  "Aucune implantation ne respecte toutes vos consignes sur ce terrain. Vérifiez les retraits, la hauteur et le stationnement, ou réduisez les logements.";
 
 export function studySite(program: Program, count = 3): Study {
   const { site, requirements } = program;
@@ -126,6 +113,38 @@ export function studySite(program: Program, count = 3): Study {
       (c) => c.state === "broken" && !["units", "typology_units", "typology_share", "typology_area", "habitable_area"].includes(c.requirement.subject),
     );
 
+  const optionFrom = (kind: StudyOption["kind"], floorCount: number, t: Trial, measure: SiteMeasure): StudyOption => ({
+    kind,
+    title: LAYOUT_LABELS[kind].name,
+    floorCount,
+    totalUnits: t.program.units.length,
+    buildings: t.buildings,
+    habitableArea: computeMetrics(t.program).habitableArea,
+    measure,
+    sunlight: sunlightOf(t.program.site!, t.layout),
+    cages: t.layout.cages.length,
+    pros: [],
+    cons: [],
+  });
+  /**
+   * La recherche mesure vite, avec un programme type. La solution retenue passe ensuite par la vraie
+   * modification, celle que l'utilisateur validera : ce qui est annoncé est ce qu'il obtiendra.
+   */
+  const settle = ({ kind, floorCount, totalUnits }: StudyOption): StudyOption | null => {
+    const slots = slotsAt(kind, floorCount * GEOMETRY.floorHeight + GEOMETRY.parapet)!;
+    for (let units = totalUnits; units >= Math.max(floorCount * slots.length, totalUnits - 12); units--) {
+      for (const align of slots.length === 1 ? ([0, -1, 1] as const) : ([0] as const)) {
+        const { fits, buildings } = setup(slots, floorCount, units, align);
+        const result = fits && applyChange(program, { operations: [{ action: "build_on_site", kind, floorCount, totalUnits: units, buildings }], preserveTotalUnits: false });
+        if (!result || !result.ok) continue;
+        const { layout, site: measure } = measureProgram(result.program);
+        const trial = { program: result.program, buildings: result.program.site!.buildings, layout, fits };
+        if (breaches(trial, measure!).length === 0) return optionFrom(kind, floorCount, trial, measure!);
+      }
+    }
+    return null;
+  };
+
   /** Le plus grand programme possible à cette hauteur, sans dépasser `limit`. */
   const largest = (kind: StudyOption["kind"], floorCount: number, limit: number): StudyOption | null => {
     const height = floorCount * GEOMETRY.floorHeight + GEOMETRY.parapet;
@@ -171,17 +190,7 @@ export function studySite(program: Program, count = 3): Study {
       }
     }
     if (!found) return null;
-    const { t, measure } = found;
-    return {
-      kind,
-      title: LAYOUT_LABELS[kind].name,
-      floorCount,
-      totalUnits: t.program.units.length,
-      buildings: t.buildings,
-      habitableArea: computeMetrics(t.program).habitableArea,
-      measure,
-      sunlight: null,
-    };
+    return optionFrom(kind, floorCount, found.t, found.measure);
   };
 
   const depends = value(requirements, "boundary_height", "min") !== null;
@@ -222,14 +231,27 @@ export function studySite(program: Program, count = 3): Study {
     if (best) found.push(best);
   }
   if (found.length === 0) {
-    return { options: [], notes: ["Aucune implantation ne respecte toutes vos consignes sur ce terrain. Vérifiez les retraits, la hauteur et le stationnement, ou réduisez les logements."] };
+    return { options: [], notes: [NOTHING_FITS] };
   }
 
   const ranked = [...found].sort((a, b) => b.totalUnits - a.totalUnits || a.floorCount - b.floorCount || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
-  const chosen: StudyOption[] = [];
-  for (const option of ranked) if (chosen.length < count && !chosen.some((o) => FAMILY[o.kind] === FAMILY[option.kind])) chosen.push(option);
-  for (const option of ranked) if (chosen.length < count && !chosen.includes(option)) chosen.push(option);
-  chosen.sort((a, b) => ranked.indexOf(a) - ranked.indexOf(b));
+  const settled = new Map<StudyOption, StudyOption | null>();
+  const settledOf = (option: StudyOption) => {
+    if (!settled.has(option)) settled.set(option, settle(option));
+    return settled.get(option)!;
+  };
+  const picked: StudyOption[] = [];
+  for (const option of ranked) if (picked.length < count && !picked.some((o) => FAMILY[o.kind] === FAMILY[option.kind]) && settledOf(option)) picked.push(option);
+  for (const option of ranked) if (picked.length < count && !picked.includes(option) && settledOf(option)) picked.push(option);
+  const chosen = picked.map((o) => settledOf(o)!).sort((a, b) => b.totalUnits - a.totalUnits || a.floorCount - b.floorCount);
+  if (chosen.length === 0) {
+    const most = ranked[0].totalUnits;
+    const asked = Math.max(program.lockedTotalUnits ?? 0, value(requirements, "units", "min") ?? 0);
+    return {
+      options: [],
+      notes: [asked > most ? `Votre projet demande ${plural(asked, "logement")} ; avec les autres consignes, ce terrain en accepte environ ${most}. Assouplissez une règle, ou le nombre de logements.` : NOTHING_FITS],
+    };
+  }
   if (chosen.length < count) {
     notes.push(`${plural(chosen.length, "implantation")} sur les ${count} demandées : les autres formes ne tiennent pas sur ce terrain avec vos consignes.`);
   }
@@ -241,57 +263,81 @@ export function studySite(program: Program, count = 3): Study {
   const missing = missingRules(requirements);
   if (missing.length > 0) notes.push(`Non renseigné, donc non limité : ${missing.join(", ")}.`);
 
-  return {
-    options: chosen.map((option) => {
-      const placed: Site = { ...site, buildings: option.buildings };
-      const sample = { ...buildProgram({ floorCount: option.floorCount, mix: scaleMix(mix, option.totalUnits), areas }, counter()), requirements };
-      const layout = layoutBuilding({ ...sample, site: placed });
-      return { ...option, measure: measureSite(sample, placed, layout), sunlight: sunlightOf(placed, layout) };
-    }),
-    notes,
-  };
+  weigh(chosen, wanted);
+  return { options: chosen, notes };
 }
 
-/**
- * Un bâtiment qui s'allonge peut mordre sur un retrait. On cherche alors, tout près, une place où
- * il tient ; l'angle et les autres bâtiments ne changent pas. `null` : il n'y en a pas.
- */
-export function settleBuildings(program: Program, layout: BuildingLayout): Placement[] | null {
-  const site = program.site!;
-  const height = Math.max(...layout.buildings.map((b) => heightOf(b.levels)));
-  const { isFree } = slotFinder(site, clearancesFor(program.requirements, height));
-  const buildings = site.buildings.map((b) => ({ ...b }));
-  const quads = new Map(buildingQuads(layout).map(({ building, quads }) => [building.index, quads]));
-  const shifted = (index: number, dx: number, dy: number) => quads.get(index)!.map((quad) => quad.map((p) => ({ x: p.x + dx, y: p.y + dy })));
-  const offsets = Array.from({ length: 41 }, (_, i) => i - 20).flatMap((s) => Array.from({ length: 41 }, (_, j) => [s, j - 20] as const));
-  offsets.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
-  for (const { index, angle } of layout.buildings) {
-    const others = [...quads].filter(([i]) => i !== index).flatMap(([, list]) => list);
-    const [u, v] = [direction(angle), direction(angle + 90)];
-    const place = offsets
-      .map(([s, t]) => [u.x * s + v.x * t, u.y * s + v.y * t] as const)
-      .find(([dx, dy]) => shifted(index, dx, dy).every((quad) => isFree(quad, others)));
-    if (!place) return null;
-    quads.set(index, shifted(index, ...place));
-    Object.assign(buildings[index], roundPoint({ x: buildings[index].x + place[0], y: buildings[index].y + place[1] }));
+const percent = (value: number) => `${Math.round(value)} %`;
+const greenShare = ({ measure }: StudyOption) => (measure.green / measure.area) * 100;
+/** Ce qui distingue des solutions. `better` : le sens favorable ; `gap` : l'écart qui compte. */
+const CRITERIA: { better: 1 | -1; gap: number; of: (o: StudyOption) => number | null; pro: (o: StudyOption) => string; con: (o: StudyOption) => string }[] = [
+  { better: 1, gap: 2, of: (o) => o.totalUnits, pro: (o) => `Le plus de logements : ${o.totalUnits}`, con: (o) => `Le moins de logements : ${o.totalUnits}` },
+  { better: 1, gap: 3, of: greenShare, pro: (o) => `Le plus d'espaces verts : ${percent(greenShare(o))} du terrain`, con: (o) => `Le moins d'espaces verts : ${percent(greenShare(o))} du terrain` },
+  {
+    better: 1, gap: 0.3, of: (o) => o.sunlight?.average ?? null,
+    pro: (o) => `Le plus de soleil en hiver : ${formatNumber(o.sunlight!.average)} h par logement le 21 décembre`,
+    con: (o) => `Le moins de soleil en hiver : ${formatNumber(o.sunlight!.average)} h par logement le 21 décembre`,
+  },
+  { better: -1, gap: 0.5, of: (o) => o.floorCount, pro: (o) => `Le moins haut : ${floorLabel(o.floorCount - 1)}`, con: (o) => `Le plus haut : ${floorLabel(o.floorCount - 1)}` },
+  { better: 1, gap: 1.5, of: (o) => o.measure.toBoundary, pro: (o) => `Le plus loin des voisins : ${formatNumber(Math.round(o.measure.toBoundary! * 10) / 10)} m`, con: (o) => `Le plus près des voisins : ${formatNumber(Math.round(o.measure.toBoundary! * 10) / 10)} m` },
+  { better: -1, gap: 0.5, of: (o) => o.cages, pro: (o) => `Le moins de cages d'escalier : ${o.cages}`, con: (o) => `Le plus de cages d'escalier, donc d'ascenseurs : ${o.cages}` },
+];
+
+/** Compare les solutions entre elles. Chaque phrase s'appuie sur une mesure ; à égalité, rien n'est dit. */
+function weigh(options: StudyOption[], wanted: number | null) {
+  for (const option of options) {
+    if (wanted !== null && option.totalUnits < wanted) option.cons.push(`Sous l'objectif : ${option.totalUnits} logements sur ${wanted}`);
+    if (option.sunlight && option.sunlight.none > 0) option.cons.push(`${plural(option.sunlight.none, "logement")} sans soleil direct le 21 décembre`);
   }
-  return buildings;
+  if (options.length < 2) return;
+  for (const { better, gap, of, pro, con } of CRITERIA) {
+    const values = options.map(of);
+    if (values.some((v) => v === null)) continue;
+    const scores = values.map((v) => v! * better);
+    const sorted = [...scores].sort((a, b) => b - a);
+    if (sorted[0] - sorted[1] >= gap) options[scores.indexOf(sorted[0])].pros.push(pro(options[scores.indexOf(sorted[0])]));
+    if (sorted.at(-2)! - sorted.at(-1)! >= gap) options[scores.indexOf(sorted.at(-1)!)].cons.push(con(options[scores.indexOf(sorted.at(-1)!)]));
+  }
 }
+
+/** La demande qui pose une solution de l'étude sur le terrain. */
+export const buildOption = ({ kind, floorCount, totalUnits, buildings }: Pick<StudyOption, "kind" | "floorCount" | "totalUnits" | "buildings">): Operation => ({
+  action: "build_on_site",
+  kind,
+  floorCount,
+  totalUnits,
+  buildings,
+});
+
+/** « R+3, 40 logements, 40 places, 42 % d'espaces verts » */
+export const describeOption = (o: StudyOption) =>
+  [floorLabel(o.floorCount - 1), plural(o.totalUnits, "logement"), o.measure.spaces > 0 ? plural(o.measure.spaces, "place") : "", `${percent(greenShare(o))} d'espaces verts`].filter(Boolean).join(", ");
 
 const counter = () => {
   let n = 0;
   return () => `u${++n}`;
 };
 
-/** Les règles d'urbanisme courantes qui n'ont pas été données. */
-export function missingRules(requirements: readonly Requirement[]): string[] {
-  const has = (...subjects: Subject[]) => subjects.some((s) => findRequirement(requirements, s));
-  return [
-    has("height", "floors") ? "" : "hauteur maximale",
-    has("footprint_share", "footprint_area") ? "" : "emprise au sol",
-    has("green_share") ? "" : "espaces verts",
-    has("street_setback") ? "" : "retrait par rapport à la rue",
-    has("boundary_setback", "boundary_height") ? "" : "retrait par rapport aux limites",
-    has("parking_per_unit", "parking_spaces") ? "" : "stationnement",
-  ].filter(Boolean);
-}
+/**
+ * Les règles d'urbanisme courantes, et la valeur de travail que l'application propose quand elles
+ * manquent. Ces valeurs ne viennent d'aucun règlement : elles rendent l'étude réaliste, sont
+ * enregistrées comme « hypothèses de travail », et l'utilisateur les remplace par les vraies.
+ */
+const USUAL_RULES: { subjects: Subject[]; label: string; subject: Subject; min: number | null; max: number | null }[] = [
+  { subjects: ["height", "floors"], label: "hauteur maximale", subject: "floors", min: null, max: DEFAULT_FLOORS },
+  { subjects: ["street_setback"], label: "retrait par rapport à la rue", subject: "street_setback", min: 3, max: null },
+  { subjects: ["boundary_setback", "boundary_height"], label: "retrait par rapport aux limites", subject: "boundary_setback", min: 4, max: null },
+  { subjects: ["building_gap"], label: "distance entre bâtiments", subject: "building_gap", min: 8, max: null },
+  { subjects: ["green_share"], label: "espaces verts", subject: "green_share", min: 30, max: null },
+  { subjects: ["parking_per_unit", "parking_spaces"], label: "stationnement", subject: "parking_per_unit", min: 1, max: null },
+];
+const isMissing = (requirements: readonly Requirement[]) => (rule: (typeof USUAL_RULES)[number]) => !rule.subjects.some((s) => findRequirement(requirements, s));
+
+export const missingRules = (requirements: readonly Requirement[]): string[] => USUAL_RULES.filter(isMissing(requirements)).map((r) => r.label);
+
+/** Les hypothèses qui manquent pour une étude réaliste. */
+export const workingAssumptions = (requirements: readonly Requirement[], createId: () => string = () => crypto.randomUUID()): Requirement[] =>
+  USUAL_RULES.filter(isMissing(requirements)).map(({ subject, min, max }) => ({
+    id: createId(), subject, typology: null, min, max, text: "", level: "wish",
+    source: { kind: "assumption", label: "", quote: "", page: null, date: null },
+  }));

@@ -1,10 +1,11 @@
 import "server-only";
-import { applyInteriorSteps, describeOpenUnit, replyTo, replyToMarket, type Interpretation, type OpenUnit } from "@/domain/assistant";
+import { applyInteriorSteps, describeOpenUnit, replyTo, replyToBrief, replyToMarket, type BriefLines, type Interpretation, type OpenUnit } from "@/domain/assistant";
 import { layoutBuilding } from "@/domain/building";
 import { applyChange } from "@/domain/changes";
 import { interiorOf, roomsOf } from "@/domain/interior";
 import { computeMetrics, TYPOLOGIES } from "@/domain/program";
 import { HORIZON_BRIEF, programFromBrief } from "@/domain/projects";
+import { sameArea } from "@/domain/site";
 import type { AiConfig } from "./config";
 import { interpretWithAi, type AiFailure } from "./interpret";
 import type { UsageStore } from "./usage";
@@ -29,11 +30,18 @@ export function testCases(): { program: ReturnType<typeof programFromBrief>; ope
   const { shell, plan } = interiorOf(program, layout.units.find((u) => u.typology === "T3")!.unitId, layout)!;
   const open: OpenUnit = { saved: { shell, plan }, design: program.design, shell, plan, rooms: roomsOf(plan, shell), roomId: null };
 
+  const studyReply = (lines: BriefLines) => replyToBrief(lines, { program, scenarioNames: ["Scénario A"], commune: null, said: "" });
   /** La réponse telle que l'application l'écrirait. Les commandes n'ont pas de réponse ici. */
   const answerTo = (interpretation: Interpretation): string => {
     if (interpretation.kind === "interior") return applyInteriorSteps(interpretation, open).text;
     if (interpretation.kind === "history" || interpretation.kind === "scenario" || interpretation.kind === "variants") return "Demande comprise autrement.";
-    const reply = interpretation.kind === "market" ? replyToMarket(interpretation, null, program) : replyTo(interpretation, program);
+    const reply =
+      interpretation.kind === "market"
+        ? replyToMarket(interpretation, null, program)
+        : interpretation.kind === "brief"
+          ? studyReply(interpretation)
+          : replyTo(interpretation, program);
+    if (reply.kind === "variants") return reply.items.map((i) => `${i.title} : ${i.summary}`).join(" ; ");
     return reply.kind === "proposal" ? reply.proposal.summary : reply.kind === "message" ? reply.text : "";
   };
   const judge =
@@ -69,6 +77,16 @@ export function testCases(): { program: ReturnType<typeof programFromBrief>; ope
         // La bonne réponse renvoie aux données publiques : l'IA n'écrit aucun chiffre.
         text: "À combien pourrait-on louer ces appartements dans le quartier ?",
         judge: judge((i) => i.kind === "market" && i.topics.includes("rents")),
+      },
+      {
+        // La lecture gratuite doit tout retrouver : la surface, la règle de hauteur et l'étude.
+        text: "On nous propose une parcelle de deux mille cinq cents mètres carrés où on ne pourra pas dépasser trois étages au-dessus du rez-de-chaussée. Montre-nous ce qu'on pourrait y mettre",
+        judge: judge((i) => {
+          if (i.kind !== "brief") return false;
+          const [first] = [studyReply(i)].flatMap((r) => (r.kind === "variants" ? r.items : []));
+          const result = first?.request && applyChange(program, first.request);
+          return Boolean(result?.ok && result.program.site && sameArea(result.program.site, 2500) && result.program.requirements.some((r) => r.subject === "floors" && r.max === 4));
+        }),
       },
     ],
   };

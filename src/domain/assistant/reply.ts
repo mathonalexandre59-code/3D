@@ -3,7 +3,7 @@ import { applyChange, changeRequestSchema, comparisonRowSchema, describeChange }
 import type { Program } from "../program";
 import { scenarioNameSchema } from "../projects";
 import { UNSUPPORTED_ANSWERS, answerQuery } from "./answers";
-import type { HistoryCommand, InteriorSteps, Interpretation, MarketQuestion, ScenarioCommand, VariantsRequest } from "./interpretation";
+import type { BriefLines, HistoryCommand, InteriorSteps, Interpretation, MarketQuestion, ScenarioCommand, VariantsRequest } from "./interpretation";
 import { buildProposal, type Proposal } from "./proposal";
 
 /** Un tableau à deux colonnes, par exemple « Version 1 » face à « Version 2 ». */
@@ -24,6 +24,9 @@ export const variantItemSchema = z.object({
   summary: z.string().max(500),
   totalUnits: z.number(),
   habitableArea: z.number(),
+  /** Mesurés face aux autres solutions, pour une étude du terrain. */
+  pros: z.array(z.string().max(200)).max(8).default([]),
+  cons: z.array(z.string().max(200)).max(8).default([]),
 });
 export type VariantItem = z.infer<typeof variantItemSchema>;
 
@@ -44,7 +47,7 @@ export const message = (text: string, suggestions: string[] = [], table: Compari
 
 /** Transforme ce qui a été compris en réponse. Tous les chiffres viennent du moteur. */
 export function replyTo(
-  interpretation: Exclude<Interpretation, HistoryCommand | ScenarioCommand | VariantsRequest | InteriorSteps | MarketQuestion>,
+  interpretation: Exclude<Interpretation, HistoryCommand | ScenarioCommand | VariantsRequest | InteriorSteps | MarketQuestion | BriefLines>,
   program: Program,
 ): Reply {
   switch (interpretation.kind) {

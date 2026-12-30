@@ -131,16 +131,17 @@ describe("« Tester l'IA »", () => {
       },
     };
   };
-  it("pose quatre vraies demandes, juge les réponses et compte la dépense", async () => {
+  it("pose cinq vraies demandes, juge les réponses et compte la dépense", async () => {
     const { recorded, ...rest } = services();
     const result = await runAiTest(rest, "p");
-    expect(result).toMatchObject({ ok: true, checks: [{ ok: true }, { ok: true }, { ok: true }, { ok: true }] });
-    expect(recorded).toHaveLength(4);
+    expect(result).toMatchObject({ ok: true, checks: [{ ok: true }, { ok: true }, { ok: true }, { ok: true }, { ok: true }] });
+    expect(recorded).toHaveLength(5);
     const answers = result.ok ? result.checks.map((c) => c.answer) : [];
     expect(answers[0]).toContain("T4");
     expect(answers[1]).toContain("m²");
     expect(answers[2]).toContain("terre cuite");
     expect(answers[3]).toContain("données publiques");
+    expect(answers[4]).toContain("logements");
   });
   it("juge sévèrement : une réponse à côté n'est pas une réussite", () => {
     for (const { text, judge } of testCases().cases) {

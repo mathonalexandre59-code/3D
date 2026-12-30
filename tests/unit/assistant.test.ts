@@ -252,7 +252,6 @@ describe("n'exécute jamais une demande comprise à moitié", () => {
     "Combien de T4 faut-il ajouter pour atteindre 3 000 m² ?",
     "Que se passe-t-il si je supprime les T2 ?",
     "Quelle surface faut-il pour un T3 ?",
-    "Quelle est la surface du terrain ?",
     "Combien de logements sociaux ?",
     "Conserve le nombre de T2",
     "Remplace 5 T2 et 3 T3 par des T4",

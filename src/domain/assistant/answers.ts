@@ -5,11 +5,14 @@ import {
   floorLabel,
   formatArea,
   formatEuros,
+  formatNumber,
   plural,
   roundTo2,
   sumAreas,
   type Program,
 } from "../program";
+import { INSIDE, checkRequirements, measureProgram } from "../requirements";
+import { sunlightOf } from "../site";
 import type { Query, UnsupportedTopic } from "./interpretation";
 
 /** Répond à une question à partir des calculs du moteur. */
@@ -78,6 +81,10 @@ export function answerQuery(query: Query, program: Program): string {
         ? `Aucune incohérence détectée. ${disclaimer}`
         : ["Points de vigilance :", ...warnings.map((w) => w.message), disclaimer].join("\n");
     }
+    case "site":
+      return describeGround(program);
+    case "requirements":
+      return describeCompliance(program);
     case "summary":
       return `Le programme compte ${plural(metrics.totalUnits, "logement")} sur ${plural(metrics.floorCount, "niveau", "niveaux")} (${TYPOLOGIES.filter(
         (t) => metrics.byTypology[t].count > 0,
@@ -87,13 +94,53 @@ export function answerQuery(query: Query, program: Program): string {
   }
 }
 
+const meters = (value: number) => `${formatNumber(Math.round(value * 10) / 10)} m`;
+
+/** Le terrain, tel que le moteur le mesure. */
+function describeGround(program: Program): string {
+  const { site: measure, layout } = measureProgram(program);
+  if (!program.site || !measure) {
+    return "Le terrain n'est pas renseigné. Donnez-moi sa surface (« Je dispose d'un terrain de 2 500 m² »), ou dessinez-le dans l'onglet « Terrain ».";
+  }
+  const share = (area: number) => `${formatArea(Math.round(area))} (${formatNumber(Math.round((area / measure.area) * 100))} %)`;
+  const sun = sunlightOf(program.site, layout);
+  return [
+    `Terrain de ${formatArea(Math.round(measure.area))}${program.site.assumedShape ? ", de forme supposée (un rectangle)" : ""} : ${plural(layout.buildings.length, "bâtiment")}, ${meters(measure.height)} de haut.`,
+    ...(measure.overhang > 0.01 ? [`Attention, un bâtiment dépasse du terrain de ${meters(measure.overhang)} : les mesures ci-dessous n'ont de sens qu'une fois l'implantation corrigée. Demandez-moi « Propose-moi trois implantations sur le terrain ».`] : []),
+    `• Emprise au sol : ${share(measure.footprint)}, balcons compris`,
+    `• Espaces verts : ${share(measure.green)}`,
+    `• Stationnement : ${plural(measure.spaces, "place")} ${program.site.parking === "underground" ? "en sous-sol" : "en surface"}${measure.spacesNeeded > measure.spaces ? ` sur ${measure.spacesNeeded} demandées` : ""}`,
+    ...(measure.toStreet === null ? [] : [`• Retrait par rapport à la rue : ${meters(measure.toStreet)}`]),
+    ...(measure.toBoundary === null ? [] : [`• Retrait par rapport aux limites : ${meters(measure.toBoundary)}`]),
+    ...(measure.gap === null ? [] : [`• Distance entre bâtiments : ${meters(measure.gap)}`]),
+    sun ? `• Soleil le 21 décembre : ${formatNumber(sun.average)} h par logement en moyenne, sans compter l'ombre des voisins` : "• Ensoleillement : indiquez l'orientation du terrain pour le mesurer",
+  ].join("\n");
+}
+
+/** Chaque consigne, face à la valeur mesurée. */
+function describeCompliance(program: Program): string {
+  const checks = checkRequirements(measureProgram(program));
+  if (program.requirements.length === 0) {
+    return "Aucune consigne n'est enregistrée pour ce projet. Donnez-m'en une, par exemple « Hauteur maximale 12 m », ou lisez un texte dans l'onglet « Consignes » : chaque modification sera ensuite contrôlée.";
+  }
+  const of = (state: (typeof checks)[number]["state"]) => checks.filter((c) => c.state === state);
+  const lines = (title: string, list: typeof checks) =>
+    list.length === 0 ? [] : [`${title} :`, ...list.map((c) => `• ${c.requirement.subject === "note" && c.requirement !== INSIDE ? c.requirement.text : `${c.label} : ${c.actual}, pour ${c.expected}`}`)];
+  return [
+    ...lines("Non respecté", of("broken")),
+    ...lines("Respecté", of("met")),
+    ...lines("À vérifier par vous", of("unknown")),
+    "Ce contrôle porte sur les consignes enregistrées, pas sur la réglementation.",
+  ].join("\n");
+}
+
 export const UNSUPPORTED_ANSWERS: Record<UnsupportedTopic, string> = {
   single_unit: "Je ne choisis pas la place ou l'orientation d'un logement dans l'étage. Pour changer ses cloisons, ses couleurs ou ses meubles, ouvrez-le depuis la maquette ou le tableau des logements, puis redites-moi votre demande.",
-  regulation: "Je ne peux pas dire si un projet est conforme à la réglementation : cela relève d'un architecte et d'un bureau de contrôle. Dans un logement ouvert, l'onglet « Analyse » compare seulement le dessin aux règles de votre projet.",
+  regulation: "Je ne peux pas dire si un projet est conforme à la réglementation : cela relève d'un architecte et d'un bureau de contrôle. Je peux en revanche contrôler, à chaque modification, les règles que vous me donnez avec leur source : « Hauteur maximale 12 m », « Emprise au sol 50 % maximum ». Elles sont réunies dans l'onglet « Consignes ».",
   market:
     "Je n'ai pas de données sur ce sujet : programmes concurrents, demandeurs de logement social, prévisions de prix. Je préfère ne rien inventer. Je connais en revanche, pour chaque commune, les loyers d'annonce, les ventes, le parc social et la taille des ménages. Demandez-moi par exemple « Que dit le marché ? ».",
   building:
-    "Je ne modifie pas encore les façades, balcons, parkings ou ascenseurs : la maquette montre une volumétrie indicative, générée à partir du programme. Je sais changer les typologies, les surfaces et le nombre de niveaux. Rien n'a été modifié.",
+    "Je ne modifie pas encore les façades, balcons ou ascenseurs : la maquette montre une volumétrie indicative, générée à partir du programme. Je sais changer les typologies, les surfaces, le nombre de niveaux, la place des bâtiments sur le terrain et le stationnement (« 1 place par logement »). Rien n'a été modifié.",
   documents:
     "Je ne sais pas lire un plan : je n'en devine ni surface, ni nombre de logements. Vous pouvez redessiner un logement par-dessus : importez le plan (PDF ou image) dans l'onglet « Plans », puis cliquez sur « Redessiner un logement ». Ses dimensions viennent alors de votre échelle et de vos tracés. Pour le reste du programme, donnez-moi les chiffres que vous relevez.",
   other: "Je ne peux pas traiter cette demande. Je sais modifier les typologies, les surfaces et les niveaux, et répondre aux questions sur le programme et sur le marché de la commune.",

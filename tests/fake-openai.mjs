@@ -51,6 +51,10 @@ const REPLIES = [
       note: "Je propose des tons chauds et une lumière douce.",
       steps: ["Peins le séjour en terre cuite", "Mets parquet foncé dans le séjour", "Ajoute 1 lampadaire dans le séjour"],
     })],
+  [/deux mille cinq cents mètres carrés/, () =>
+    answer({ kind: "brief", note: null, lines: ["Terrain de 2500 m²", "R+3 maximum", "Propose 3 implantations sur le terrain"] })],
+  [/un bon tiers en jardin/, () =>
+    answer({ kind: "brief", note: "J'ai traduit « un bon tiers » par 35 %.", lines: ["Espaces verts 35 % minimum"] })],
   [/deuxième enfant/, () =>
     answer({ kind: "interior", note: "Une chambre de plus répondrait à ce besoin.", steps: ["Transforme ce logement en T3"] })],
   [/jacuzzi/, () =>

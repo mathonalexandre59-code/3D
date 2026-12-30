@@ -1,6 +1,8 @@
 import "server-only";
-import { INTERIOR_FORMS, INTERIOR_WORDS } from "@/domain/assistant";
+import { BRIEF_FORMS, INTERIOR_FORMS, INTERIOR_WORDS } from "@/domain/assistant";
 import { TYPOLOGIES, computeMetrics, type Program } from "@/domain/program";
+import { describeRequirement } from "@/domain/requirements";
+import { polygonArea } from "@/domain/site";
 
 /**
  * Consignes données au modèle. Elles sont identiques à chaque appel et placées en
@@ -22,7 +24,7 @@ Choisis un seul type de réponse ("kind") :
 preserveTotalUnits = true si CETTE demande doit laisser le nombre total de logements inchangé.
 Si la demande est vague mais exprime une intention claire (« davantage de logements familiaux »), propose une modification modérée et explique ton choix en une phrase dans "assumption". Sinon, assumption = null.
 
-2. "question" : l'utilisateur demande une information sur le programme. Indique le ou les sujets dans "queries" ; le moteur rédige la réponse. typology et floor valent null s'ils ne sont pas précisés. floor : 0 = rez-de-chaussée, 1 = R+1.
+2. "question" : l'utilisateur demande une information sur le programme. Indique le ou les sujets dans "queries" ; le moteur rédige la réponse. Sujet "site" : le terrain, l'emprise, les espaces verts, les places de stationnement, les retraits, le soleil. Sujet "requirements" : les consignes du projet et leur respect. typology et floor valent null s'ils ne sont pas précisés. floor : 0 = rez-de-chaussée, 1 = R+1.
 
 3. "clarify" : il manque une information indispensable, ou la demande se contredit. Pose une seule question courte dans "question", et donne dans "suggestions" jusqu'à 3 demandes complètes que l'utilisateur pourrait choisir.
 
@@ -47,7 +49,12 @@ note : si tu as fait un choix, ton intention en une phrase courte, sans annoncer
 
 8. "market" : la question porte sur le marché ou la population de la commune, pas sur le programme lui-même. topics : overview (vue d'ensemble), program (quel programme construire, adaptation du programme au marché), rents (loyers), sales (prix de vente), social (parc social, vacance), households (ménages, habitants). place : la ville citée par l'utilisateur, sinon null ; un quartier n'est pas une ville. Le moteur répond avec des données publiques : n'indique jamais de chiffre.
 
-9. "unsupported" : la demande sort de ce que tu sais traduire. topic : single_unit (l'intérieur d'un logement alors qu'aucun n'est ouvert, l'orientation d'un logement, sa place dans l'étage), regulation (réglementation, conformité, normes), market (programmes concurrents, demandeurs de logement social, prévisions de prix), documents (importer, ouvrir, lire ou redessiner un plan ou un fichier), building (façades, balcons, parkings, ascenseurs, matériaux), other (tout le reste).
+9. "brief" : l'utilisateur décrit son terrain, donne une règle à respecter durablement (un maximum, un minimum, un retrait, du stationnement), ou demande ce que l'on peut construire sur le terrain. "lines" : de 1 à 12 phrases simples, lues par un moteur qui ne comprend QUE ces formes :
+${BRIEF_FORMS.map((form) => `- ${form}`).join("\n")}
+Reprends toutes les informations données, sans en ajouter aucune : n'invente jamais une règle d'urbanisme ni une dimension. Convertis les nombres en chiffres et les fractions en pourcentage (« un tiers » : 33 %). Une étude ou des scénarios d'implantation : termine par la forme « Propose… ». note : si tu as interprété une expression vague, dis-le en une phrase courte ; sinon null.
+Ne confonds pas avec "change" : « passe à 4 niveaux » modifie le programme, « pas plus de 4 niveaux » est une règle ; et "variants" change les typologies, pas la place des bâtiments.
+
+10. "unsupported" : la demande sort de ce que tu sais traduire. topic : single_unit (l'intérieur d'un logement alors qu'aucun n'est ouvert, l'orientation d'un logement, sa place dans l'étage), regulation (réglementation, conformité, normes), market (programmes concurrents, demandeurs de logement social, prévisions de prix), documents (importer, ouvrir, lire ou redessiner un plan ou un fichier), building (façades, balcons, ascenseurs, matériaux), other (tout le reste).
 
 Règles :
 - Ne calcule jamais de résultat et n'invente aucun chiffre sur le projet, le marché ou la réglementation.
@@ -76,6 +83,9 @@ export function describeProgram(program: Program, scenarios: readonly { name: st
     typologies: Object.fromEntries(
       TYPOLOGIES.map((t) => [t, { count: metrics.byTypology[t].count, averageArea: metrics.byTypology[t].averageArea }]),
     ),
+    // Des faits utiles pour comprendre « ce terrain » ou « cette hauteur » : ni adresse, ni source.
+    site: program.site && { area: Math.round(polygonArea(program.site.outline)), parking: program.site.parking, buildings: program.site.buildings.length },
+    requirements: program.requirements.filter((r) => r.subject !== "note").slice(0, 20).map(describeRequirement),
     unitsPerFloor: metrics.byFloor.map((f) => f.counts),
     scenarios: scenarios.map((s) => ({ name: s.name, main: s.isMain, displayed: s.isActive })),
     known: { price: program.pricePerSqm !== null, budget: program.budget !== null, commonArea: program.commonArea !== null },

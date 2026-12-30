@@ -15,6 +15,10 @@ export const querySchema = z.object({
     "floors",
     "economics",
     "warnings",
+    /** Le terrain : emprise, distances, places, espaces verts, soleil. */
+    "site",
+    /** Les consignes, et si elles sont respectées. */
+    "requirements",
   ]),
   /** Restreint la question à un type ou à un niveau (0 = rez-de-chaussée). */
   typology: z.enum(TYPOLOGIES).nullable(),
@@ -88,11 +92,19 @@ export const interpretationSchema = z.union([
     /** La ville citée dans la question. `null` : celle du projet. */
     place: z.string().max(80).nullable(),
   }),
+  /** Le terrain et les consignes, en phrases simples que la lecture gratuite comprend. */
+  z.object({
+    kind: z.literal("brief"),
+    lines: z.array(z.string().min(1).max(300)).min(1).max(12),
+    /** Les choix faits pour préciser une demande vague, à montrer à l'utilisateur. */
+    note: z.string().max(300).nullable(),
+  }),
   z.object({ kind: z.literal("unsupported"), topic: z.enum(UNSUPPORTED_TOPICS) }),
 ]);
 export type Interpretation = z.infer<typeof interpretationSchema>;
 export type VariantsRequest = Extract<Interpretation, { kind: "variants" }>;
 export type ScenarioCommand = Extract<Interpretation, { kind: "scenario" }>;
 export type InteriorSteps = Extract<Interpretation, { kind: "interior" }>;
+export type BriefLines = Extract<Interpretation, { kind: "brief" }>;
 export type MarketQuestion = Extract<Interpretation, { kind: "market" }>;
 export type HistoryCommand = Extract<Interpretation, { kind: "history" }>;

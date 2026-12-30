@@ -25,6 +25,8 @@ export type Found =
   | { kind: "budget"; value: number }
   /** « à Lille » : à choisir ensuite dans la liste des communes. */
   | { kind: "place"; name: string }
+  /** « Retire la consigne de hauteur » */
+  | { kind: "drop"; subjects: Subject[] }
   /** « Propose-moi trois scénarios » */
   | { kind: "study"; count: number };
 
@@ -75,6 +77,21 @@ function senseOf(text: string): "min" | "max" | null {
   return null;
 }
 
+/** « Retire la consigne de… » */
+const DROPPED: [string, Subject[]][] = [
+  ["hauteur(?: maximale)?", ["height"]],
+  ["niveaux|nombre de niveaux", ["floors"]],
+  ["emprise(?: au sol)?", ["footprint_share", "footprint_area"]],
+  ["espaces verts|pleine terre", ["green_share"]],
+  ["retraits?(?: (?:sur|par rapport a|depuis|de|a) (?:la )?rue)|rue", ["street_setback"]],
+  ["retraits?(?: (?:sur|par rapport aux|des|aux) (?:limites|voisins))|limites|voisins", ["boundary_setback", "boundary_height"]],
+  ["retraits?", ["street_setback", "boundary_setback", "boundary_height"]],
+  ["distances? entre (?:les )?batiments", ["building_gap"]],
+  ["stationnements?|places(?: de (?:stationnement|parking))?|parkings?", ["parking_per_unit", "parking_spaces"]],
+  ["nombre de logements|logements", ["units"]],
+  ["surface habitable", ["habitable_area"]],
+];
+
 /** Mots sans effet sur le sens. Dans la conversation, tout autre mot non lu fait renoncer. */
 const FILLER = new Set(
   ("le la les l un une des du de d et ou avec pour sur dans je j ai nous on a au aux en y il elle ce cette ces mon ma notre nos votre me moi que qui " +
@@ -110,7 +127,7 @@ function readSentence(quote: string, { source, createId }: Context): { found: Fo
   const soft = SOFT.test(text);
 
   /** Cherche toutes les occurrences d'une formule, et retire du texte ce qui a été compris. */
-  const each = (source: string, use: (groups: Record<string, string | undefined>, whole: string) => Found[] | null) => {
+  const each = (source: string, convert: (groups: Record<string, string | undefined>, whole: string) => Found[] | null) => {
     const pattern = new RegExp(source, "g");
     for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
       let [start, end] = [match.index, match.index + match[0].length];
@@ -118,7 +135,7 @@ function readSentence(quote: string, { source, createId }: Context): { found: Fo
       const post = POST.exec(text.slice(end));
       if (pre) start = pre.index;
       if (post) end += post[0].length;
-      const result = use(match.groups ?? {}, text.slice(start, end));
+      const result = convert(match.groups ?? {}, text.slice(start, end));
       if (!result) continue;
       found.push(...result);
       text = `${text.slice(0, start)} ¤ ${text.slice(end)}`;
@@ -147,6 +164,10 @@ function readSentence(quote: string, { source, createId }: Context): { found: Fo
     if (sense === "exact") return requirement(subject, n, n, { typology, level: "wish" });
     return requirement(subject, sense === "min" ? n : null, sense === "max" ? n : null, { typology });
   };
+
+  each(`(?:retire|supprime|enleve|efface|oublie|annule)[rz]? (?:toutes )?(?:la |les |ma |mes )?consignes? (?:de |d |du |des |sur )?(?:la |le |l |les )?(?<what>${DROPPED.map(([words]) => words).join("|")})`, ({ what }) => [
+    { kind: "drop", subjects: DROPPED.find(([words]) => new RegExp(`^(?:${words})$`).test(what!))![1] },
+  ]);
 
   // ───────────── Terrain ─────────────
   each(`${PLOT}${gap(40)}(?<a>${N}) ?(?:${M})? ?(?:x|par|sur) ?(?<b>${N}) ?${M}`, ({ a, b }) => {
@@ -254,6 +275,11 @@ function readSentence(quote: string, { source, createId }: Context): { found: Fo
   });
   each(`prix${gap(40)}(?<n>${N}) ?(?:€|euros?) ?(?:/|par|le|du) ?m2(?: habitable)?`, ({ n }) => (Number(n) <= LIMITS.maxPricePerSqm ? [{ kind: "price", value: Number(n) }] : null));
 
+  // « Qu'est-ce que je peux construire sur cette parcelle ? », « Étudie la faisabilité du terrain »
+  each(
+    `(?:(?:qu |que |qu est[ -]ce (?:que |qu )|combien de logements (?:est[ -]ce (?:que |qu ))?)(?:(?:je |on |nous )?(?:peux|peut|puis|pouvons|pourrais|pourrait|pourrions)(?:[ -](?:t[ -])?(?:je|on|nous))?) (?:construire|batir|realiser|implanter|loger)|(?:etudie[rz]?|lance[rz]?|fais|faire) (?:la |l |une )?(?:etude de )?(?:faisabilite|(?:le |ce )?terrain)(?: du terrain| de la parcelle)?)`,
+    () => [{ kind: "study", count: 3 }],
+  );
   each(
     "(?:(?:propose[rz]?|cherche[rz]?|etudie[rz]?|montre[rz]?|donne[rz]?|fais|faire|compare[rz]?)(?:[ -](?:moi|nous))? )?(?<n>\\d+|une?|des|les|plusieurs) (?:scenarios?|variantes?|implantations?|solutions?|hypotheses?|partis?)(?: (?:de construction|d implantation|de faisabilite|differente?s?|possibles?|d amenagement))*",
     ({ n }) => [{ kind: "study", count: /^(?:des|les|plusieurs)$/.test(n!) ? 3 : Math.max(1, Math.min(4, toNumber(n!))) }],
@@ -268,7 +294,7 @@ function readSentence(quote: string, { source, createId }: Context): { found: Fo
 export function sentencesOf(text: string): string[] {
   return text
     .replace(/\r/g, "")
-    .split(/\n\s*(?=[-•–—*▪◦])|\n{2,}|;|(?<![\s(](?:max|min|env|art|cf|hab|surf|haut|env)|\b[A-Z])[.!?](?=\s|$)/i)
+    .split(/\n\s*(?=[-•–—*▪◦])|\n{2,}|;|(?<![\s(](?:[Mm]ax|[Mm]in|[Ee]nv|[Aa]rt|cf|hab|surf|haut)|\b[A-Z])[.!?](?=\s|$)/)
     .flatMap((part) => (part.length > 400 ? part.split("\n") : [part]))
     .map((part) => part.replace(/\s+/g, " ").replace(/^[-•–—*▪◦\s]+/, "").trim())
     .filter((part) => /[a-z0-9]/i.test(part));
@@ -293,7 +319,7 @@ export function readBrief(text: string | { page: number; text: string }[], { sou
     const origin: Source = { kind: "brief", label: "", quote: "", date: null, ...source, page };
     for (const quote of sentencesOf(text)) {
       const { found, rest } = readSentence(quote, { source: origin, createId });
-      const left = rest.replace(/¤/g, " ").split(/[^a-z0-9%€+]+/).filter((word) => word !== "" && !FILLER.has(word));
+      const left = rest.replace(new RegExp(SOFT.source, "g"), " ").replace(/¤/g, " ").split(/[^a-z0-9%€+]+/).filter((word) => word !== "" && !FILLER.has(word));
       if (left.length > 0) complete = false;
       if (found.length === 0) {
         if (left.length > 0) unread.push({ text: quote.slice(0, 400), page, looksImportant: IMPORTANT.test(rest) });

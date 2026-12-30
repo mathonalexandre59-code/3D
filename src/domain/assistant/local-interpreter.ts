@@ -13,6 +13,7 @@ import {
 } from "../program";
 import { neighbour } from "./examples";
 import type { Interpretation } from "./interpretation";
+import { interpretBrief, interpretSiteQuestion } from "./local-brief";
 import { interpretHistory } from "./local-history";
 import { interpretMarket } from "./local-market";
 import { interpretQuestion } from "./local-questions";
@@ -42,15 +43,18 @@ export function interpretLocally(
       interpretChange(sentence, metrics) ??
       interpretTarget(rest, metrics) ??
       interpretHistory(rest) ??
+      interpretSiteQuestion(sentence) ??
       interpretMarket(rest, text) ??
       interpretQuestion(sentence, metrics)
     );
   };
 
   const sentence = normalize(text);
-  return mentionsScenario(sentence)
+  const known = mentionsScenario(sentence)
     ? interpretScenario(sentence.replace(OPENING, ""), metrics, scenarios, understand)
     : understand(sentence);
+  // Le terrain et les consignes en dernier : « Je veux 40 logements » reste une modification.
+  return known && known.kind !== "unsupported" ? known : (interpretBrief(text) ?? known);
 }
 
 // ─────────────────── Vocabulaire (texte déjà normalisé) ───────────────────

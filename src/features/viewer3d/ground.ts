@@ -8,6 +8,7 @@ import {
   distance,
   distanceToSegment,
   insidePolygon,
+  mainStreet,
   ribbonQuad,
   siteEdges,
   signedArea,
@@ -40,6 +41,8 @@ export interface Ground {
   terraces: Box[];
   trees: Tree[];
   people: { x: number; z: number }[];
+  /** Où poser la flèche du nord sur le socle : au premier plan, à côté des rues. */
+  compass: { x: number; z: number };
 }
 
 /** Distance d'un point à une forme ; zéro s'il est dedans. */
@@ -73,17 +76,31 @@ export function groundOf(site: Site, layout: BuildingLayout, measure: SiteMeasur
   const sidewalks: Box[] = [];
   const dashes: Box[] = [];
   const limits: Box[] = [];
-  for (const { a, b, inward, street } of edges) {
+  /** Jusqu'où une rue se prolonge au-delà de la parcelle : au bord du socle, sans jamais rentrer sur le terrain. */
+  const run = (from: SitePoint, along: SitePoint): number => {
+    const reach = (at: number, way: number, middle: number, half: number) => (Math.abs(way) < 1e-6 ? Infinity : (middle + Math.sign(way) * half - at) / way);
+    const most = Math.max(0, Math.min(reach(from.x, along.x, plate.x, plate.width / 2), reach(from.y, along.y, plate.z, plate.depth / 2)) - (Math.abs(along.x * along.y) > 1e-3 ? ROAD / 2 : 0));
+    for (let t = 1; t <= most; t++) if (insidePolygon(site.outline, add(from, along, t))) return Math.max(0, t - ROAD);
+    return most;
+  };
+  for (const { index, a, b, inward, street, length: side } of edges) {
     if (!street) {
       limits.push({ ...strip(a, b, 0.14, 0.9), position: [(a.x + b.x) / 2, 0.45, (a.y + b.y) / 2] });
       continue;
     }
     const shift = (p: SitePoint, by: number) => add(p, inward, -by);
-    sidewalks.push(strip(shift(a, SIDEWALK / 2), shift(b, SIDEWALK / 2), SIDEWALK, 0.1, 6));
-    roads.push(strip(shift(a, SIDEWALK + ROAD / 2), shift(b, SIDEWALK + ROAD / 2), ROAD, 0.03, 16));
-    const middle = [shift(a, SIDEWALK + ROAD / 2), shift(b, SIDEWALK + ROAD / 2)] as const;
+    const along = { x: (b.x - a.x) / side, y: (b.y - a.y) / side };
+    // Deux rues qui se suivent se rejoignent au coin.
+    const next = edges[(index + 1) % edges.length].street;
+    const previous = edges[(index - 1 + edges.length) % edges.length].street;
+    const ends = (by: number) => [
+      add(shift(a, by), along, -(previous ? by + ROAD / 2 : run(shift(a, by), { x: -along.x, y: -along.y }))),
+      add(shift(b, by), along, next ? by + ROAD / 2 : run(shift(b, by), along)),
+    ] as const;
+    sidewalks.push(strip(...ends(SIDEWALK / 2), SIDEWALK, 0.1));
+    const middle = ends(SIDEWALK + ROAD / 2);
+    roads.push(strip(...middle, ROAD, 0.03));
     const length = distance(...middle);
-    const along = { x: (b.x - a.x) / length, y: (b.y - a.y) / length };
     for (let at = 1.5; at < length - 2; at += 5) dashes.push(strip(add(middle[0], along, at), add(middle[0], along, at + 2.2), 0.16, 0.05));
   }
 
@@ -153,8 +170,17 @@ export function groundOf(site: Site, layout: BuildingLayout, measure: SiteMeasur
     { x: measure.pedestrianEntry.x + 1.4, z: measure.pedestrianEntry.y },
   ];
 
+  const street = mainStreet(edges);
+  const corners = [-1, 1].flatMap((sx) => [-1, 1].map((sy) => ({ x: plate.x + sx * (plate.width / 2 - 4), y: plate.z + sy * (plate.depth / 2 - 4) })));
+  const seen = (p: SitePoint) => {
+    const isOnRoad = roads.some(({ position: [x, , z], size: [length], angle = 0 }) => distanceToSegment(p, add({ x, y: z }, direction(angle), -length / 2), add({ x, y: z }, direction(angle), length / 2)) < ROAD / 2 + 2.2);
+    return -(p.x * street.inward.x + p.y * street.inward.y) - (isOnRoad ? 10_000 : 0);
+  };
+  const compass = corners.reduce((best, p) => (seen(p) > seen(best) + 0.01 ? p : best));
+
   return {
     plate,
+    compass: { x: compass.x, z: compass.y },
     // Dans le sens attendu par le dessin : vu de dessus, le contour doit tourner dans le bon sens.
     lawn: signedArea(site.outline) > 0 ? site.outline : [...site.outline].reverse(),
     limits, roads, sidewalks, dashes, lanes,

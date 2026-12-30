@@ -3,6 +3,7 @@ import { Pencil, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { ProgramElevation } from "@/components/charts/program-elevation";
 import { Swatch } from "@/components/charts/swatch";
+import { ProsAndCons } from "@/components/ui/pros-and-cons";
 import { Notice } from "@/components/ui/notice";
 import { COMPARED_FORMATS, compareAll, isDifferent, type ComparedValue } from "@/domain/changes";
 import {
@@ -11,6 +12,9 @@ import {
   computeMetrics,
   type Program,
 } from "@/domain/program";
+import { checkRequirements, measureProgram } from "@/domain/requirements";
+import { StateIcon } from "../requirements/check-row";
+import { SiteThumbnail } from "../site/site-plan";
 
 export interface ComparedScenario {
   id: string;
@@ -22,11 +26,14 @@ export interface ComparedScenario {
   isProposal: boolean;
   /** Son intention, par exemple « Davantage de T3 ». */
   note: string | null;
+  /** Mesurés par l'étude du terrain, face aux autres solutions. */
+  pros: string[];
+  cons: string[];
 }
 
 const signed = (value: number, unit: ComparedValue["unit"]) => `${value > 0 ? "+" : "−"}${COMPARED_FORMATS[unit](Math.abs(value))}`;
 
-const ORDER = ["total", ...TYPOLOGIES, "area", "average", ...TYPOLOGIES.map((t) => `area-${t}`), "floors"];
+const ORDER = ["total", ...TYPOLOGIES, "area", "average", ...TYPOLOGIES.map((t) => `area-${t}`), "floors", "buildings", "height", "footprint", "green", "spaces", "sun", "shaded"];
 /** Le détail n'est utile que s'il distingue les scénarios. */
 const isDetail = (key: string) => key.startsWith("area-") || key.startsWith("floor-");
 
@@ -44,6 +51,7 @@ export function ScenarioComparison({
   error,
   onOpen,
   onPreview,
+  onApply,
   onSetMain,
   onRename,
   onDelete,
@@ -54,6 +62,8 @@ export function ScenarioComparison({
   error: string | null;
   onOpen: (id: string) => void;
   onPreview: (id: string) => void;
+  /** Applique une proposition au scénario affiché, au lieu d'en créer un nouveau. */
+  onApply: ((id: string) => void) | null;
   onSetMain: (id: string) => void;
   /** Renvoient vrai si l'opération a réussi. */
   onRename: (id: string, name: string) => Promise<boolean>;
@@ -63,6 +73,9 @@ export function ScenarioComparison({
   const rows = rowsFor(scenarios.map((s) => s.program));
   const reference = Math.max(0, scenarios.findIndex((s) => s.isMain));
   const warnings = scenarios.map((s) => checkProgram(computeMetrics(s.program)).length);
+  const hasSites = scenarios.some((s) => s.program.site);
+  const activeName = scenarios.find((s) => s.isActive)?.name ?? "";
+  const checks = scenarios.map((s) => (s.program.site || s.program.requirements.length > 0 ? checkRequirements(measureProgram(s.program)) : null));
   const hasEconomics = rows.some((r) => r.unit === "euro");
 
   return (
@@ -98,13 +111,16 @@ export function ScenarioComparison({
                   key={s.id}
                   scope="col"
                   aria-label={s.name}
+                  style={{ width: `${84 / scenarios.length}%` }}
                   className={clsx("min-w-44 border-b border-line px-3 pt-4 pb-3 text-left align-top font-normal", s.isActive && "bg-tint/60")}
                 >
-                  <ProgramElevation program={s.program} height={84} />
+                  {s.program.site ? <SiteThumbnail program={s.program} height={168} /> : <ProgramElevation program={s.program} height={hasSites ? 168 : 84} />}
                   <ColumnHeader
                     scenario={s}
                     busy={busy}
                     onOpen={() => (s.isProposal ? onPreview(s.id) : onOpen(s.id))}
+                    onApply={s.isProposal && onApply ? () => onApply(s.id) : null}
+                    activeName={activeName}
                     onSetMain={() => onSetMain(s.id)}
                     onRename={(name) => onRename(s.id, name)}
                     onDelete={() => onDelete(s.id)}
@@ -137,6 +153,36 @@ export function ScenarioComparison({
                 </tr>
               );
             })}
+            {checks.some(Boolean) && (
+              <tr>
+                <th scope="row" className="sticky left-0 z-10 border-b border-line bg-surface py-2.5 pr-2 pl-5 text-left align-top font-normal text-ink-soft">
+                  Consignes
+                </th>
+                {checks.map((list, i) => {
+                  const broken = list?.filter((c) => c.state === "broken") ?? [];
+                  return (
+                    <td key={scenarios[i].id} className={clsx("border-b border-line px-3 py-2.5 align-top", scenarios[i].isActive && "bg-tint/60")}>
+                      {!list ? (
+                        <span className="text-ink-soft">–</span>
+                      ) : broken.length === 0 ? (
+                        <span className="text-ink-soft">Toutes respectées</span>
+                      ) : (
+                        <ul className="space-y-1">
+                          {broken.map((check) => (
+                            <li key={check.requirement.id} className="flex gap-1.5">
+                              <StateIcon check={check} className="mt-0.5" />
+                              <span>
+                                {check.label}, <span className="font-semibold">{check.actual}</span>
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            )}
             <tr>
               <th scope="row" className="sticky left-0 z-10 bg-surface py-2.5 pr-2 pl-5 text-left align-top font-normal text-ink-soft">
                 Points de vigilance
@@ -161,14 +207,18 @@ export function ScenarioComparison({
 function ColumnHeader({
   scenario,
   busy,
+  activeName,
   onOpen,
+  onApply,
   onSetMain,
   onRename,
   onDelete,
 }: {
   scenario: ComparedScenario;
   busy: boolean;
+  activeName: string;
   onOpen: () => void;
+  onApply: (() => void) | null;
   onSetMain: () => void;
   onRename: (name: string) => Promise<boolean>;
   onDelete: () => Promise<boolean>;
@@ -245,6 +295,13 @@ function ColumnHeader({
           )}
         </div>
       )}
+      {onApply && (
+        <button type="button" disabled={busy} onClick={onApply} className={clsx(link, "text-left")}>
+          Appliquer à « {activeName} »
+          <span className="sr-only"> : {name}</span>
+        </button>
+      )}
+      <ProsAndCons {...scenario} />
       {!isProposal && !isMain && mode === "view" && (
         <button type="button" disabled={busy} onClick={onSetMain} className={clsx(link, "text-left")}>
           Définir comme principal

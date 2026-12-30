@@ -25,6 +25,7 @@ import type { MarketProfile } from "@/domain/market";
 import { ProgramAlerts } from "../design/program-alerts";
 import { MarketSummary } from "../market/market-summary";
 import { DocumentList } from "../documents/document-list";
+import { GroundSummary } from "../site/ground-summary";
 import { HistoryList } from "./history-list";
 
 interface DataPanelProps {
@@ -37,6 +38,7 @@ interface DataPanelProps {
   history: ComponentProps<typeof HistoryList>;
   plans: ComponentProps<typeof DocumentList>;
   market: { profile: MarketProfile | null; onOpen: () => void };
+  ground: ComponentProps<typeof GroundSummary>;
   design: ComponentProps<typeof ProgramAlerts>;
   activeFloor: number | null;
   /** Les logements dont l'intérieur a été modifié et enregistré. */
@@ -102,7 +104,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function Summary({ metrics, lockedTotalUnits, warnings, market, design, activeFloor, onSelectFloor }: DataPanelProps) {
+function Summary({ metrics, lockedTotalUnits, warnings, market, ground, design, activeFloor, onSelectFloor }: DataPanelProps) {
   const figures = [
     ["Logements", formatNumber(metrics.totalUnits)],
     ["Niveaux", formatNumber(metrics.floorCount)],
@@ -203,6 +205,10 @@ function Summary({ metrics, lockedTotalUnits, warnings, market, design, activeFl
             </li>
           ))}
         </ul>
+      </Section>
+
+      <Section title="Terrain et consignes">
+        <GroundSummary {...ground} />
       </Section>
 
       <Section title="Conception des logements">

@@ -18,6 +18,7 @@ import {
   type Interpretation,
   type ProposalEntry,
   type Reply,
+  type VariantItem,
   type VariantsEntry,
 } from "@/domain/assistant";
 import type { MarketProfile } from "@/domain/market";
@@ -221,7 +222,7 @@ export function useConversation({
       }
       const decision = { prompt: text, scenarioId: active.id, baseRevisionId: revision.id, status: "pending" as const, byAi };
       if (answer.kind === "proposal") add({ ...answer, ...decision, saved: null, savedAs: null });
-      else add({ ...answer, ...decision, created: [] });
+      else add({ ...answer, ...decision, created: [], applied: null });
       onDecision(answer.kind, answer.kind === "proposal" || answer.items.length === 1);
     } catch {
       note("La connexion a échoué. Vérifiez votre réseau, puis réessayez.", [text]);
@@ -291,13 +292,36 @@ export function useConversation({
     else onCompare();
   };
 
+  /** Applique une seule variante au scénario affiché, sans en créer d'autre. */
+  const applyVariant = async (entry: VariantsEntry, id: string) => {
+    const item = entry.items.find((i) => i.id === id);
+    if (!item?.request) return;
+    setError(null);
+    const result = await commit({ type: "change", request: item.request }, entry.prompt);
+    if (result.status === "error") return setError({ entryId: entry.id, message: result.message });
+    if (result.status === "conflict") {
+      update(entry, { status: "replaced" });
+      return reportConflict(result.revision, [entry.prompt]);
+    }
+    update(entry, { status: "accepted", applied: id });
+    note(`« ${item.title ?? item.name} » est appliqué à « ${active.name} » (version ${result.revision.number}). Vous pouvez annuler à tout moment.`);
+    onScenarioOpened();
+  };
+
+  /** Des scénarios trouvés par l'étude du terrain : même validation que s'ils venaient d'une phrase. */
+  const proposeVariants = (prompt: string, items: VariantItem[], notes: string[], baseRevisionId: string) => {
+    add({ kind: "user", text: prompt });
+    add({ kind: "variants", items, notes, prompt, scenarioId: active.id, baseRevisionId, status: "pending", byAi: false, created: [], applied: null });
+    onDecision("variants", items.length === 1);
+  };
+
   const refuse = (entry: DecisionEntry) => update(entry, { status: "refused" });
   const clear = () => setEntries([]);
 
   const isSaved = savedEntries === entries;
   return {
     entries, examples, placeholder: `${interiorExamples?.[0] ?? "Ajoute 3 T4"}…`, pending, thinking, busy, error, isSaved, saveFailed,
-    send, accept, acceptApart, createVariants, refuse, clear, note, reportConflict,
+    send, accept, acceptApart, createVariants, applyVariant, proposeVariants, refuse, clear, note, reportConflict,
   };
 }
 export type Conversation = ReturnType<typeof useConversation>;

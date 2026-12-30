@@ -267,7 +267,7 @@ export function studySite(program: Program, count = 3): Study {
   return { options: chosen, notes };
 }
 
-const percent = (value: number) => `${Math.round(value)} %`;
+const percent = (value: number) => `${Math.round(value)}\u00a0%`;
 const greenShare = ({ measure }: StudyOption) => (measure.green / measure.area) * 100;
 /** Ce qui distingue des solutions. `better` : le sens favorable ; `gap` : l'écart qui compte. */
 const CRITERIA: { better: 1 | -1; gap: number; of: (o: StudyOption) => number | null; pro: (o: StudyOption) => string; con: (o: StudyOption) => string }[] = [
@@ -312,6 +312,26 @@ export const buildOption = ({ kind, floorCount, totalUnits, buildings }: Pick<St
 /** « R+3, 40 logements, 40 places, 42 % d'espaces verts » */
 export const describeOption = (o: StudyOption) =>
   [floorLabel(o.floorCount - 1), plural(o.totalUnits, "logement"), o.measure.spaces > 0 ? plural(o.measure.spaces, "place") : "", `${percent(greenShare(o))} d'espaces verts`].filter(Boolean).join(", ");
+
+export type FirstStudy =
+  | { ok: true; program: Program; /** Les solutions comparées ; la première est celle du programme. */ options: StudyOption[]; notes: string[] }
+  | { ok: false; message: string };
+/**
+ * Le programme d'un projet qui n'a encore que son terrain : `base` ne donne que la répartition entre
+ * typologies. La solution qui loge le plus de monde devient le programme ; les autres s'y comparent.
+ */
+export function firstStudy(base: Program, count = 3): FirstStudy {
+  const { options: [best], notes } = studySite(base, 1);
+  if (!best) return { ok: false, message: notes.join(" ") };
+  const result = applyChange(base, { operations: [buildOption(best)], preserveTotalUnits: false });
+  if (!result.ok) return { ok: false, message: result.message };
+  // Les autres solutions partent du programme créé, et la première est décrite telle qu'elle a été
+  // créée : ce qui est annoncé est ce que l'utilisateur retrouvera.
+  const others = studySite(result.program, count);
+  const options = [best, ...others.options.filter((o) => o.kind !== best.kind).slice(0, count - 1)].map((o) => ({ ...o, pros: [], cons: [] }));
+  weigh(options, value(base.requirements, "units", "min"));
+  return { ok: true, program: result.program, options, notes: [...new Set([...notes, ...others.notes])] };
+}
 
 const counter = () => {
   let n = 0;

@@ -18,4 +18,7 @@ export const HORIZON_BRIEF: ProjectBrief = {
   commonArea: null,
   pricePerSqm: null,
   budget: null,
+  site: null,
+  requirements: [],
+  toStudy: false,
 };

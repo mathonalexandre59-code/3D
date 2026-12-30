@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { briefErrors, programFromBrief, projectBriefSchema } from "@/domain/projects";
+import { startFromSite, type ProjectStart } from "@/domain/assistant";
+import { briefErrors, programFromBrief, projectBriefSchema, scenarioService } from "@/domain/projects";
 import { requireSession } from "../auth/session";
 import { documentStore } from "../documents";
 import { loadCommunes } from "../market/files";
@@ -26,24 +27,42 @@ function failure(context: string, error: unknown): ActionResult {
 }
 
 /** Crée un projet et renvoie son identifiant : le navigateur peut avoir un plan à y joindre. */
-export async function createProject(input: unknown): Promise<ActionResult & { id?: string }> {
+export async function createProject(input: unknown): Promise<ActionResult & { id?: string; /** L'écran à ouvrir d'abord. */ open?: "comparer" | "terrain" }> {
   await requireSession();
   const parsed = projectBriefSchema.safeParse(input);
   if (!parsed.success) {
     return { error: "Certaines informations sont à corriger.", fieldErrors: briefErrors(parsed.error) };
   }
-  const { name, city, communeCode, brief } = parsed.data;
+  const { name, city, communeCode, brief, toStudy } = parsed.data;
   try {
     if (communeCode && !(await loadCommunes()).has(communeCode)) {
       return { error: "Certaines informations sont à corriger.", fieldErrors: { city: "Choisissez la commune dans la liste." } };
     }
     const program = programFromBrief(parsed.data);
-    const id = await (await projectRepository()).create({ name, city, communeCode, brief, program });
+    const start = toStudy ? startFromSite(program) : null;
+    if (start && !start.ok) return { error: start.message };
+    const repository = await projectRepository();
+    const id = await repository.create({ name, city, communeCode, brief, program: start?.program ?? program });
+    if (start) {
+      // Le projet existe déjà : un échec ici ne doit pas inviter à le créer une seconde fois.
+      await addStudiedScenarios(id, start).catch((e) => console.error("[projets] scénarios de l'étude non créés :", e));
+    }
     revalidatePath("/");
-    return { id };
+    return { id, open: start && start.drafts.length > 0 ? "comparer" : program.site ? "terrain" : undefined };
   } catch (error) {
     return failure("création impossible", error);
   }
+}
+
+/** Les autres implantations trouvées, et le message qui les présente. */
+async function addStudiedScenarios(id: string, { drafts, welcome }: Extract<ProjectStart, { ok: true }>) {
+  const repository = await projectRepository();
+  if (drafts.length > 0) {
+    const [first] = await repository.scenarios(id);
+    const result = await scenarioService(repository, id).create({ scenarioId: first.id, revisionId: first.revision.id, drafts, prompt: "Étude du terrain à la création du projet" });
+    if (result.status === "error") throw new Error(result.message);
+  }
+  await repository.saveConversation(id, welcome);
 }
 
 /** Les fichiers d'abord : une fois le projet supprimé, plus rien ne permettrait de les retrouver. */

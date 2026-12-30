@@ -3,6 +3,7 @@ import { Check, Columns3, X } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
+import { ProsAndCons } from "@/components/ui/pros-and-cons";
 import type { VariantsEntry } from "@/domain/assistant";
 import { formatRoundArea, plural } from "@/domain/program";
 
@@ -52,7 +53,7 @@ export function VariantsCard({
       <h3 className="px-4 pt-3.5 pb-3 font-semibold">{single ? "Un nouveau scénario" : `${entry.items.length} variantes proposées`}</h3>
       <ul className="divide-y divide-line border-y border-line">
         {entry.items.map((variant) => {
-          const kept = open ? !excluded.has(variant.id) : entry.created.includes(variant.id);
+          const kept = open ? !excluded.has(variant.id) : entry.created.includes(variant.id) || entry.applied === variant.id;
           return (
             <li key={variant.id} className={clsx("flex items-start gap-2.5 px-4 py-3 transition-colors", open && shownId === variant.id && "bg-tint")}>
               {open && !single && (
@@ -72,6 +73,7 @@ export function VariantsCard({
                 <p className="text-xs text-ink-muted tabular-nums">
                   {plural(variant.totalUnits, "logement")}, {formatRoundArea(variant.habitableArea)} habitables
                 </p>
+                <ProsAndCons pros={variant.pros} cons={variant.cons} />
               </div>
               {open && (
                 <button
@@ -84,7 +86,7 @@ export function VariantsCard({
                   <span className="sr-only"> {variant.name}</span>
                 </button>
               )}
-              {!open && kept && <Check className="mt-1 size-4 shrink-0 text-good" aria-label="Créé" />}
+              {!open && kept && <Check className="mt-1 size-4 shrink-0 text-good" aria-label={entry.applied ? "Appliqué" : "Créé"} />}
             </li>
           );
         })}
@@ -124,7 +126,7 @@ export function VariantsCard({
             {entry.status === "accepted" ? (
               <>
                 <Check className="size-4 text-good" aria-hidden />
-                {plural(entry.created.length, "scénario créé", "scénarios créés")}
+                {entry.applied ? "Appliqué au scénario de départ" : plural(entry.created.length, "scénario créé", "scénarios créés")}
                 {!canSave && " à l'écran, sans enregistrement"}
               </>
             ) : entry.status === "refused" ? (

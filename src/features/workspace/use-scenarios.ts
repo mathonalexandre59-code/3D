@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from "react";
+import { applyChange, type ChangeRequest } from "@/domain/changes";
 import {
   MemoryScenarioStore,
   mainScenarioOf,
@@ -151,6 +152,30 @@ export function useScenarios({
           });
         }
         return result;
+      }),
+    /**
+     * Enregistre un changement dans le scénario affiché, puis `shared` dans les autres, chacun avec son
+     * historique. S'il est refusé pour le premier, les autres ne sont pas touchés. `left` : ceux qui
+     * n'ont pas pu suivre.
+     */
+    commitAll: (request: ChangeRequest, shared: ChangeRequest) =>
+      run(async () => {
+        const result = await service.commit({ scenarioId: active.id, baseRevisionId: revision.id, action: { type: "change", request }, prompt: null });
+        if (result.status !== "saved") return { ...result, left: [] as string[] };
+        const list = scenarios.map((s) => (s.id === active.id ? { ...s, revision: result.revision } : s));
+        const left: string[] = [];
+        for (const [i, other] of list.entries()) {
+          const check = other.id === active.id ? null : applyChange(other.revision.program, shared);
+          if (!check || (!check.ok && check.code === "no_change")) continue;
+          const own = await service
+            .commit({ scenarioId: other.id, baseRevisionId: other.revision.id, action: { type: "change", request: shared }, prompt: null })
+            .catch(() => OFFLINE);
+          if (own.status !== "error") list[i] = { ...other, revision: own.revision };
+          if (own.status !== "saved") left.push(other.name);
+        }
+        known.current.set(revision.id, revision);
+        setState({ scenarios: list, activeId: active.id, history: result.history });
+        return { ...result, left };
       }),
     /** Crée des scénarios à partir de la version affichée, puis affiche `openId` s'il est donné. */
     create: (input: Pick<CreateScenariosInput, "drafts" | "prompt">, openId?: string) =>

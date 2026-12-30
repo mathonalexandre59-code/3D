@@ -287,7 +287,7 @@ describe("réponses sur les scénarios", () => {
     if (reply.kind !== "variants") throw new Error(reply.kind);
     const entry: Entry = {
       id: 0, ...reply, prompt: "Propose-moi trois variantes", scenarioId: a.id, baseRevisionId: a.revision.id,
-      status: "pending", created: [], byAi: false,
+      status: "pending", created: [], applied: null, byAi: false,
     };
     expect(parseEntries(JSON.parse(JSON.stringify([entry])))).toEqual([entry]);
     expect(reconcileEntries([entry], [], [{ id: reply.items[1].id }])).toMatchObject([{ status: "accepted", created: [reply.items[1].id] }]);

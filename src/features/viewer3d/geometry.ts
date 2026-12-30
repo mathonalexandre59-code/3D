@@ -354,34 +354,47 @@ export function siteOf({ size, cages, units }: BuildingLayout): Site {
   };
 }
 
+type Vector = [number, number, number];
+const dot = (a: Vector, b: Vector) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+/** Ce que la caméra voit à droite et en haut de l'écran, quand elle regarde le long de `direction`. */
+function screenAxes([dx, dy, dz]: Vector): { right: Vector; up: Vector } {
+  const flat = Math.hypot(dx, dz);
+  return { right: [dz / flat, 0, -dx / flat], up: [(-dx * dy) / flat, flat, (-dz * dy) / flat] };
+}
+const cornersOf = (half: Vector): Vector[] =>
+  [-1, 1].flatMap((sx) => [-1, 1].flatMap((sy) => [-1, 1].map((sz): Vector => [sx * half[0], sy * half[1], sz * half[2]])));
+
 /**
  * Distance à laquelle placer la caméra pour que tout le bâtiment tienne à
  * l'écran, quelles que soient sa taille et la forme de la fenêtre.
  */
-export function fitDistance(
-  half: [number, number, number],
-  direction: [number, number, number],
-  verticalFov: number,
-  aspect: number,
-): number {
-  const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  const [dx, dy, dz] = direction;
-  const flat = Math.hypot(dx, dz);
-  const right = [dz / flat, 0, -dx / flat];
-  const up = [(-dx * dy) / flat, flat, (-dz * dy) / flat];
+export function fitDistance(half: Vector, direction: Vector, verticalFov: number, aspect: number, corners = cornersOf(half)): number {
+  const { right, up } = screenAxes(direction);
   const tanV = Math.tan((verticalFov * Math.PI) / 360);
   const tanH = tanV * aspect;
+  return corners.reduce((distance, corner) => {
+    const depth = dot(corner, direction);
+    return Math.max(distance, depth + Math.abs(dot(corner, right)) / tanH, depth + Math.abs(dot(corner, up)) / tanV);
+  }, 0);
+}
+
+/**
+ * La même distance, et de combien viser à côté du milieu pour que l'ensemble soit centré à
+ * l'écran : en perspective, le premier plan prend plus de place que le fond.
+ */
+export function fitFrame(half: Vector, direction: Vector, verticalFov: number, aspect: number): { distance: number; offset: Vector } {
+  const { right, up } = screenAxes(direction);
+  let offset: Vector = [0, 0, 0];
   let distance = 0;
-  for (const sx of [-1, 1])
-    for (const sy of [-1, 1])
-      for (const sz of [-1, 1]) {
-        const corner = [sx * half[0], sy * half[1], sz * half[2]];
-        const depth = dot(corner, direction);
-        distance = Math.max(
-          distance,
-          depth + Math.abs(dot(corner, right)) / tanH,
-          depth + Math.abs(dot(corner, up)) / tanV,
-        );
-      }
-  return distance;
+  for (let step = 0; step < 4; step++) {
+    const corners = cornersOf(half).map((c): Vector => [c[0] - offset[0], c[1] - offset[1], c[2] - offset[2]]);
+    distance = fitDistance(half, direction, verticalFov, aspect, corners);
+    const middle = (axis: Vector) => {
+      const seen = corners.map((c) => dot(c, axis) / (distance - dot(c, direction)));
+      return ((Math.min(...seen) + Math.max(...seen)) / 2) * distance;
+    };
+    const [x, y] = [middle(right), middle(up)];
+    offset = [offset[0] + right[0] * x + up[0] * y, offset[1] + right[1] * x + up[1] * y, offset[2] + right[2] * x + up[2] * y];
+  }
+  return { distance, offset };
 }

@@ -1,7 +1,7 @@
 import { Minus, Plus } from "lucide-react";
 import { Swatch } from "@/components/charts/swatch";
 import { FieldError, inputClass } from "@/components/ui/field";
-import { TYPOLOGIES, type Typology } from "@/domain/program";
+import { TYPOLOGIES, formatNumber, type Typology } from "@/domain/program";
 import { parseFrenchNumber, type BriefFormState } from "./brief-form-state";
 
 const stepper =
@@ -12,19 +12,25 @@ export function TypologyInputs({
   errors,
   onChange,
 }: {
+  /** En étude, on règle la part de chaque typologie, et non son nombre. */
   state: BriefFormState;
   errors: Record<string, string>;
   onChange: (key: "mix" | "areas", typology: Typology, value: string) => void;
 }) {
+  const { toStudy } = state;
+  const counts = toStudy ? state.shares : state.mix;
+  const step = toStudy ? 5 : 1;
+  const total = TYPOLOGIES.reduce((sum, t) => sum + (parseFrenchNumber(counts[t]) || 0), 0);
   return (
     <fieldset>
-      <legend className="text-sm font-medium">Typologies</legend>
+      <legend className="text-sm font-medium">{toStudy ? "Répartition souhaitée" : "Typologies"}</legend>
       <p className="mt-1 text-xs text-ink-muted">
+        {toStudy && "La répartition proposée est un point de départ, à ajuster. "}
         Les surfaces proposées sont des hypothèses de départ, à ajuster selon votre cahier des charges.
       </p>
       <div className="mt-3 divide-y divide-line rounded-xl border border-line bg-surface">
         {TYPOLOGIES.map((t) => {
-          const count = parseFrenchNumber(state.mix[t]) || 0;
+          const count = parseFrenchNumber(counts[t]) || 0;
           const [mixError, areaError] = [errors[`mix.${t}`], errors[`areas.${t}`]];
           return (
             <div key={t} className="px-4 py-3">
@@ -37,9 +43,9 @@ export function TypologyInputs({
                   <button
                     type="button"
                     className={stepper}
-                    aria-label={`Retirer un ${t}`}
+                    aria-label={toStudy ? `Diminuer la part de ${t}` : `Retirer un ${t}`}
                     disabled={count <= 0}
-                    onClick={() => onChange("mix", t, String(count - 1))}
+                    onClick={() => onChange("mix", t, String(Math.max(0, count - step)))}
                   >
                     <Minus className="size-4" aria-hidden />
                   </button>
@@ -47,9 +53,9 @@ export function TypologyInputs({
                     id={`mix.${t}`}
                     inputMode="numeric"
                     autoComplete="off"
-                    aria-label={`Nombre de ${t}`}
+                    aria-label={toStudy ? `Part de ${t} en pourcentage` : `Nombre de ${t}`}
                     aria-invalid={Boolean(mixError ?? errors.mix)}
-                    value={state.mix[t]}
+                    value={counts[t]}
                     onChange={(e) => onChange("mix", t, e.target.value)}
                     onFocus={(e) => e.target.select()}
                     className="w-12 border-x border-line-strong text-center text-sm font-semibold tabular-nums focus-visible:outline-offset-[-2px]"
@@ -57,12 +63,13 @@ export function TypologyInputs({
                   <button
                     type="button"
                     className={stepper}
-                    aria-label={`Ajouter un ${t}`}
-                    onClick={() => onChange("mix", t, String(count + 1))}
+                    aria-label={toStudy ? `Augmenter la part de ${t}` : `Ajouter un ${t}`}
+                    onClick={() => onChange("mix", t, String(count + step))}
                   >
                     <Plus className="size-4" aria-hidden />
                   </button>
                 </div>
+                {toStudy && <span className="-ml-1 text-sm text-ink-soft @md:-ml-4">%</span>}
                 <label className="ml-auto flex items-center gap-2 text-sm text-ink-soft">
                   <span className="hidden @md:inline">Surface par logement</span>
                   <input
@@ -83,6 +90,9 @@ export function TypologyInputs({
           );
         })}
       </div>
+      {toStudy && Math.abs(total - 100) > 0.01 && total > 0 && (
+        <p className="mt-1.5 text-xs text-ink-muted">Total : {formatNumber(total)} %. Les parts seront ramenées à 100 %.</p>
+      )}
       {errors.mix && <FieldError>{errors.mix}</FieldError>}
     </fieldset>
   );

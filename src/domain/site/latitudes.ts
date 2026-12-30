@@ -17,3 +17,6 @@ const LATITUDES: Record<string, number> = {
   "975": 46.8, "976": -12.8, "977": 17.9, "978": 18.1, "986": -13.6, "987": -17.3, "988": -21.9,
 };
 export const latitudeOf = (departmentCode: string): number | null => LATITUDES[departmentCode] ?? null;
+
+/** Le code d'une commune commence par celui de son département : deux signes, ou trois outre-mer. */
+export const latitudeOfCommune = (code: string | null): number | null => (code === null ? null : latitudeOf(/^9[78]/.test(code) ? code.slice(0, 3) : code.slice(0, 2)));

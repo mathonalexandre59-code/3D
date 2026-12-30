@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo } from "react";
-import { ExtrudeGeometry, Shape } from "three";
+import { DoubleSide, ExtrudeGeometry, Shape, ShapeGeometry, Vector2 } from "three";
 import type { BuildingLayout } from "@/domain/building";
 import type { Site, SiteMeasure } from "@/domain/site";
 import { groundOf } from "./ground";
@@ -69,12 +69,32 @@ export function SiteGround({ site, layout, measure }: { site: Site; layout: Buil
       <InstancedBoxes boxes={ground.cabins} castShadow>
         <meshStandardMaterial color="#5b6f87" roughness={0.5} />
       </InstancedBoxes>
+      {site.north !== null && <Compass {...ground.compass} north={site.north} />}
       {ground.trees.map((tree, i) => (
         <TreeModel key={i} {...tree} />
       ))}
       {ground.people.map((person, i) => (
         <Person key={i} {...person} />
       ))}
+    </group>
+  );
+}
+
+/** La flèche du nord, posée à plat sur le socle : un « N » et sa pointe. */
+function Compass({ x, z, north }: { x: number; z: number; north: number }) {
+  const geometry = useMemo(() => {
+    const arrow = new Shape([new Vector2(0, 2.7), new Vector2(1.15, 0.75), new Vector2(-1.15, 0.75)]);
+    const letter = new Shape(
+      [[-0.95, 0.3], [-0.95, -2.3], [-0.45, -2.3], [-0.45, -0.65], [0.45, -2.3], [0.95, -2.3], [0.95, 0.3], [0.45, 0.3], [0.45, -1.35], [-0.45, 0.3]].map(([a, b]) => new Vector2(a, b)),
+    );
+    return new ShapeGeometry([arrow, letter]);
+  }, []);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  return (
+    <group position={[x, 0.01, z]} rotation-y={(-north * Math.PI) / 180}>
+      <mesh geometry={geometry} rotation-x={-Math.PI / 2}>
+        <meshBasicMaterial color="#42526a" side={DoubleSide} />
+      </mesh>
     </group>
   );
 }

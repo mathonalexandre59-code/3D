@@ -22,7 +22,7 @@ export async function generateMetadata({ params }: PageProps<"/projets/[id]">): 
 }
 
 export default async function ProjectPage({ params, searchParams }: PageProps<"/projets/[id]">) {
-  const [{ id }, { scenario: wanted, plan, logement, marche }] = await Promise.all([params, searchParams]);
+  const [{ id }, { scenario: wanted, plan, logement, marche, terrain, consignes, comparer }] = await Promise.all([params, searchParams]);
   const project = await loadProject(id);
   if (!project) notFound();
 
@@ -51,7 +51,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
       history={await repository.history(id, active.id)}
       documents={documents}
       documentId={documents.find((d) => d.id === plan)?.id ?? null}
-      showsMarket={marche === "1"}
+      screen={marche === "1" ? "market" : terrain === "1" ? "site" : consignes === "1" ? "requirements" : comparer === "1" ? "comparison" : null}
       unitId={typeof logement === "string" ? logement : null}
       market={market || null}
       conversation={conversation}

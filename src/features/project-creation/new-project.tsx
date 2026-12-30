@@ -1,7 +1,7 @@
 "use client";
 
 import { clsx } from "clsx";
-import { Box, FileText, FileUp } from "lucide-react";
+import { Box, FileText, FileUp, LandPlot } from "lucide-react";
 import { useCallback, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
@@ -9,15 +9,18 @@ import { readPlan } from "../documents/library";
 import { PlanDropZone, PlanPicker } from "../documents/plan-picker";
 import { PlanViewer } from "../documents/plan-viewer";
 import { BriefForm, type PendingPlan } from "./brief-form";
+import { INITIAL_BRIEF } from "./brief-form-state";
 
 const STARTS = [
   { id: "brief", icon: FileText, title: "Partir d'un brief", text: "Description et chiffres clés" },
-  { id: "plan", icon: FileUp, title: "Importer un plan", text: "PDF ou image, affiché avec le formulaire" },
+  { id: "land", icon: LandPlot, title: "Partir d'un terrain", text: "Que peut-on y construire ?" },
+  { id: "plan", icon: FileUp, title: "Importer un plan", text: "PDF ou image, à côté du formulaire" },
 ] as const;
 
 /** Création d'un projet : le point de départ, puis le formulaire. */
 export function NewProject() {
   const [start, setStart] = useState<(typeof STARTS)[number]["id"]>("brief");
+  const [state, setState] = useState(INITIAL_BRIEF);
   const [plan, setPlan] = useState<PendingPlan | null>(null);
   const [error, setError] = useState<string | null>(null);
   const showsPlan = start === "plan";
@@ -30,13 +33,16 @@ export function NewProject() {
 
   return (
     <>
-      <ul className="mt-6 mb-10 grid gap-3 sm:grid-cols-3" aria-label="Point de départ">
+      <ul className="mt-6 mb-10 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Point de départ">
         {STARTS.map(({ id, icon: Icon, title, text }) => (
           <li key={id}>
             <button
               type="button"
               aria-pressed={start === id}
-              onClick={() => setStart(id)}
+              onClick={() => {
+                setStart(id);
+                setState((s) => ({ ...s, toStudy: id === "land" }));
+              }}
               className={clsx(
                 "flex h-full w-full items-center gap-3 rounded-xl border bg-surface px-4 py-3.5 text-left transition-colors",
                 start === id ? "border-navy ring-1 ring-navy" : "border-line-strong hover:border-navy",
@@ -89,14 +95,14 @@ export function NewProject() {
               </div>
             )}
             <Notice>
-              L&apos;application affiche le plan, mais ne le lit pas : relevez vous-même les chiffres et
-              saisissez-les dans le formulaire. Rien n&apos;est déduit du dessin.
+              Le dessin est affiché, jamais mesuré. Si le PDF contient du texte (notice, règlement, cahier des charges), « Lire le texte du PDF » en
+              tire les consignes, que vous validez une par une.
             </Notice>
           </section>
         )}
         {/* `@container` : le formulaire s'adapte à la place que le plan lui laisse. */}
         <div className="@container">
-          <BriefForm plan={showsPlan ? plan : null} />
+          <BriefForm state={state} setState={setState} plan={showsPlan ? plan : null} landFirst={start === "land"} />
         </div>
       </div>
     </>

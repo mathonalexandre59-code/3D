@@ -5,3 +5,4 @@ export * from "./sun";
 export * from "./slots";
 export * from "./latitudes";
 export * from "./start";
+export * from "./edit";

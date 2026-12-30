@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { COMMUNE_CODE } from "../market";
 import { LIMITS, TYPOLOGIES, buildProgram, type ByTypology, type Program } from "../program";
+import { requirementsSchema } from "../requirements/schema";
+import { siteSchema } from "../site/schema";
 
 const requiredNumber = "Indiquez un nombre.";
 const count = z
@@ -49,10 +51,20 @@ export const projectBriefSchema = z
     commonArea: optionalAmount(LIMITS.maxCommonArea),
     pricePerSqm: optionalAmount(LIMITS.maxPricePerSqm),
     budget: optionalAmount(LIMITS.maxBudget),
+    site: siteSchema.nullable().default(null),
+    requirements: requirementsSchema.default([]),
+    /** Vrai si le programme est à chercher : `mix` ne donne alors que la part de chaque typologie. */
+    toStudy: z.boolean().default(false),
   })
   .superRefine((brief, ctx) => {
     const total = TYPOLOGIES.reduce((sum, t) => sum + brief.mix[t], 0);
     const report = (message: string) => ctx.addIssue({ code: "custom", path: ["mix"], message });
+    if (brief.toStudy) {
+      if (!brief.site) ctx.addIssue({ code: "custom", path: ["site"], message: "Indiquez la surface ou les dimensions du terrain." });
+      if (total === 0) report("Indiquez la part d'au moins une typologie.");
+      if (total > LIMITS.maxUnits) report("Indiquez des parts en pourcentage.");
+      return;
+    }
     if (total === 0) report("Ajoutez au moins un logement.");
     else if (total < brief.floorCount)
       report(`Il faut au moins un logement par niveau : ${total} pour ${brief.floorCount} niveaux.`);
@@ -61,8 +73,11 @@ export const projectBriefSchema = z
 
 export type ProjectBrief = z.infer<typeof projectBriefSchema>;
 
-export const programFromBrief = (brief: ProjectBrief, createId?: () => string): Program =>
-  buildProgram(brief, createId);
+/** À étudier, le programme n'est qu'une base de calcul : cent logements répartis selon les parts données. */
+export function programFromBrief(brief: ProjectBrief, createId?: () => string): Program {
+  const { site, requirements } = brief;
+  return { ...buildProgram(brief.toStudy ? { ...brief, floorCount: 1 } : brief, createId), site, requirements };
+}
 
 /** Associe chaque champ en erreur à son premier message : `{ "areas.T2": "…" }`. */
 export function briefErrors(error: z.ZodError): Record<string, string> {

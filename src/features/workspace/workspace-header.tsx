@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import { ArrowLeft, Columns3, MapPin, Redo2, Undo2 } from "lucide-react";
+import { ArrowLeft, ChartNoAxesCombined, ClipboardCheck, Columns3, LandPlot, Redo2, Undo2 } from "lucide-react";
 import Link from "next/link";
 import type { Project, RevisionInfo, Scenario } from "@/domain/projects";
 import { ScenarioMenu } from "./scenario-menu";
@@ -13,6 +13,9 @@ export function WorkspaceHeader({
   canCompare,
   comparing,
   showsMarket,
+  showsSite,
+  showsRequirements,
+  gaps,
   undo,
   redo,
   onLeave,
@@ -20,6 +23,8 @@ export function WorkspaceHeader({
   onDuplicate,
   onToggleComparison,
   onToggleMarket,
+  onToggleSite,
+  onToggleRequirements,
   onUndo,
   onRedo,
 }: {
@@ -30,6 +35,10 @@ export function WorkspaceHeader({
   canCompare: boolean;
   comparing: boolean;
   showsMarket: boolean;
+  showsSite: boolean;
+  showsRequirements: boolean;
+  /** Le nombre de consignes que le programme affiché ne respecte pas. */
+  gaps: number;
   /** Les versions où mènent « Annuler » et « Rétablir », s'il y en a. */
   undo: RevisionInfo | null;
   redo: RevisionInfo | null;
@@ -39,6 +48,8 @@ export function WorkspaceHeader({
   onDuplicate: () => void;
   onToggleComparison: (show: boolean) => void;
   onToggleMarket: (show: boolean) => void;
+  onToggleSite: (show: boolean) => void;
+  onToggleRequirements: (show: boolean) => void;
   onUndo: (target: RevisionInfo) => void;
   onRedo: (target: RevisionInfo) => void;
 }) {
@@ -70,8 +81,10 @@ export function WorkspaceHeader({
           onCreate={onDuplicate}
           onCompare={() => onToggleComparison(true)}
         />
+        <ViewButton label="Terrain" icon={LandPlot} pressed={showsSite} onToggle={onToggleSite} />
+        <ViewButton label="Consignes" icon={ClipboardCheck} pressed={showsRequirements} count={gaps} onToggle={onToggleRequirements} />
         {canCompare && <ViewButton label="Comparer" icon={Columns3} pressed={comparing} onToggle={onToggleComparison} />}
-        <ViewButton label="Marché" icon={MapPin} pressed={showsMarket} onToggle={onToggleMarket} />
+        <ViewButton label="Marché" icon={ChartNoAxesCombined} pressed={showsMarket} onToggle={onToggleMarket} />
         <HistoryButton
           label="Annuler la dernière modification"
           hint={undo ? `Annuler : ${active.revision.summary}` : "Rien à annuler"}
@@ -96,16 +109,22 @@ function ViewButton({
   label,
   icon: Icon,
   pressed,
+  count = 0,
   onToggle,
 }: {
   label: string;
   icon: typeof Undo2;
   pressed: boolean;
+  /** Des points à regarder, signalés à côté du nom. */
+  count?: number;
   onToggle: (show: boolean) => void;
 }) {
   return (
     <button
       type="button"
+      aria-label={label}
+      aria-description={count > 0 ? `${count} à regarder` : undefined}
+      title={label}
       aria-pressed={pressed}
       onClick={() => onToggle(!pressed)}
       className={clsx(
@@ -114,7 +133,12 @@ function ViewButton({
       )}
     >
       <Icon className="size-4" aria-hidden />
-      {label}
+      <span className="hidden xl:inline">{label}</span>
+      {count > 0 && (
+        <span className={clsx("grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] leading-none font-bold", pressed ? "bg-white text-navy" : "bg-[#b7791f] text-white")} aria-hidden>
+          {count}
+        </span>
+      )}
     </button>
   );
 }

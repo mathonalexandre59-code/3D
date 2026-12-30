@@ -11,18 +11,20 @@ import {
   interiorExamples,
   interpretInterior,
   openUnitFirst,
+  studyItems,
   type Entry,
   type InteriorSteps,
   type OpenUnit,
 } from "@/domain/assistant";
 import { layoutBuilding } from "@/domain/building";
-import { describeUnitChanges, unitChanges } from "@/domain/changes";
+import { applyChange, describeUnitChanges, studySite, unitChanges, type ChangeRequest, type Operation } from "@/domain/changes";
 import type { ProjectDocument } from "@/domain/documents";
 import type { MarketProfile } from "@/domain/market";
 import { scanProgram, type DesignSettings } from "@/domain/design";
 import { interiorOf, isSurveyed, roomsOf, type Interior, type Surveyed } from "@/domain/interior";
 import { checkProgram, computeMetrics, type Typology } from "@/domain/program";
 import {
+  MAX_SCENARIOS,
   actionTo,
   activeRevisionIds,
   nextScenarioNames,
@@ -34,6 +36,8 @@ import {
   type RevisionInfo,
   type Scenario,
 } from "@/domain/projects";
+import { checkRequirements, measureProgram } from "@/domain/requirements";
+import { latitudeOf } from "@/domain/site";
 import { AssistantPanel } from "../assistant/assistant-panel";
 import { useConversation } from "../assistant/use-conversation";
 import { RulesDialog } from "../design/rules-dialog";
@@ -45,7 +49,10 @@ import { MarketView } from "../market/market-view";
 import { useMarket } from "../market/use-market";
 import { StudioPanel } from "../interior/studio";
 import { isOpen, useStudio, type StudioMode } from "../interior/use-studio";
+import { RequirementsView } from "../requirements/requirements-view";
 import { ScenarioComparison, type ComparedScenario } from "../scenarios/scenario-comparison";
+import { SiteView, type StudyRequest } from "../site/site-view";
+import { useGround } from "../site/use-ground";
 import { SurveyView } from "../survey/survey-view";
 import { useSurvey } from "../survey/use-survey";
 import { useWebgl } from "../viewer3d/use-webgl";
@@ -68,12 +75,13 @@ type Tab = (typeof TABS)[number]["id"];
 type View = { type: "current" } | { type: "preview"; id: string } | { type: "version"; revision: ProgramRevision };
 const CURRENT: View = { type: "current" };
 
-/** Ce qui recouvre la maquette : la comparaison des scénarios, l'analyse de marché, un plan importé, ou le calque où l'on redessine un logement. */
-type Overlay = { type: "comparison" } | { type: "market" } | { type: "document"; id: string } | { type: "survey" };
+/** Ce qui recouvre la maquette : le terrain, les consignes, la comparaison des scénarios, l'analyse de marché, un plan importé, ou le calque où l'on redessine un logement. */
+export type Screen = "site" | "requirements" | "comparison" | "market";
+type Overlay = { type: Screen } | { type: "document"; id: string } | { type: "survey" };
 
 /** Un travail non enregistré que l'on s'apprête à perdre, et ce que l'on fera ensuite. */
 interface Leaving {
-  work: "interior" | "survey";
+  work: "interior" | "survey" | "ground";
   next: () => void;
 }
 
@@ -93,7 +101,7 @@ export function Workspace({
   documentId,
   unitId,
   market: initialMarket,
-  showsMarket: startsOnMarket,
+  screen,
   conversation: initialEntries,
   aiEnabled,
   canSave,
@@ -110,8 +118,8 @@ export function Workspace({
   unitId: string | null;
   /** Les données publiques de la commune du projet, si elle est choisie. */
   market: MarketProfile | null;
-  /** Vrai si l'on arrive sur l'analyse de marché. */
-  showsMarket: boolean;
+  /** L'écran à montrer en arrivant, à la place de la maquette. */
+  screen: Screen | null;
   conversation: Entry[];
   aiEnabled: boolean;
   /** Faux en mode démonstration : les modifications restent à l'écran. */
@@ -128,12 +136,19 @@ export function Workspace({
   const [tab, setTab] = useState<Tab>("model");
   const [view, setView] = useState<View>(CURRENT);
   const [overlay, setOverlay] = useState<Overlay | null>(
-    documentId ? { type: "document", id: documentId } : startsOnMarket ? { type: "market" } : null,
+    documentId ? { type: "document", id: documentId } : screen ? { type: screen } : null,
   );
   const comparing = overlay?.type === "comparison";
   const showsMarket = overlay?.type === "market";
+  const showsSite = overlay?.type === "site";
+  const showsRequirements = overlay?.type === "requirements";
+  /** Ces écrans ont besoin de place : les données, qu'ils contiennent déjà en partie, s'effacent. */
+  const isWide = comparing || showsSite || showsRequirements;
   const market = useMarket(project.id, initialMarket);
   useUrlParam("marche", showsMarket ? "1" : null, canSave);
+  useUrlParam("terrain", showsSite ? "1" : null, canSave);
+  useUrlParam("consignes", showsRequirements ? "1" : null, canSave);
+  useUrlParam("comparer", comparing ? "1" : null, canSave);
   const [scenarioError, setScenarioError] = useState<string | null>(null);
 
   /** La maquette occupe tout l'écran, pour une projection. « Échap » rend les panneaux. */
@@ -155,7 +170,7 @@ export function Workspace({
   const surveying = surveyDocument !== null && (overlay?.type === "survey" || (overlay === null && surveyDraft!.unitId !== null && view.type === "current"));
   useUrlParam("plan", openDocument?.id ?? null, canSave);
   /** Vrai quand la maquette est visible. Un plan supprimé lui rend la place. */
-  const showsModel = !comparing && !showsMarket && !openDocument && !surveying;
+  const showsModel = !isWide && !showsMarket && !openDocument && !surveying;
 
   /** Montre un programme dans la maquette, à la place de la comparaison ou d'un plan. */
   const showModel = useCallback((next: View = CURRENT) => {
@@ -175,6 +190,19 @@ export function Workspace({
     setOverlay({ type: "market" });
     setTab("model");
   }, []);
+
+  const [groundError, setGroundError] = useState<string | null>(null);
+  /** Le terrain et les consignes se modifient toujours sur le programme actuel du scénario. */
+  const showGround = useCallback((type: "site" | "requirements") => {
+    setView(CURRENT);
+    setGroundError(null);
+    setOverlay({ type });
+    setTab("model");
+  }, []);
+  const [studying, setStudying] = useState(false);
+  const ground = useGround(revision.program);
+  const commune = market.market?.commune ?? null;
+  const latitude = commune && latitudeOf(commune.department.code);
 
   const [chosenFloor, setChosenFloor] = useState<number | null>(null);
   const [hiddenFloors, setHiddenFloors] = useState<ReadonlySet<number>>(new Set());
@@ -199,7 +227,7 @@ export function Workspace({
     roomId: interior.selection?.type === "room" ? interior.selection.id : null,
   };
   // Fermer l'onglet ou recharger la page : le navigateur demande confirmation.
-  const unsaved = studio.dirty || survey.hasWork;
+  const unsaved = studio.dirty || survey.hasWork || ground.dirty;
   useEffect(() => {
     if (!unsaved) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -275,6 +303,10 @@ export function Workspace({
   const warnings = useMemo(() => checkProgram(metrics), [metrics]);
   const layout = useMemo(() => layoutBuilding(program), [program]);
   const alerts = useMemo(() => scanProgram(program, layout), [program, layout]);
+  const gaps = useMemo(
+    () => (program.site || program.requirements.length > 0 ? checkRequirements(measureProgram(program)).filter((c) => c.state === "broken").length : 0),
+    [program],
+  );
   const arrangedUnitIds = useMemo(() => new Set(program.plans.flatMap((p) => p.unitIds)), [program]);
   const savedUnitIds = useMemo(() => new Set(revision.program.plans.flatMap((p) => p.unitIds)), [revision.program]);
   const activeIds = useMemo(() => activeRevisionIds(history, revision), [history, revision]);
@@ -337,6 +369,10 @@ export function Workspace({
     return message === null;
   };
   const openScenario = async (id: string) => {
+    if (id !== active.id && ground.dirty) return setLeaving({ work: "ground", next: () => void openAnyway(id) });
+    await openAnyway(id);
+  };
+  const openAnyway = async (id: string) => {
     if (id === active.id || succeeded(await state.open(id))) showModel();
   };
   const duplicate = async () => {
@@ -348,15 +384,80 @@ export function Workspace({
   };
   const columns = useMemo((): ComparedScenario[] => {
     const proposed = pending?.kind === "variants" ? previews : [];
+    const argumentsOf = (id: string) => {
+      const item = pending?.kind === "variants" ? pending.items.find((i) => i.id === id) : undefined;
+      return { pros: item?.pros ?? [], cons: item?.cons ?? [] };
+    };
     return [
       ...scenarios.map(({ id, name, isMain, revision: { program } }) => ({
-        id, name, program, isMain, isActive: id === active.id, isProposal: false, note: null,
+        id, name, program, isMain, isActive: id === active.id, isProposal: false, note: null, pros: [], cons: [],
       })),
       ...proposed.map(({ id, name, program, summary }) => ({
-        id, name, program, isMain: false, isActive: false, isProposal: true, note: summary,
+        id, name, program, isMain: false, isActive: false, isProposal: true, note: summary, ...argumentsOf(id),
       })),
     ];
   }, [scenarios, active.id, pending, previews]);
+
+  // ───────────── Terrain et consignes ─────────────
+
+  const requestOf = (operations: Operation[]): ChangeRequest => ({ operations, preserveTotalUnits: false });
+  /** Enregistre des changements de terrain ou de consignes. Rend la nouvelle version, ou `null` en cas d'échec. */
+  const commitGround = async (operations: Operation[], toAll: boolean): Promise<ProgramRevision | null> => {
+    setGroundError(null);
+    const request = requestOf(operations);
+    const preview = applyChange(revision.program, request);
+    const result = toAll
+      ? await state.commitAll(request, requestOf(operations.filter((o) => o.action === "set_requirements")))
+      : { left: [], ...(await commit({ type: "change", request }, null)) };
+    if (result.status !== "saved") {
+      setGroundError(result.status === "error" ? result.message : "Le programme vient d'être modifié ailleurs. Vérifiez vos changements, puis enregistrez à nouveau.");
+      return null;
+    }
+    ground.discard();
+    const left: string[] = result.left;
+    conversation.note(
+      [
+        `${result.revision.summary}. C'est enregistré (version ${result.revision.number})${toAll && left.length === 0 ? " dans tous les scénarios" : ""} ; vous pouvez annuler à tout moment.`,
+        ...(left.length > 0 ? [`Consignes non appliquées à : ${left.join(", ")}. Ouvrez ces scénarios pour les vérifier.`] : []),
+        ...(preview.ok ? preview.notes : []),
+      ].join("\n"),
+    );
+    return result.revision;
+  };
+  /** Cherche ce que l'on peut construire. Le terrain et les règles sont d'abord enregistrés : les propositions s'y rapportent. */
+  const study = async ({ count, assumptions }: StudyRequest) => {
+    setStudying(true);
+    try {
+      const others = ground.operations.filter((o) => o.action !== "set_requirements");
+      const operations: Operation[] =
+        assumptions.length > 0 ? [...others, { action: "set_requirements", requirements: [...ground.requirements, ...assumptions] }] : ground.operations;
+      const base = operations.length > 0 ? await commitGround(operations, false) : revision;
+      if (!base) return;
+      // Laisse l'écran afficher « Recherche… » : le calcul occupe ensuite le navigateur une seconde ou deux.
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      const result = studySite(base.program, count);
+      if (result.options.length === 0) return setGroundError(result.notes.join(" "));
+      const names = scenarios.map((s) => s.name);
+      conversation.proposeVariants(`Étudie le terrain : ${count > 1 ? `${count} implantations` : "une implantation"}`, studyItems(base.program, names, [], result), result.notes, base.id);
+    } finally {
+      setStudying(false);
+    }
+  };
+  const start = history.find((r) => r.number === 1);
+  const startId = start && start.id !== revision.id ? start.id : null;
+  const loadStart = useCallback(async () => {
+    const first = startId ? await load(startId) : null;
+    return first && { number: first.number, program: first.program };
+  }, [load, startId]);
+  const sharesRules = useMemo(() => {
+    const written = JSON.stringify(revision.program.requirements);
+    return scenarios.every((s) => JSON.stringify(s.revision.program.requirements) === written);
+  }, [scenarios, revision]);
+  const unlockTotal = async () => {
+    const result = await commit({ type: "change", request: requestOf([{ action: "lock_total_units", totalUnits: null }]) }, null);
+    if (result.status === "saved") conversation.note(`${result.revision.summary}. C'est enregistré (version ${result.revision.number}).`);
+    else setGroundError(result.status === "error" ? result.message : "Le programme vient d'être modifié ailleurs. Réessayez.");
+  };
 
   // ───────────── Intérieur d'un logement ─────────────
 
@@ -536,16 +637,21 @@ export function Workspace({
         canCompare={columns.length > 1}
         comparing={comparing}
         showsMarket={showsMarket}
+        showsSite={showsSite}
+        showsRequirements={showsRequirements}
+        gaps={gaps}
         undo={undo}
         redo={redo}
         onLeave={() => {
-          if (unsaved) setLeaving({ work: studio.dirty ? "interior" : "survey", next: () => router.push("/") });
+          if (unsaved) setLeaving({ work: studio.dirty ? "interior" : survey.hasWork ? "survey" : "ground", next: () => router.push("/") });
           return !unsaved;
         }}
         onOpenScenario={(id) => void openScenario(id)}
         onDuplicate={() => void duplicate()}
         onToggleComparison={(show) => (show ? showComparison() : showModel())}
         onToggleMarket={(show) => (show ? showMarket() : showModel(view))}
+        onToggleSite={(show) => (show ? showGround("site") : showModel())}
+        onToggleRequirements={(show) => (show ? showGround("requirements") : showModel())}
         onUndo={() => undoLast?.()}
         onRedo={(target) => void goTo(target, `Modification rétablie : « ${target.summary} » (version ${target.number}).`)}
       />
@@ -554,7 +660,7 @@ export function Workspace({
         className={clsx(
           "grid min-h-0 flex-1",
           // La comparaison prend aussi la place des données, qu'elle contient déjà ; le calque a besoin de place.
-          expanded ? "lg:grid-cols-1" : comparing || surveying ? "lg:grid-cols-[20.5rem_1fr]" : "lg:grid-cols-[20.5rem_1fr_21.5rem]",
+          expanded ? "lg:grid-cols-1" : isWide || surveying ? "lg:grid-cols-[20.5rem_1fr]" : "lg:grid-cols-[20.5rem_1fr_21.5rem]",
         )}
       >
         <aside aria-label="Assistant" className={clsx("min-h-0 border-line bg-surface lg:border-r", expanded ? "lg:hidden" : "lg:block", tab !== "assistant" && "hidden")}>
@@ -623,6 +729,45 @@ export function Workspace({
                 />
               </div>
             )}
+            {showsSite && (
+              <div className="absolute inset-0 z-10">
+                <SiteView
+                  ground={ground}
+                  scenarioName={active.name}
+                  freeScenarios={MAX_SCENARIOS - scenarios.length}
+                  latitude={latitude}
+                  communeName={commune?.name ?? null}
+                  busy={busy || studying}
+                  error={groundError}
+                  onSave={() => void commitGround(ground.operations, false)}
+                  onStudy={(request) => void study(request)}
+                  onOpenRequirements={() => showGround("requirements")}
+                  onOpenMarket={showMarket}
+                  onClose={() => showModel()}
+                />
+              </div>
+            )}
+            {showsRequirements && (
+              <div className="absolute inset-0 z-10">
+                <RequirementsView
+                  key={active.id}
+                  ground={ground}
+                  scenarioName={active.name}
+                  lockedTotalUnits={revision.program.lockedTotalUnits}
+                  otherScenarios={scenarios.length - 1}
+                  sharedByDefault={sharesRules}
+                  documents={documents}
+                  latitude={latitude}
+                  busy={busy}
+                  error={groundError}
+                  loadStart={loadStart}
+                  onSave={(toAll) => void commitGround(ground.operations, toAll)}
+                  onUnlock={() => void unlockTotal()}
+                  onOpenSite={() => showGround("site")}
+                  onClose={() => showModel()}
+                />
+              </div>
+            )}
             {comparing && (
               <div className="absolute inset-0 z-10">
                 <ScenarioComparison
@@ -631,6 +776,7 @@ export function Workspace({
                   error={scenarioError}
                   onOpen={(id) => void openScenario(id)}
                   onPreview={(id) => showModel({ type: "preview", id })}
+                  onApply={pending?.kind === "variants" ? (id) => void conversation.applyVariant(pending, id) : null}
                   onSetMain={(id) => void state.setMain(id).then(succeeded)}
                   onRename={(id, name) => state.rename(id, name).then(succeeded)}
                   onDelete={(id) => state.remove(id).then(succeeded)}
@@ -694,7 +840,7 @@ export function Workspace({
         </main>
         <aside
           aria-label="Données du projet"
-          className={clsx("min-h-0 border-line bg-surface lg:border-l", comparing || surveying || expanded ? "lg:hidden" : "lg:block", tab !== "data" && "hidden")}
+          className={clsx("min-h-0 border-line bg-surface lg:border-l", isWide || surveying || expanded ? "lg:hidden" : "lg:block", tab !== "data" && "hidden")}
         >
           {interior ? (
             <Inspector
@@ -733,6 +879,7 @@ export function Workspace({
                 },
               }}
               market={{ profile: market.market, onOpen: showMarket }}
+              ground={{ program, onOpenSite: () => showGround("site"), onOpenRequirements: () => showGround("requirements") }}
               design={{
                 alerts,
                 onOpenUnit: (id) => {
@@ -759,18 +906,21 @@ export function Workspace({
         open={leaving !== null}
         onClose={() => setLeaving(null)}
         title={leaving?.work === "survey" ? "Abandonner ce relevé ?" : "Quitter sans enregistrer ?"}
-        cancelLabel={leaving?.work === "survey" ? "Continuer le relevé" : "Continuer l'aménagement"}
+        cancelLabel={leaving?.work === "survey" ? "Continuer le relevé" : leaving?.work === "ground" ? "Rester ici" : "Continuer l'aménagement"}
         confirmLabel="Quitter sans enregistrer"
         pendingLabel="Fermeture…"
         onConfirm={async () => {
           if (leaving?.work === "interior") studio.discard();
+          if (leaving?.work === "ground") ground.discard();
           leaving?.next();
           return {};
         }}
       >
         {leaving?.work === "survey"
           ? "Ce que vous avez tracé sur le plan importé n'est pas enregistré, et sera perdu."
-          : `Les modifications faites dans le logement ${shell?.label} ne sont pas enregistrées. Elles seront perdues.`}
+          : leaving?.work === "ground"
+            ? "Vos changements sur le terrain ou les consignes ne sont pas enregistrés. Ils seront perdus."
+            : `Les modifications faites dans le logement ${shell?.label} ne sont pas enregistrées. Elles seront perdues.`}
       </ConfirmDialog>
 
       <RulesDialog open={editsRules} design={revision.program.design} onClose={() => setEditsRules(false)} onSave={saveRules} />

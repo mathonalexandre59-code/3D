@@ -17,9 +17,9 @@ import { TYPOLOGY_COLORS } from "@/components/typology-colors";
 import { GEOMETRY, cornersOnSite, toSite, type BuildingLayout } from "@/domain/building";
 import { formatArea } from "@/domain/program";
 import { BuildingModel, type BuildingModelProps } from "./building-model";
-import { SLAB, WALL_HEIGHT, fitDistance, floorBase } from "./geometry";
+import { SLAB, WALL_HEIGHT, fitFrame, floorBase } from "./geometry";
 import { LabelLayer, LabelProjector, type Label } from "./labels";
-import type { Site, SiteMeasure } from "@/domain/site";
+import { mainStreet, siteEdges, type Site, type SiteMeasure } from "@/domain/site";
 import { SiteGround } from "./site-ground";
 import { Surroundings } from "./surroundings";
 
@@ -71,8 +71,13 @@ function frameOf(layout: BuildingLayout, activeFloor: number | null) {
 function CameraRig({
   layout,
   activeFloor,
+  streetAngle,
   ref,
-}: Pick<BuildingModelProps, "layout" | "activeFloor"> & { ref?: Ref<ViewerHandle> }) {
+}: Pick<BuildingModelProps, "layout" | "activeFloor"> & {
+  /** Avec un terrain, on le regarde toujours depuis sa rue : les implantations se comparent d'un coup d'œil. */
+  streetAngle: number | null;
+  ref?: Ref<ViewerHandle>;
+}) {
   const controls = useRef<CameraControls>(null);
   const camera = useThree((s) => s.camera) as PerspectiveCamera;
   const invalidate = useThree((s) => s.invalidate);
@@ -84,7 +89,7 @@ function CameraRig({
   const framedFloor = useRef(activeFloor);
   const { width, depth, height } = layout.size;
   const frame = useMemo(() => frameOf(layout, activeFloor), [layout, activeFloor]);
-  const angle = layout.buildings[0]?.angle ?? 0;
+  const front = layout.buildings[0]?.angle ?? 0;
 
   const show = useCallback(
     (next: CameraView) => {
@@ -94,10 +99,11 @@ function CameraRig({
         activeFloor === null ? height : (activeFloor + 1) * GEOMETRY.floorHeight;
       const local = next === "perspective" && activeFloor !== null ? FLOOR_DIRECTION : DIRECTIONS[next];
       // Vu de dessus, le terrain reste dans le même sens que sur son plan.
-      const direction = next === "top" ? local : facing(local, angle);
+      const direction = next === "top" ? local : facing(local, next === "perspective" ? (streetAngle ?? front) : front);
       const half: [number, number, number] = [frame.width / 2 + 4, visibleHeight / 2 + 1, frame.depth / 2 + 4];
-      const distance = fitDistance(half, direction, camera.fov, aspect) * 1.06;
-      const target = [frame.x, visibleHeight / 2, frame.z] as const;
+      const fit = fitFrame(half, direction, camera.fov, aspect);
+      const distance = fit.distance * 1.06;
+      const target = [frame.x + fit.offset[0], visibleHeight / 2 + fit.offset[1], frame.z + fit.offset[2]] as const;
       const smooth =
         !isFirst.current && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       isFirst.current = false;
@@ -111,7 +117,7 @@ function CameraRig({
       // Sans animation, rien d'autre ne demande une nouvelle image.
       invalidate();
     },
-    [activeFloor, angle, aspect, camera, frame, height, invalidate],
+    [activeFloor, front, streetAngle, aspect, camera, frame, height, invalidate],
   );
 
   // Recadre au démarrage, quand l'étage étudié change, et quand le bâtiment ou l'écran change
@@ -203,18 +209,6 @@ function buildingLabels(
   return labels;
 }
 
-/** Le nord, au bord du terrain. */
-function northLabel(north: number, { width, depth }: BuildingLayout["size"]): Label {
-  const angle = (north * Math.PI) / 180;
-  const [x, z] = [Math.sin(angle), -Math.cos(angle)];
-  const away = Math.min(width / 2 / Math.max(Math.abs(x), 1e-6), depth / 2 / Math.max(Math.abs(z), 1e-6)) + 11;
-  return {
-    id: "north",
-    position: [x * away, 0.5, z * away],
-    content: <span className="grid size-6 place-items-center rounded-full bg-ink text-[11px] font-bold text-white shadow-lg select-none">N</span>,
-  };
-}
-
 /** Sans heure choisie : une lumière d'atelier, douce et toujours du même côté. */
 const STUDIO: [number, number, number] = normalize([-0.55, 1.15, 0.9]);
 
@@ -233,12 +227,11 @@ export default function Viewer({
   const labelElements = useRef(new Map<string, HTMLElement>());
   // Le logement sélectionné a déjà sa fiche : pas de bulle en double.
   const bubbleUnitId = hoveredUnitId === model.selectedUnitId ? null : hoveredUnitId;
-  const north = shownSite?.site.north ?? null;
-  const labels = useMemo(() => {
-    const list = buildingLabels(layout, activeFloor, bubbleUnitId, highlightedUnitIds, isOpen);
-    if (north !== null) list.push(northLabel(north, layout.size));
-    return list;
-  }, [layout, activeFloor, bubbleUnitId, highlightedUnitIds, isOpen, north]);
+  const streetAngle = useMemo(() => shownSite && mainStreet(siteEdges(shownSite.site)).angle, [shownSite]);
+  const labels = useMemo(
+    () => buildingLabels(layout, activeFloor, bubbleUnitId, highlightedUnitIds, isOpen),
+    [layout, activeFloor, bubbleUnitId, highlightedUnitIds, isOpen],
+  );
   const isNight = sun === "night";
   const light = sun === null || isNight ? STUDIO : sun;
   const far = reach * 1.6;
@@ -276,7 +269,7 @@ export default function Viewer({
           {shownSite ? <SiteGround {...shownSite} layout={layout} /> : <Surroundings layout={layout} />}
           <BuildingModel {...model} hoveredUnitId={hoveredUnitId} onHoverUnit={setHoveredUnitId} />
         </group>
-        <CameraRig ref={ref} layout={layout} activeFloor={activeFloor} />
+        <CameraRig ref={ref} layout={layout} activeFloor={activeFloor} streetAngle={streetAngle} />
         <LabelProjector labels={labels} elements={labelElements} />
       </Canvas>
       <LabelLayer labels={labels} elements={labelElements} />

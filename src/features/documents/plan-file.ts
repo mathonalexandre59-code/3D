@@ -31,7 +31,7 @@ export const openPlan = (file: Blob, format: DocumentFormat): Promise<PlanFile> 
 /** Un point de PDF mesure 1/72 de pouce ; un pixel d'écran, 1/96. */
 const PDF_SCALE = 96 / 72;
 
-async function openPdf(file: Blob): Promise<PlanFile> {
+async function loadPdf(file: Blob): Promise<{ pdf: PDFDocumentProxy; close: () => void }> {
   // Lourd : téléchargé seulement quand on ouvre un PDF. La version « legacy » fonctionne
   // aussi dans les navigateurs qui ne sont pas à jour, fréquents en entreprise.
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -64,6 +64,58 @@ async function openPdf(file: Blob): Promise<PlanFile> {
       { cause },
     );
   }
+  return { pdf, close };
+}
+
+/** Un règlement complet dépasse rarement cette taille ; au-delà, la lecture bloquerait le navigateur. */
+export const MAX_TEXT_PAGES = 400;
+
+/**
+ * Le texte d'un PDF, page par page, pour y chercher des consignes. Seuls les mots sont lus : aucun
+ * trait, aucune cote ni aucune surface dessinée. Un document scanné n'a pas de texte : la liste est vide.
+ */
+export async function readPdfText(file: Blob, onProgress: (progress: number) => void = () => {}): Promise<{ page: number; text: string }[]> {
+  const { pdf, close } = await loadPdf(file);
+  try {
+    const count = Math.min(pdf.numPages, MAX_TEXT_PAGES);
+    const pages: { page: number; text: string }[] = [];
+    for (let number = 1; number <= count; number++) {
+      const { items } = await (await pdf.getPage(number)).getTextContent();
+      const text = joinLines(items.flatMap((item) => ("str" in item ? [{ text: item.str, endsLine: item.hasEOL, y: Number(item.transform[5]), height: item.height }] : [])));
+      if (text.trim() !== "") pages.push({ page: number, text });
+      onProgress(number / count);
+    }
+    return pages;
+  } finally {
+    close();
+  }
+}
+
+/** Rassemble les morceaux de texte d'une page. Un grand blanc entre deux lignes sépare deux paragraphes. */
+export function joinLines(parts: readonly { text: string; endsLine: boolean; y: number; height: number }[]): string {
+  let result = "";
+  let line = "";
+  let last = null as { y: number; height: number } | null;
+  const flush = (y: number, height: number) => {
+    if (line.trim() !== "") {
+      const isApart = last !== null && Math.abs(last.y - y) > 1.9 * Math.max(last.height, height, 1);
+      result += (result === "" ? "" : isApart ? "\n\n" : "\n") + line.trim();
+      last = { y, height };
+    }
+    line = "";
+  };
+  for (const { text, endsLine, y, height } of parts) {
+    line += text;
+    if (endsLine) flush(y, height || last?.height || 0);
+  }
+  const end = parts.at(-1);
+  if (end) flush(end.y, end.height);
+  // Un mot coupé en fin de ligne : « station-\nnement ».
+  return result.replace(/(\p{Ll})-\n(?=\p{Ll})/gu, "$1");
+}
+
+async function openPdf(file: Blob): Promise<PlanFile> {
+  const { pdf, close } = await loadPdf(file);
   return {
     pageCount: pdf.numPages,
     close,

@@ -44,6 +44,8 @@ const entrySchema = z.discriminatedUnion("kind", [
     notes: z.array(z.string().max(500)).max(10),
     /** Les scénarios réellement créés, d'après leur identifiant. */
     created: z.array(z.uuid()).max(4),
+    /** La variante appliquée au scénario de départ, au lieu d'en créer un nouveau. */
+    applied: z.uuid().nullable().default(null),
   }),
 ]);
 export type Entry = z.infer<typeof entrySchema>;

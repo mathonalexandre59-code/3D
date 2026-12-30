@@ -244,7 +244,7 @@ export function applyChange(
 }
 
 /** Compare le contenu (types, surfaces, étages, contrainte), sans tenir compte des identifiants. */
-function isSameProgram(a: Program, b: Program): boolean {
+export function isSameProgram(a: Program, b: Program): boolean {
   const signature = (p: Program) =>
     JSON.stringify([
       p.floorCount,

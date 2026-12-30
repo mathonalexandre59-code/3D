@@ -1,26 +1,18 @@
-import { useCallback, useState } from "react";
-import { interpretLocally, replyTo, type Reply } from "@/domain/assistant";
-import type { ProgramRevision } from "@/domain/projects";
-import { acceptChange, interpretMessage, type InterpretResult } from "@/server/assistant/actions";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  interpretLocally,
+  reconcileEntries,
+  recentEntries,
+  replyTo,
+  replyToHistory,
+  type Entry,
+  type Interpretation,
+  type ProposalEntry,
+  type Reply,
+} from "@/domain/assistant";
+import { interpretMessage, saveConversation, type InterpretResult } from "@/server/assistant/actions";
+import type { ProgramHistory } from "../workspace/use-program-history";
 
-type Proposal = Extract<Reply, { kind: "proposal" }>;
-export type ProposalStatus = "pending" | "saving" | "accepted" | "refused" | "replaced";
-
-export type Entry =
-  | { id: number; kind: "user"; text: string }
-  | { id: number; kind: "message"; text: string; suggestions: string[]; byAi: boolean }
-  | {
-      id: number;
-      kind: "proposal";
-      proposal: Proposal;
-      /** La demande d'origine, et la version du programme sur laquelle elle a été calculée. */
-      prompt: string;
-      base: ProgramRevision;
-      status: ProposalStatus;
-      error?: string;
-      byAi: boolean;
-    };
-export type ProposalEntry = Extract<Entry, { kind: "proposal" }>;
 type NewEntry = Entry extends infer E ? (E extends Entry ? Omit<E, "id"> : never) : never;
 
 export const EXAMPLES = [
@@ -41,111 +33,139 @@ const FAILURES: Record<Extract<InterpretResult, { ok: false }>["reason"], string
   unusable_answer: "Je n'ai pas réussi à interpréter cette demande. Pouvez-vous la formuler autrement ?",
 };
 
+const STATUS_FOR_AI = { pending: "en attente", accepted: "acceptée", refused: "refusée", replaced: "non appliquée" };
+
 /** Résumé d'un échange pour l'IA : jamais plus que les quatre derniers messages. */
 function recentHistory(entries: Entry[]) {
   return entries.slice(-4).map((entry) => ({
     role: entry.kind === "user" ? ("user" as const) : ("assistant" as const),
-    content: (entry.kind === "proposal" ? `Proposition (${entry.status}) : ${entry.proposal.summary}` : entry.text).slice(0, 1000),
+    content: (entry.kind === "proposal"
+      ? `Proposition ${STATUS_FOR_AI[entry.status]} : ${entry.proposal.summary}`
+      : entry.text
+    ).slice(0, 1000),
   }));
 }
 
 export function useConversation({
   projectId,
-  revision,
+  initialEntries,
+  program: { revision, history, load, commit, committing },
   aiEnabled,
   canSave,
-  onRevision,
+  onProposal,
 }: {
   projectId: string;
-  revision: ProgramRevision;
+  initialEntries: Entry[];
+  program: ProgramHistory;
   aiEnabled: boolean;
-  /** Faux en mode démonstration : la modification n'est appliquée qu'à l'écran. */
   canSave: boolean;
-  onRevision: (revision: ProgramRevision) => void;
+  /** Une proposition vient d'arriver : l'écran peut la montrer dans la maquette. */
+  onProposal: () => void;
 }) {
-  const [entries, setEntries] = useState<Entry[]>([]);
+  const [entries, setEntries] = useState<Entry[]>(() => reconcileEntries(initialEntries, history));
   const [thinking, setThinking] = useState(false);
+  const [error, setError] = useState<{ entryId: number; message: string } | null>(null);
+  /** La dernière conversation dont l'enregistrement est confirmé. */
+  const [savedEntries, setSavedEntries] = useState(entries);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const busy = thinking || committing;
+
+  /** La seule proposition que l'on peut encore accepter : elle porte sur la version affichée. */
+  const pending =
+    entries.findLast(
+      (e): e is ProposalEntry => e.kind === "proposal" && e.status === "pending" && e.baseRevisionId === revision.id,
+    ) ?? null;
 
   const add = useCallback((entry: NewEntry) => {
     setEntries((all) => {
-      // Une seule proposition à la fois peut être acceptée : la plus récente.
       const previous: Entry[] =
         entry.kind === "proposal"
           ? all.map((e) => (e.kind === "proposal" && e.status === "pending" ? { ...e, status: "replaced" } : e))
           : all;
-      return [...previous, { ...entry, id: all.length }];
+      return recentEntries([...previous, { ...entry, id: (all.at(-1)?.id ?? -1) + 1 }]);
     });
   }, []);
-  const update = useCallback((id: number, change: Partial<ProposalEntry>) => {
+  const note = useCallback(
+    (text: string, suggestions: string[] = []) => add({ kind: "message", text, suggestions, table: null, byAi: false }),
+    [add],
+  );
+  const update = (id: number, change: Partial<ProposalEntry>) =>
     setEntries((all) => all.map((e) => (e.id === id && e.kind === "proposal" ? { ...e, ...change } : e)));
-  }, []);
+
+  // Enregistre la conversation après chaque échange terminé, jamais au milieu.
+  const sent = useRef(entries);
+  useEffect(() => {
+    if (!canSave || busy || entries === sent.current) return;
+    sent.current = entries;
+    void saveConversation(projectId, entries)
+      .catch(() => false)
+      .then((ok) => {
+        setSaveFailed(!ok);
+        if (ok) setSavedEntries(entries);
+      });
+  }, [projectId, entries, busy, canSave]);
+
+  const reply = async (interpretation: Interpretation): Promise<Reply> =>
+    interpretation.kind === "history"
+      ? replyToHistory(interpretation, { current: revision, history, load })
+      : replyTo(interpretation, revision.program);
 
   const send = async (text: string) => {
     add({ kind: "user", text });
-    const answer = (reply: Reply, byAi: boolean) =>
-      add(
-        reply.kind === "message"
-          ? { ...reply, byAi }
-          : { kind: "proposal", proposal: reply, prompt: text, base: revision, status: "pending", byAi },
-      );
-
-    // D'abord les règles gratuites, dans le navigateur. L'IA n'est appelée qu'ensuite.
-    const local = interpretLocally(text, revision.program);
-    if (local) return answer(replyTo(local, revision.program), false);
-    let result: InterpretResult = { ok: false, reason: "not_configured" };
-    if (aiEnabled) {
-      setThinking(true);
-      result = await interpretMessage({ projectId, text, history: recentHistory(entries) }).catch(() => ({
-        ok: false,
-        reason: "unavailable",
-      }));
+    setError(null);
+    setThinking(true);
+    try {
+      // D'abord les règles gratuites, dans le navigateur. L'IA n'est appelée qu'ensuite.
+      const local = interpretLocally(text, revision.program);
+      const result: InterpretResult = local
+        ? { ok: true, interpretation: local }
+        : aiEnabled
+          ? await interpretMessage({ projectId, text, history: recentHistory(entries) })
+          : { ok: false, reason: "not_configured" };
+      if (!result.ok) {
+        const failure = FAILURES[result.reason];
+        return note(failure, failure.endsWith(SIMPLE_ONLY) ? EXAMPLES : []);
+      }
+      const { interpretation } = result;
+      if (pending && interpretation.kind === "history" && interpretation.action === "undo") {
+        // « Annule » alors qu'une proposition attend : c'est elle que l'on écarte.
+        update(pending.id, { status: "refused" });
+        return note("La proposition en attente est écartée, rien n'a changé.");
+      }
+      const answer = await reply(interpretation);
+      if (answer.kind === "message") return add({ ...answer, byAi: !local });
+      add({ ...answer, prompt: text, baseRevisionId: revision.id, status: "pending", saved: null, byAi: !local });
+      onProposal();
+    } catch {
+      note("La connexion a échoué. Vérifiez votre réseau, puis réessayez.", [text]);
+    } finally {
       setThinking(false);
     }
-    if (result.ok) return answer(replyTo(result.interpretation, revision.program), true);
-    const message = FAILURES[result.reason];
-    add({ kind: "message", text: message, suggestions: message.endsWith(SIMPLE_ONLY) ? EXAMPLES : [], byAi: false });
   };
 
+  /** Explique dans la conversation qu'un collègue a changé le programme. */
+  const reportConflict = (current: { number: number; summary: string }, retry: string[]) =>
+    note(
+      `Le programme a été modifié entre-temps (« ${current.summary} »). L'écran affiche maintenant la version ${current.number}. Votre demande n'a pas été appliquée, vous pouvez la renvoyer.`,
+      retry,
+    );
+
   const accept = async (entry: ProposalEntry) => {
-    const { proposal, base, prompt } = entry;
-    if (!canSave) {
-      onRevision({
-        id: crypto.randomUUID(),
-        number: base.number + 1,
-        summary: proposal.summary,
-        prompt,
-        createdAt: new Date().toISOString(),
-        program: proposal.program,
-      });
-      return update(entry.id, { status: "accepted" });
+    setError(null);
+    const result = await commit(entry.proposal.action, entry.prompt);
+    if (result.status === "error") return setError({ entryId: entry.id, message: result.message });
+    if (result.status === "saved") {
+      const { id, number } = result.revision;
+      return update(entry.id, { status: "accepted", saved: { id, number } });
     }
-    update(entry.id, { status: "saving", error: undefined });
-    const result = await acceptChange({
-      projectId,
-      baseRevisionId: base.id,
-      request: proposal.request,
-      prompt,
-    }).catch(() => ({ status: "error" as const, message: "La connexion a échoué. Vérifiez votre réseau, puis réessayez." }));
-    switch (result.status) {
-      case "saved":
-        onRevision(result.revision);
-        return update(entry.id, { status: "accepted" });
-      case "conflict":
-        onRevision(result.revision);
-        update(entry.id, { status: "replaced" });
-        return add({
-          kind: "message",
-          text: `Le programme a été modifié entre-temps : ${result.revision.summary.toLowerCase()}. L'écran affiche maintenant la version ${result.revision.number}. Votre demande n'a pas été appliquée, vous pouvez la renvoyer.`,
-          suggestions: [prompt],
-          byAi: false,
-        });
-      case "error":
-        return update(entry.id, { status: "pending", error: result.message });
-    }
+    update(entry.id, { status: "replaced" });
+    reportConflict(result.revision, [entry.prompt]);
   };
 
   const refuse = (entry: ProposalEntry) => update(entry.id, { status: "refused" });
+  const clear = () => setEntries([]);
 
-  const busy = thinking || entries.some((e) => e.kind === "proposal" && e.status === "saving");
-  return { entries, thinking, busy, send, accept, refuse };
+  const isSaved = savedEntries === entries;
+  return { entries, pending, thinking, busy, error, isSaved, saveFailed, send, accept, refuse, clear, note, reportConflict };
 }
+export type Conversation = ReturnType<typeof useConversation>;

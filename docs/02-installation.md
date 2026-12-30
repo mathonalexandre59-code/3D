@@ -33,7 +33,8 @@ enregistré à ce stade : c'est normal.
 5. Sur GitHub, ouvrez `supabase/migrations/20261230000001_initial_schema.sql`, cliquez sur l'icône
    **Copy raw file**, puis collez le contenu dans l'éditeur.
 6. Cliquez sur **Run**. Le message attendu est **Success. No rows returned**.
-7. Videz l'éditeur et recommencez avec `supabase/migrations/20261230100000_assistant.sql`.
+7. Videz l'éditeur et recommencez avec `supabase/migrations/20261230100000_assistant.sql`, puis avec
+   `supabase/migrations/20261230120000_history_and_conversation.sql`.
 
 Respectez cet ordre et n'exécutez chaque fichier qu'une seule fois. En cas d'erreur, envoyez-moi le
 message exact.

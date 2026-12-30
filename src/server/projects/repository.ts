@@ -1,5 +1,6 @@
+import type { Entry } from "@/domain/assistant";
 import type { Program } from "@/domain/program";
-import type { ProgramRevision, Project } from "@/domain/projects";
+import type { ProgramRevision, Project, RevisionInfo } from "@/domain/projects";
 
 export interface NewProject {
   name: string;
@@ -36,6 +37,17 @@ export interface ProjectRepository {
   delete(id: string): Promise<boolean>;
   /** Ajoute une version au scénario et la rend courante. Les précédentes sont conservées. */
   addRevision(projectId: string, scenarioId: string, revision: NewRevision): Promise<SaveResult>;
+  /**
+   * Annule (vers la version d'origine de `baseRevisionId`) ou rétablit (vers une version
+   * qui en est issue). Rien n'est créé ni effacé.
+   */
+  moveTo(projectId: string, scenarioId: string, baseRevisionId: string, targetRevisionId: string): Promise<SaveResult>;
+  /** Toutes les versions, de la plus récente à la plus ancienne. */
+  history(projectId: string, scenarioId: string): Promise<RevisionInfo[]>;
+  getRevision(projectId: string, scenarioId: string, revisionId: string): Promise<ProgramRevision | null>;
+  /** Conversation de l'utilisateur avec l'assistant, dans ce projet. */
+  getConversation(projectId: string): Promise<Entry[]>;
+  saveConversation(projectId: string, entries: Entry[]): Promise<void>;
   markOpened(id: string): Promise<void>;
   /** Crée le projet de démonstration s'il ne l'a jamais été. */
   seedDemo(demo: NewProject): Promise<void>;

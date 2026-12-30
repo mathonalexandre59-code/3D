@@ -2,7 +2,7 @@
 
 import { clsx } from "clsx";
 import { CircleCheck } from "lucide-react";
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import { ChartTooltip, Swatch } from "@/components/charts/swatch";
 import { TypologyBar } from "@/components/charts/typology-bar";
 import { TYPOLOGY_COLORS } from "@/components/typology-colors";
@@ -20,12 +20,16 @@ import {
   type ProgramMetrics,
   type RuleWarning,
 } from "@/domain/program";
+import { HistoryList } from "./history-list";
 
 interface DataPanelProps {
   layout: BuildingLayout;
   metrics: ProgramMetrics;
   lockedTotalUnits: number | null;
   warnings: RuleWarning[];
+  /** Rappel affiché quand les chiffres ne sont pas ceux du programme actuel. */
+  previewNotice: string | null;
+  history: ComponentProps<typeof HistoryList>;
   activeFloor: number | null;
   selectedUnitId: string | null;
   onSelectFloor: (floor: number | null) => void;
@@ -33,7 +37,7 @@ interface DataPanelProps {
 }
 
 export function DataPanel(props: DataPanelProps) {
-  const [tab, setTab] = useState<"summary" | "units">("summary");
+  const [tab, setTab] = useState<"summary" | "units" | "history">("summary");
   return (
     <div className="flex h-full flex-col">
       <div className="flex gap-1 border-b border-line px-4 pt-3" role="tablist" aria-label="Données du projet">
@@ -41,6 +45,7 @@ export function DataPanel(props: DataPanelProps) {
           [
             ["summary", "Synthèse"],
             ["units", "Logements"],
+            ["history", "Historique"],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -61,7 +66,14 @@ export function DataPanel(props: DataPanelProps) {
         ))}
       </div>
       <div id={`panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`} className="min-h-0 flex-1 overflow-y-auto">
-        {tab === "summary" ? <Summary {...props} /> : <UnitList {...props} />}
+        {props.previewNotice && tab !== "history" && (
+          <p role="status" className="sticky top-0 z-20 border-b border-line bg-tint px-5 py-2.5 text-sm font-medium text-navy">
+            {props.previewNotice}
+          </p>
+        )}
+        {tab === "summary" && <Summary {...props} />}
+        {tab === "units" && <UnitList {...props} />}
+        {tab === "history" && <HistoryList {...props.history} />}
       </div>
     </div>
   );

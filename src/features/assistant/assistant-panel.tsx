@@ -1,9 +1,9 @@
-import { ChevronRight, SendHorizontal } from "lucide-react";
+import { ChevronRight, SendHorizontal, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { MAX_MESSAGE_LENGTH } from "@/domain/assistant";
-import type { ProgramRevision, Project } from "@/domain/projects";
+import { ComparisonRows } from "./comparison-table";
 import { ProposalCard } from "./proposal-card";
-import { EXAMPLES, useConversation } from "./use-conversation";
+import { EXAMPLES, type Conversation } from "./use-conversation";
 
 function Suggestions({ items, disabled, onChoose }: { items: string[]; disabled: boolean; onChoose: (text: string) => void }) {
   return (
@@ -27,25 +27,21 @@ function Suggestions({ items, disabled, onChoose }: { items: string[]; disabled:
 
 /** La conversation : l'utilisateur demande, le moteur propose, l'utilisateur valide. */
 export function AssistantPanel({
-  project,
-  revision,
-  aiEnabled,
+  brief,
+  conversation,
+  activeRevisionIds,
   canSave,
-  onRevision,
+  onShowModel,
 }: {
-  project: Project;
-  revision: ProgramRevision;
-  aiEnabled: boolean;
+  brief: string;
+  conversation: Conversation;
+  /** Les versions qui n'ont pas été annulées. */
+  activeRevisionIds: ReadonlySet<string>;
   canSave: boolean;
-  onRevision: (revision: ProgramRevision) => void;
+  onShowModel: () => void;
 }) {
-  const { entries, thinking, busy, send, accept, refuse } = useConversation({
-    projectId: project.id,
-    revision,
-    aiEnabled,
-    canSave,
-    onRevision,
-  });
+  const { entries, pending, thinking, busy, error, isSaved, saveFailed, send, accept, refuse, clear } = conversation;
+  const [clearing, setClearing] = useState(false);
   const [text, setText] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
@@ -66,13 +62,48 @@ export function AssistantPanel({
 
   return (
     <div className="flex h-full flex-col">
-      <h2 className="font-display border-b border-line px-5 py-4 text-base font-semibold">Assistant</h2>
+      <div className="flex h-14 shrink-0 items-center gap-1 border-b border-line pr-2 pl-5">
+        <h2 className="font-display mr-auto text-base font-semibold">Assistant</h2>
+        {entries.length > 0 &&
+          (clearing ? (
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  clear();
+                  setClearing(false);
+                }}
+                className="rounded-lg px-2.5 py-2 text-sm font-semibold text-danger hover:bg-danger-tint disabled:opacity-50"
+              >
+                Effacer
+              </button>
+              <button
+                type="button"
+                onClick={() => setClearing(false)}
+                className="rounded-lg px-2.5 py-2 text-sm font-semibold text-ink-soft hover:bg-canvas"
+              >
+                Garder
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setClearing(true)}
+              aria-label="Effacer la conversation"
+              title="Effacer la conversation (les versions du programme sont conservées)"
+              className="grid size-9 place-items-center rounded-lg text-ink-muted transition-colors hover:bg-canvas hover:text-ink"
+            >
+              <Trash2 className="size-4" aria-hidden />
+            </button>
+          ))}
+      </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 text-sm leading-relaxed">
-        {project.brief && (
+        {brief && (
           <details className="mb-4 rounded-lg border border-line px-3 py-2">
             <summary className="font-medium">Brief du projet</summary>
-            <p className="mt-2 whitespace-pre-line text-ink-soft">{project.brief}</p>
+            <p className="mt-2 whitespace-pre-line text-ink-soft">{brief}</p>
           </details>
         )}
         <p className="text-ink-soft">
@@ -81,7 +112,7 @@ export function AssistantPanel({
         </p>
         {entries.length === 0 && <Suggestions items={EXAMPLES} disabled={busy} onChoose={submit} />}
 
-        <div ref={log} role="log" aria-label="Conversation" className="mt-5 space-y-4 *:scroll-my-4">
+        <div ref={log} role="log" aria-label="Conversation" data-saved={isSaved} className="mt-5 space-y-4 *:scroll-my-4">
           {entries.map((entry) => {
             if (entry.kind === "user") {
               return (
@@ -95,6 +126,11 @@ export function AssistantPanel({
                 {entry.kind === "message" ? (
                   <>
                     <p className="break-words whitespace-pre-line">{entry.text}</p>
+                    {entry.table && (
+                      <div className="mt-3 rounded-xl border border-line">
+                        <ComparisonRows caption={`${entry.table.before} et ${entry.table.after}`} showHeader {...entry.table} />
+                      </div>
+                    )}
                     {entry.suggestions.length > 0 && entry === last && (
                       <Suggestions items={entry.suggestions} disabled={busy} onChoose={submit} />
                     )}
@@ -102,8 +138,13 @@ export function AssistantPanel({
                 ) : (
                   <ProposalCard
                     entry={entry}
+                    open={entry === pending}
+                    saving={entry === pending && busy && !thinking}
+                    undone={entry.saved !== null && !activeRevisionIds.has(entry.saved.id)}
                     canSave={canSave}
                     disabled={busy}
+                    error={error?.entryId === entry.id ? error.message : undefined}
+                    onShowModel={onShowModel}
                     onAccept={() => void accept(entry)}
                     onRefuse={() => refuse(entry)}
                     onEdit={() => {
@@ -117,6 +158,11 @@ export function AssistantPanel({
             );
           })}
           {thinking && <p className="animate-pulse text-ink-muted">Analyse de votre demande…</p>}
+          {saveFailed && (
+            <p className="text-xs text-ink-muted">
+              La conversation n&apos;a pas pu être enregistrée. Les versions du programme, elles, le sont.
+            </p>
+          )}
         </div>
       </div>
 

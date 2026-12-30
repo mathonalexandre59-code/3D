@@ -2,21 +2,24 @@ import "server-only";
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
+import { parseEntries, type Entry } from "@/domain/assistant";
 import { programSchema } from "@/domain/program";
-import type { ProgramRevision, Project } from "@/domain/projects";
+import { toInfo, type ProgramRevision, type Project } from "@/domain/projects";
 import type { NewProject, NewRevision, ProjectRepository, SaveResult } from "./repository";
 
-const revisionSchema: z.ZodType<ProgramRevision> = z.object({
+const revisionSchema = z.object({
   id: z.uuid(),
   number: z.number().int(),
+  // Absent des fichiers créés avant l'historique : complété à la lecture.
+  parentId: z.uuid().nullable().optional(),
   summary: z.string(),
   prompt: z.string().nullable().default(null),
   createdAt: z.string(),
   program: programSchema,
 });
 
-/** Le contenu d'un fichier : le projet et ses versions précédentes, de la plus ancienne à la plus récente. */
-const recordSchema = z.object({
+/** Le contenu d'un fichier : le projet, ses autres versions et la conversation. */
+const fileSchema = z.object({
   id: z.uuid(),
   name: z.string(),
   city: z.string(),
@@ -32,6 +35,20 @@ const recordSchema = z.object({
     revision: revisionSchema,
   }),
   history: z.array(revisionSchema).default([]),
+  conversation: z.unknown().default([]).transform(parseEntries),
+});
+
+const recordSchema = fileSchema.transform(({ mainScenario, history, ...project }) => {
+  const all = [mainScenario.revision, ...history];
+  const complete = ({ parentId, ...revision }: (typeof all)[number]): ProgramRevision => ({
+    ...revision,
+    parentId: parentId === undefined ? (all.find((r) => r.number === revision.number - 1)?.id ?? null) : parentId,
+  });
+  return {
+    ...project,
+    mainScenario: { ...mainScenario, revision: complete(mainScenario.revision) },
+    history: history.map(complete),
+  };
 });
 type ProjectRecord = z.infer<typeof recordSchema>;
 
@@ -53,7 +70,7 @@ export function newProjectRecord(
       id: createId(),
       name: "Programme initial",
       isMain: true,
-      revision: { id: createId(), number: 1, summary: "Création du projet", prompt: null, createdAt: now, program },
+      revision: { id: createId(), number: 1, parentId: null, summary: "Création du projet", prompt: null, createdAt: now, program },
     },
   };
 }
@@ -98,7 +115,7 @@ export class LocalProjectRepository implements ProjectRepository {
   async get(id: string): Promise<Project | null> {
     const record = await this.read(id);
     if (!record) return null;
-    const { history: _history, ...project } = record;
+    const { history: _history, conversation: _conversation, ...project } = record;
     return project;
   }
 
@@ -111,7 +128,7 @@ export class LocalProjectRepository implements ProjectRepository {
 
   async create(input: NewProject) {
     const project = newProjectRecord(input);
-    await this.save({ ...project, history: [] });
+    await this.save({ ...project, history: [], conversation: [] });
     return project.id;
   }
 
@@ -121,22 +138,67 @@ export class LocalProjectRepository implements ProjectRepository {
     return true;
   }
 
-  addRevision(projectId: string, scenarioId: string, input: NewRevision) {
+  /** Change la version courante, si c'est toujours `baseRevisionId`. L'ancienne rejoint l'historique. */
+  private changeRevision(
+    projectId: string,
+    scenarioId: string,
+    baseRevisionId: string,
+    choose: (current: ProgramRevision, others: ProgramRevision[], now: string) => ProgramRevision | undefined,
+  ) {
     return inOrder(this.file(projectId), async (): Promise<SaveResult> => {
       const record = await this.read(projectId);
       if (record?.mainScenario.id !== scenarioId) return { status: "forbidden" };
-      const { baseRevisionId, ...content } = input;
       const current = record.mainScenario.revision;
-      if (current.id !== baseRevisionId) return { status: "conflict" };
       const now = new Date().toISOString();
-      const revision = { id: crypto.randomUUID(), number: current.number + 1, createdAt: now, ...content };
+      const revision = current.id === baseRevisionId ? choose(current, record.history, now) : undefined;
+      if (!revision) return { status: "conflict" };
       await this.save({
         ...record,
         updatedAt: now,
         mainScenario: { ...record.mainScenario, revision },
-        history: [...record.history, current],
+        history: [...record.history, current].filter((r) => r.id !== revision.id),
       });
       return { status: "saved", revision };
+    });
+  }
+
+  addRevision(projectId: string, scenarioId: string, { baseRevisionId, ...content }: NewRevision) {
+    return this.changeRevision(projectId, scenarioId, baseRevisionId, (current, others, now) => ({
+      id: crypto.randomUUID(),
+      number: Math.max(...[current, ...others].map((r) => r.number)) + 1,
+      parentId: current.id,
+      createdAt: now,
+      ...content,
+    }));
+  }
+
+  moveTo(projectId: string, scenarioId: string, baseRevisionId: string, targetRevisionId: string) {
+    return this.changeRevision(projectId, scenarioId, baseRevisionId, (current, others) =>
+      others.find((r) => r.id === targetRevisionId && (r.id === current.parentId || r.parentId === current.id)),
+    );
+  }
+
+  private async revisions(projectId: string, scenarioId: string): Promise<ProgramRevision[]> {
+    const record = await this.read(projectId);
+    return record?.mainScenario.id === scenarioId ? [record.mainScenario.revision, ...record.history] : [];
+  }
+
+  async history(projectId: string, scenarioId: string) {
+    return (await this.revisions(projectId, scenarioId)).map(toInfo).sort((a, b) => b.number - a.number);
+  }
+
+  async getRevision(projectId: string, scenarioId: string, revisionId: string) {
+    return (await this.revisions(projectId, scenarioId)).find((r) => r.id === revisionId) ?? null;
+  }
+
+  async getConversation(projectId: string) {
+    return (await this.read(projectId))?.conversation ?? [];
+  }
+
+  saveConversation(projectId: string, conversation: Entry[]) {
+    return inOrder(this.file(projectId), async () => {
+      const record = await this.read(projectId);
+      if (record) await this.save({ ...record, conversation });
     });
   }
 

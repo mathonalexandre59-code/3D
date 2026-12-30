@@ -25,8 +25,6 @@ export type Query = z.infer<typeof querySchema>;
 /** Sujets que l'application ne traite pas encore. Elle le dit au lieu d'improviser. */
 export const UNSUPPORTED_TOPICS = [
   "variants",
-  "compare_versions",
-  "undo",
   "single_unit",
   "regulation",
   "market",
@@ -50,6 +48,14 @@ export const interpretationSchema = z.union([
     /** Demandes complètes que l'utilisateur peut choisir d'un clic. */
     suggestions: z.array(z.string().min(1).max(120)).max(3),
   }),
+  z.object({
+    kind: z.literal("history"),
+    /** undo : annuler · redo : rétablir · restore : revenir à une version · list : lister. */
+    action: z.enum(["undo", "redo", "restore", "compare", "list"]),
+    /** restore : la version voulue. compare : une version (face à l'actuelle) ou deux ; vide = la dernière modification. */
+    versions: z.array(z.number().int().min(1).max(99_999)).max(2),
+  }),
   z.object({ kind: z.literal("unsupported"), topic: z.enum(UNSUPPORTED_TOPICS) }),
 ]);
 export type Interpretation = z.infer<typeof interpretationSchema>;
+export type HistoryCommand = Extract<Interpretation, { kind: "history" }>;

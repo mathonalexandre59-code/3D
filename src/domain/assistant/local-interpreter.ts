@@ -9,6 +9,7 @@ import {
   type Typology,
 } from "../program";
 import type { Interpretation } from "./interpretation";
+import { interpretHistory } from "./local-history";
 import { interpretQuestion } from "./local-questions";
 import { normalize } from "./normalize";
 
@@ -22,7 +23,11 @@ import { normalize } from "./normalize";
 export function interpretLocally(text: string, program: Program): Interpretation | null {
   const sentence = normalize(text);
   const metrics = computeMetrics(program);
-  return interpretChange(sentence, metrics) ?? interpretQuestion(sentence, metrics);
+  return (
+    interpretChange(sentence, metrics) ??
+    interpretHistory(sentence.replace(OPENING, "")) ??
+    interpretQuestion(sentence, metrics)
+  );
 }
 
 // ─────────────────── Vocabulaire (texte déjà normalisé) ───────────────────

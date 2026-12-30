@@ -27,6 +27,18 @@ export default async function ProjectPage({ params }: PageProps<"/projets/[id]">
   after(() =>
     repository.markOpened(id).catch((e) => console.error("[projets] ouverture non enregistrée :", e)),
   );
-  const { mode } = await requireSession();
-  return <Workspace project={project} aiEnabled={aiConfig() !== null} canSave={mode !== "demo"} />;
+  const [{ mode }, history, conversation] = await Promise.all([
+    requireSession(),
+    repository.history(id, project.mainScenario.id),
+    repository.getConversation(id),
+  ]);
+  return (
+    <Workspace
+      project={project}
+      history={history}
+      conversation={conversation}
+      aiEnabled={aiConfig() !== null}
+      canSave={mode !== "demo"}
+    />
+  );
 }

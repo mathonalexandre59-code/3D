@@ -1,50 +1,40 @@
 import { clsx } from "clsx";
-import { ArrowRight, Check, X } from "lucide-react";
-import { Swatch } from "@/components/charts/swatch";
+import { Box, Check, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
-import { comparePrograms, type ComparisonRow } from "@/domain/changes";
-import {
-  TYPOLOGIES,
-  checkProgram,
-  computeMetrics,
-  formatArea,
-  formatEuros,
-  formatNumber,
-  plural,
-} from "@/domain/program";
-import type { ProposalEntry } from "./use-conversation";
-
-const FORMATS: Record<ComparisonRow["unit"], (value: number) => string> = {
-  count: formatNumber,
-  area: formatArea,
-  euro: formatEuros,
-};
-const show = (row: ComparisonRow, value: number | null) => (value === null ? "–" : FORMATS[row.unit](value));
+import type { ProposalEntry } from "@/domain/assistant";
+import { plural } from "@/domain/program";
+import { ComparisonRows } from "./comparison-table";
 
 /** Une modification proposée : ce qui change, puis accepter, modifier ou refuser. */
 export function ProposalCard({
   entry,
+  open,
+  saving,
+  undone,
   canSave,
   disabled,
+  error,
   onAccept,
   onRefuse,
   onEdit,
+  onShowModel,
 }: {
   entry: ProposalEntry;
+  /** Vrai si la proposition peut encore être acceptée. */
+  open: boolean;
+  saving: boolean;
+  /** Acceptée, puis annulée depuis. */
+  undone: boolean;
   canSave: boolean;
   disabled: boolean;
+  error?: string;
   onAccept: () => void;
   onRefuse: () => void;
   onEdit: () => void;
+  onShowModel: () => void;
 }) {
-  const { proposal, base, status, error } = entry;
-  const rows = comparePrograms(base.program, proposal.program).filter((row) => row.before !== row.after);
-  const known = new Set(checkProgram(computeMetrics(base.program)).map((w) => w.message));
-  const newWarnings = checkProgram(computeMetrics(proposal.program)).filter((w) => !known.has(w.message));
-  const total = proposal.program.units.length;
-  const open = status === "pending" || status === "saving";
-
+  const { proposal } = entry;
   return (
     <section
       aria-label="Proposition de modification"
@@ -52,52 +42,23 @@ export function ProposalCard({
     >
       <div className="px-4 pt-3.5 pb-3">
         <h3 className="font-semibold">{proposal.summary}</h3>
-        {total === base.program.units.length && (
-          <p className="mt-0.5 text-xs text-ink-muted">Toujours {plural(total, "logement")}</p>
+        {proposal.keptTotal !== null && (
+          <p className="mt-0.5 text-xs text-ink-muted">Toujours {plural(proposal.keptTotal, "logement")}</p>
         )}
       </div>
 
-      {rows.length > 0 && (
-        <table className="w-full border-t border-line text-sm tabular-nums">
-          <caption className="sr-only">Avant et après la modification</caption>
-          <thead className="sr-only">
-            <tr>
-              <th scope="col">Donnée</th>
-              <th scope="col">Avant</th>
-              <th scope="col">Après</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => {
-              const typology = TYPOLOGIES.find((t) => t === row.key);
-              return (
-                <tr key={row.key} className="border-b border-line last:border-b-0">
-                  <th scope="row" className="py-2 pr-2 pl-4 text-left font-normal text-ink-soft">
-                    <span className="flex items-center gap-2">
-                      {typology && <Swatch typology={typology} />}
-                      {row.label}
-                    </span>
-                  </th>
-                  <td className="py-2 text-right whitespace-nowrap text-ink-muted">{show(row, row.before)}</td>
-                  <td className="py-2 pr-4 pl-1.5 text-right font-semibold whitespace-nowrap">
-                    <ArrowRight className="mr-1.5 inline size-3 text-ink-muted" aria-hidden />
-                    {show(row, row.after)}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      )}
+      <div className="border-t border-line">
+        <ComparisonRows caption="Avant et après la modification" rows={proposal.rows} />
+      </div>
 
-      {(proposal.notes.length > 0 || newWarnings.length > 0) && open && (
+      {(proposal.notes.length > 0 || proposal.warnings.length > 0) && open && (
         <div className="space-y-2 border-t border-line p-3">
           {proposal.notes.map((note) => (
             <Notice key={note}>{note}</Notice>
           ))}
-          {newWarnings.map(({ message }) => (
-            <Notice key={message} tone="warning">
-              {message}
+          {proposal.warnings.map((warning) => (
+            <Notice key={warning} tone="warning">
+              {warning}
             </Notice>
           ))}
         </div>
@@ -111,9 +72,14 @@ export function ProposalCard({
         )}
         {open ? (
           <div className="grid grid-cols-2 gap-2">
+            {/* Sur grand écran, la maquette est déjà visible à côté. */}
+            <Button variant="secondary" className="col-span-2 lg:hidden" onClick={onShowModel}>
+              <Box className="size-4" aria-hidden />
+              Voir sur la maquette
+            </Button>
             <Button className="col-span-2" disabled={disabled} onClick={onAccept}>
               <Check className="size-4" aria-hidden />
-              {status === "saving" ? "Enregistrement…" : "Accepter"}
+              {saving ? "Enregistrement…" : "Accepter"}
             </Button>
             <Button variant="secondary" disabled={disabled} onClick={onEdit}>
               Modifier
@@ -124,22 +90,34 @@ export function ProposalCard({
           </div>
         ) : (
           <p className="flex items-center gap-2 px-1 text-sm text-ink-soft">
-            {status === "accepted" && (
-              <>
-                <Check className="size-4 text-good" aria-hidden />
-                {canSave ? `Acceptée, version ${base.number + 1} enregistrée` : "Appliquée à l'écran, sans enregistrement"}
-              </>
-            )}
-            {status === "refused" && (
-              <>
-                <X className="size-4" aria-hidden />
-                Refusée, rien n&apos;a changé
-              </>
-            )}
-            {status === "replaced" && "Non appliquée, remplacée par la suite"}
+            <Outcome entry={entry} undone={undone} canSave={canSave} />
           </p>
         )}
       </div>
     </section>
+  );
+}
+
+function Outcome({ entry, undone, canSave }: { entry: ProposalEntry; undone: boolean; canSave: boolean }) {
+  if (entry.status === "refused") {
+    return (
+      <>
+        <X className="size-4" aria-hidden />
+        Refusée, rien n&apos;a changé
+      </>
+    );
+  }
+  if (entry.status !== "accepted") return "Non appliquée, le programme ou la demande a changé depuis";
+  const version = entry.saved ? `version ${entry.saved.number}` : "nouvelle version";
+  if (undone) return `Acceptée (${version}), puis annulée`;
+  return (
+    <>
+      <Check className="size-4 text-good" aria-hidden />
+      {entry.proposal.action.type === "move"
+        ? `Acceptée, ${version} rétablie`
+        : canSave
+          ? `Acceptée, ${version} enregistrée`
+          : "Appliquée à l'écran, sans enregistrement"}
+    </>
   );
 }

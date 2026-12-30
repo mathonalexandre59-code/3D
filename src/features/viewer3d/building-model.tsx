@@ -11,7 +11,7 @@ import { InstancedBoxes } from "./instanced-boxes";
 const WHITE = "#f6f8fa";
 const GLASS = "#33475f";
 
-/** Les niveaux situés sous l'étage étudié sont éclaircis pour passer au second plan. */
+/** Couleur éclaircie, pour ce qui passe au second plan : étages inférieurs, logements inchangés. */
 const faded = (color: string) => `#${new Color(color).lerp(new Color("#e8edf3"), 0.72).getHexString()}`;
 
 const UnitVolume = memo(function UnitVolume({
@@ -64,6 +64,7 @@ const Floor = memo(function Floor({
   layout,
   floor,
   muted,
+  highlightedUnitIds,
   selectedUnitId,
   hoveredUnitId,
   onSelectUnit,
@@ -72,6 +73,7 @@ const Floor = memo(function Floor({
   layout: BuildingLayout;
   floor: number;
   muted: boolean;
+  highlightedUnitIds: ReadonlySet<string> | null;
   /** `null` si le logement concerné est à un autre niveau : évite de redessiner celui-ci. */
   selectedUnitId: string | null;
   hoveredUnitId: string | null;
@@ -87,7 +89,7 @@ const Floor = memo(function Floor({
         <UnitVolume
           key={unit.unitId}
           unit={unit}
-          muted={muted}
+          muted={muted || (highlightedUnitIds !== null && !highlightedUnitIds.has(unit.unitId))}
           selected={unit.unitId === selectedUnitId}
           hovered={unit.unitId === hoveredUnitId}
           onSelect={onSelectUnit}
@@ -151,6 +153,8 @@ export interface BuildingModelProps {
   hiddenFloors: ReadonlySet<number>;
   /** Étage étudié : ceux du dessus sont retirés, ceux du dessous éclaircis. */
   activeFloor: number | null;
+  /** Si renseigné, tous les autres logements sont éclaircis. */
+  highlightedUnitIds: ReadonlySet<string> | null;
   selectedUnitId: string | null;
   onSelectUnit: (unitId: string) => void;
 }
@@ -178,6 +182,7 @@ export function BuildingModel(
             layout={layout}
             floor={floor}
             muted={activeFloor !== null && floor < activeFloor}
+            highlightedUnitIds={props.highlightedUnitIds}
             selectedUnitId={ifOnFloor(selectedUnitId, floor)}
             hoveredUnitId={ifOnFloor(hoveredUnitId, floor)}
             onSelectUnit={props.onSelectUnit}

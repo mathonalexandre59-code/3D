@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { DEMO_REQUEST, expectMix, send } from "./assistant";
+import { DEMO_REQUEST, expectMix, send, waitForSave } from "./assistant";
 
 const password = "un-mot-de-passe-de-test";
 
@@ -61,8 +61,14 @@ test("modifier le programme par conversation, puis suivre la consommation de l'I
   await send(page, DEMO_REQUEST);
   await page.getByRole("button", { name: "Accepter" }).click();
   await expect(page.getByRole("log")).toContainText("version 2 enregistrée");
+  await page.getByRole("button", { name: "Annuler la dernière modification" }).click();
+  await expect(page.getByRole("banner")).toContainText("Version 1");
+  await page.getByRole("button", { name: "Rétablir la modification annulée" }).click();
+  await expect(page.getByRole("log")).toContainText("Modification rétablie");
+  await waitForSave(page);
   await page.reload();
   await expectMix(page, { T2: 5, T3: 25, T4: 10 });
+  await expect(page.getByRole("log")).toContainText("Modification rétablie");
 
   await send(page, "Remplace la moitié des T2 par des T3");
   await page.getByRole("button", { name: "Accepter" }).click();

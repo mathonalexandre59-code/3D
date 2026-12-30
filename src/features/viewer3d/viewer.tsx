@@ -52,11 +52,15 @@ function CameraRig({
   const aspect = useThree((s) => s.size.width / Math.max(s.size.height, 1));
   const view = useRef<CameraView>("perspective");
   const isFirst = useRef(true);
+  /** Vrai dès que l'utilisateur a choisi son propre point de vue. */
+  const moved = useRef(false);
+  const framedFloor = useRef(activeFloor);
   const { width, depth, height } = layout.size;
 
   const show = useCallback(
     (next: CameraView) => {
       view.current = next;
+      moved.current = false;
       const visibleHeight =
         activeFloor === null ? height : (activeFloor + 1) * GEOMETRY.floorHeight;
       const direction =
@@ -78,8 +82,13 @@ function CameraRig({
     [activeFloor, aspect, camera, depth, height, width],
   );
 
-  // Recadre au démarrage, au redimensionnement et quand le bâtiment change de taille.
-  useEffect(() => show(view.current), [show]);
+  // Recadre au démarrage, quand l'étage étudié change, et quand le bâtiment ou l'écran change
+  // de taille ; dans ce dernier cas, sauf si l'utilisateur a choisi son point de vue.
+  useEffect(() => {
+    const sameFloor = framedFloor.current === activeFloor;
+    framedFloor.current = activeFloor;
+    if (!(moved.current && sameFloor)) show(view.current);
+  }, [show, activeFloor]);
 
   useImperativeHandle(
     ref,
@@ -87,6 +96,7 @@ function CameraRig({
       show,
       zoom: (direction) => {
         const c = controls.current;
+        moved.current = true;
         if (c) void c.dolly(c.distance * (direction === "in" ? 0.22 : -0.28), true);
       },
     }),
@@ -97,6 +107,9 @@ function CameraRig({
     <CameraControls
       ref={controls}
       makeDefault
+      onControl={() => {
+        moved.current = true;
+      }}
       minDistance={8}
       maxDistance={Math.max(width, depth, height) * 5 + 40}
       maxPolarAngle={Math.PI / 2 - 0.02}
@@ -110,6 +123,7 @@ function buildingLabels(
   layout: BuildingLayout,
   activeFloor: number | null,
   bubbleUnitId: string | null,
+  highlightedUnitIds: ReadonlySet<string> | null,
 ): Label[] {
   const top = (floor: number) => floorBase(floor) + SLAB + WALL_HEIGHT;
   const labels = layout.units
@@ -120,7 +134,10 @@ function buildingLabels(
       content: (
         <span
           className="block text-center text-[11px] leading-tight font-semibold whitespace-nowrap select-none"
-          style={{ color: TYPOLOGY_COLORS[unit.typology].text }}
+          // Sur un logement éclairci, seul un texte foncé reste lisible.
+          style={{
+            color: !highlightedUnitIds || highlightedUnitIds.has(unit.unitId) ? TYPOLOGY_COLORS[unit.typology].text : "#42526a",
+          }}
         >
           {unit.typology}
           <span className="block text-[10px] font-normal">{formatArea(unit.area)}</span>
@@ -147,7 +164,7 @@ export default function Viewer({
   onClearSelection,
   ...model
 }: BuildingModelProps & { ref?: Ref<ViewerHandle>; onClearSelection: () => void }) {
-  const { layout, activeFloor } = model;
+  const { layout, activeFloor, highlightedUnitIds } = model;
   const { width, depth, height } = layout.size;
   const reach = Math.hypot(width, depth, height) / 2 + 14;
   const [hoveredUnitId, setHoveredUnitId] = useState<string | null>(null);
@@ -155,8 +172,8 @@ export default function Viewer({
   // Le logement sélectionné a déjà sa fiche : pas de bulle en double.
   const bubbleUnitId = hoveredUnitId === model.selectedUnitId ? null : hoveredUnitId;
   const labels = useMemo(
-    () => buildingLabels(layout, activeFloor, bubbleUnitId),
-    [layout, activeFloor, bubbleUnitId],
+    () => buildingLabels(layout, activeFloor, bubbleUnitId, highlightedUnitIds),
+    [layout, activeFloor, bubbleUnitId, highlightedUnitIds],
   );
 
   return (

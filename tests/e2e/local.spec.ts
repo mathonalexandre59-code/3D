@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { DEMO_REQUEST, dataPanel, expectMix, send } from "./assistant";
+import { DEMO_REQUEST, dataPanel, expectMix, proposalBar, send, waitForSave } from "./assistant";
 
 async function openHorizon(page: Page) {
   await page.goto("/");
@@ -138,11 +138,20 @@ test.describe("assistant", () => {
     await expect(card).toContainText("5 T2 en moins, 5 T3 en plus");
     await expect(card).toContainText("Toujours 40 logements");
     await expect(card.getByRole("row", { name: /Surface habitable/ })).toContainText(/2\s590 m².*2\s680 m²/);
-    // Rien ne change avant l'accord.
+    // Aperçu : la maquette et les chiffres montrent la proposition, et le disent.
+    await expect(proposalBar(page)).toContainText(/Logements : \d+ modifiés/);
+    await expect(dataPanel(page)).toContainText("Chiffres de la proposition. Rien n'est encore enregistré.");
+    await expectMix(page, { T2: 5, T3: 25, T4: 10 });
+    await expect(t2Labels).toHaveCount(2);
+    // On revient d'un clic au programme actuel, qui n'a pas changé.
+    await proposalBar(page).getByRole("button", { name: "Actuel" }).click();
     await expectMix(page, { T2: 10, T3: 20, T4: 10 });
+    await expect(t2Labels).toHaveCount(4);
+    await expect(page.getByRole("banner")).toContainText("Version 1");
 
     await card.getByRole("button", { name: "Accepter" }).click();
     await expect(card).toContainText("version 2 enregistrée");
+    await expect(proposalBar(page)).toBeHidden();
     await expectMix(page, { T2: 5, T3: 25, T4: 10 });
     await expect(dataPanel(page).getByRole("definition").first()).toHaveText("40");
     await expect(dataPanel(page)).toContainText(/2\s680 m²/);
@@ -150,9 +159,120 @@ test.describe("assistant", () => {
     // La maquette suit : 5 T2 sur 3 niveaux, donc 1 ou 2 au R+1.
     await expect(t2Labels).toHaveCount(2);
 
+    // Annuler : tout revient, sans rien effacer. Rétablir : tout est là.
+    await page.getByRole("button", { name: "Annuler la dernière modification" }).click();
+    await expect(page.getByRole("banner")).toContainText("Version 1");
+    await expectMix(page, { T2: 10, T3: 20, T4: 10 });
+    await expect(t2Labels).toHaveCount(4);
+    await expect(card).toContainText("puis annulée");
+    await page.reload();
+    await expectMix(page, { T2: 10, T3: 20, T4: 10 });
+    await page.getByRole("button", { name: "Rétablir la modification annulée" }).click();
+    await expect(page.getByRole("banner")).toContainText("Version 2");
+
     await page.reload();
     await expectMix(page, { T2: 5, T3: 25, T4: 10 });
     expect(errors).toEqual([]);
+  });
+
+  test("une proposition non validée ne change rien, même après rechargement", async ({ page }) => {
+    await createHorizonCopy(page);
+    const log = page.getByRole("log", { name: "Conversation" });
+    await send(page, "Ajoute 3 T4");
+    await expectMix(page, { T2: 10, T3: 20, T4: 13 });
+    await waitForSave(page);
+    await page.reload();
+    await expectMix(page, { T2: 10, T3: 20, T4: 10 });
+    // La conversation est conservée et la proposition peut toujours être acceptée.
+    await expect(log).toContainText("Ajoute 3 T4");
+    await proposalBar(page).getByRole("button", { name: "Proposition" }).click();
+    await expectMix(page, { T2: 10, T3: 20, T4: 13 });
+    await log.getByRole("button", { name: "Accepter" }).click();
+    await expect(page.getByRole("banner")).toContainText("Version 2");
+
+    // Par le bouton « Précédent » du navigateur aussi, l'écran est à jour.
+    await expect(log).toContainText("version 2 enregistrée");
+    await waitForSave(page);
+    await page.getByRole("link", { name: "Retour aux projets" }).click();
+    await expect(page.getByRole("heading", { name: "Projets", exact: true })).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole("banner")).toContainText("Version 2");
+    await expect(log).toContainText("version 2 enregistrée");
+
+    await page.getByRole("button", { name: "Effacer la conversation" }).click();
+    await page.getByRole("button", { name: "Effacer", exact: true }).click();
+    await waitForSave(page);
+    await page.reload();
+    await expect(page.getByRole("banner")).toContainText("Version 2");
+    await expect(log).not.toContainText("Ajoute 3 T4");
+  });
+
+  test("l'historique se consulte, se compare et se restaure", async ({ page }) => {
+    await createHorizonCopy(page);
+    const log = page.getByRole("log", { name: "Conversation" });
+    for (const [i, text] of ["Remplace 5 T2 par 5 T3", "Ajoute 3 T4"].entries()) {
+      await send(page, text);
+      await log.getByRole("button", { name: "Accepter" }).click();
+      await expect(log).toContainText(`version ${i + 2} enregistrée`);
+    }
+
+    await waitForSave(page);
+    await page.reload(); // Les anciennes versions seront relues depuis le serveur.
+
+    // Consulter la première version ne change rien.
+    await page.getByRole("tab", { name: "Historique" }).click();
+    const versions = page.getByRole("list", { name: "Versions du programme" }).getByRole("button");
+    await expect(versions).toHaveCount(3);
+    await expect(versions.first()).toContainText(/Version 3.*Actuelle.*3 T4 en plus.*Ajoute 3 T4/);
+    await versions.last().click();
+    const bar = page.getByRole("region", { name: "Version consultée" });
+    await expect(bar).toContainText("Version 1");
+    await page.getByRole("tab", { name: "Synthèse" }).click();
+    await expect(dataPanel(page)).toContainText("Chiffres de la version 1. La version actuelle est la 3.");
+    await expectMix(page, { T2: 10, T3: 20, T4: 10 });
+    await expect(page.getByRole("banner")).toContainText("Version 3");
+    await bar.getByRole("button", { name: "Fermer la consultation" }).click();
+    await expectMix(page, { T2: 5, T3: 25, T4: 13 });
+
+    await send(page, "Compare les versions 1 et 3");
+    const table = log.getByRole("table", { name: "Version 1 et Version 3" });
+    await expect(table.getByRole("row", { name: /^T2/ })).toContainText(/10.*5/);
+
+    // Annuler par la conversation reste une proposition à valider.
+    await send(page, "Annule la dernière modification");
+    const card = log.getByRole("region", { name: "Proposition de modification" }).last();
+    await expect(card).toContainText("Retour à la version 2");
+    await expectMix(page, { T2: 5, T3: 25, T4: 10 });
+    await expect(page.getByRole("banner")).toContainText("Version 3");
+    await card.getByRole("button", { name: "Accepter" }).click();
+    await expect(page.getByRole("banner")).toContainText("Version 2");
+
+    // Une nouvelle modification part d'ici. La version 3, annulée, reste dans l'historique.
+    await send(page, "Ajoute un T5");
+    await log.getByRole("button", { name: "Accepter" }).click();
+    await expect(page.getByRole("banner")).toContainText("Version 4");
+    await page.getByRole("tab", { name: "Historique" }).click();
+    await expect(versions.nth(1)).toContainText(/Version 3.*Annulée/);
+
+    // Revenir à une version lointaine en crée une nouvelle.
+    await versions.last().click();
+    await bar.getByRole("button", { name: "Revenir à cette version" }).click();
+    await expect(page.getByRole("banner")).toContainText("Version 5");
+    await expect(versions.first()).toContainText("Retour à la version 1");
+    await page.reload();
+    await expectMix(page, { T2: 10, T3: 20, T4: 10 });
+  });
+
+  test("« annule » écarte d'abord la proposition en attente", async ({ page }) => {
+    await createHorizonCopy(page);
+    await send(page, "Ajoute 3 T4");
+    await expect(proposalBar(page)).toBeVisible();
+    await send(page, "Annule");
+    await expect(page.getByRole("log")).toContainText("La proposition en attente est écartée");
+    await expect(proposalBar(page)).toBeHidden();
+    await expectMix(page, { T2: 10, T3: 20, T4: 10 });
+    await send(page, "Annule");
+    await expect(page.getByRole("log")).toContainText("Il n'y a rien à annuler");
   });
 
   test("refuser ne change rien, modifier reprend la demande", async ({ page }) => {
@@ -212,5 +332,11 @@ test.describe("assistant", () => {
     await page.getByRole("button", { name: "Accepter" }).click();
     await expect(page.getByRole("log")).toContainText("Le programme a été modifié entre-temps");
     await expectMix(page, { T2: 11, T3: 20, T4: 10 });
+    // Annuler ne peut pas non plus effacer le travail d'un collègue sans le montrer.
+    await colleague.getByRole("button", { name: "Annuler la dernière modification" }).click();
+    await expect(colleague.getByRole("banner")).toContainText("Version 1");
+    await page.getByRole("button", { name: "Annuler la dernière modification" }).click();
+    await expect(page.getByRole("log")).toContainText("Création du projet");
+    await expectMix(page, { T2: 10, T3: 20, T4: 10 });
   });
 });

@@ -1,8 +1,9 @@
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Entry } from "@/domain/assistant";
 import { applyChange } from "@/domain/changes";
 import type { Program } from "@/domain/program";
 import { HORIZON_BRIEF, programFromBrief } from "@/domain/projects";
@@ -16,6 +17,7 @@ const key = process.env.SUPABASE_PUBLISHABLE_KEY;
 
 const horizon = (): NewProject => ({ ...HORIZON_BRIEF, program: programFromBrief(HORIZON_BRIEF) });
 const call = { model: "test", inputTokens: 1000, cachedInputTokens: 200, outputTokens: 50, costUsd: 0.0005 };
+const talk = (text: string): Entry[] => [{ id: 0, kind: "user", text }];
 const anonymous = () => createClient(url!, key!, { auth: { persistSession: false } });
 
 async function newUser(organization: string): Promise<SupabaseClient> {
@@ -107,6 +109,84 @@ function repositoryContract(open: () => Promise<ProjectRepository>) {
     });
   });
 
+  describe("annuler, rétablir, revenir", () => {
+    /** Un projet à trois versions : v1 → v2 → v3. */
+    async function openWithHistory() {
+      const project = (await repository.get(await repository.create(horizon())))!;
+      const { id: scenarioId, revision: v1 } = project.mainScenario;
+      const add = async (baseRevisionId: string, summary: string) => {
+        const program = { ...v1.program, budget: summary.length * 1000 };
+        const saved = await repository.addRevision(project.id, scenarioId, { baseRevisionId, summary, prompt: null, program });
+        if (saved.status !== "saved") throw new Error(saved.status);
+        return saved.revision;
+      };
+      const v2 = await add(v1.id, "Deuxième");
+      const v3 = await add(v2.id, "La troisième");
+      const move = (from: string, to: string) => repository.moveTo(project.id, scenarioId, from, to);
+      const current = async () => (await repository.get(project.id))!.mainScenario.revision;
+      return { project, scenarioId, v1, v2, v3, add, move, current };
+    }
+
+    it("change de version courante sans rien créer ni effacer", async () => {
+      const { project, scenarioId, v1, v2, v3, move, current } = await openWithHistory();
+      expect([v1.parentId, v2.parentId, v3.parentId]).toEqual([null, v1.id, v2.id]);
+      expect(await move(v3.id, v2.id)).toEqual({ status: "saved", revision: v2 });
+      expect(await move(v2.id, v1.id)).toEqual({ status: "saved", revision: v1 });
+      expect(await current()).toEqual(v1);
+      expect(await move(v1.id, v2.id)).toEqual({ status: "saved", revision: v2 });
+      expect(await current()).toEqual(v2);
+      const history = await repository.history(project.id, scenarioId);
+      expect(history.map((r) => [r.number, r.parentId, r.summary])).toEqual([
+        [3, v2.id, "La troisième"], [2, v1.id, "Deuxième"], [1, null, "Création du projet"],
+      ]);
+      expect(history[0]).not.toHaveProperty("program");
+      expect((await repository.list()).find((p) => p.id === project.id)!.mainScenario.revision).toEqual(v2);
+    });
+
+    it("numérote à la suite après une annulation et garde la version annulée", async () => {
+      const { project, scenarioId, v2, v3, add, move } = await openWithHistory();
+      await move(v3.id, v2.id);
+      const v4 = await add(v2.id, "La quatrième");
+      expect(v4).toMatchObject({ number: 4, parentId: v2.id });
+      expect(await repository.getRevision(project.id, scenarioId, v3.id)).toEqual(v3);
+    });
+
+    it("refuse de sauter à une version lointaine ou de partir d'une version dépassée", async () => {
+      const { v1, v2, v3, move, current } = await openWithHistory();
+      expect(await move(v3.id, v1.id)).toEqual({ status: "conflict" });
+      expect(await move(v2.id, v1.id)).toEqual({ status: "conflict" });
+      expect(await move(v3.id, crypto.randomUUID())).toEqual({ status: "conflict" });
+      expect(await current()).toEqual(v3);
+    });
+
+    it("n'annule qu'une fois si deux personnes annulent en même temps", async () => {
+      const { v2, v3, move, current } = await openWithHistory();
+      const results = await Promise.all([move(v3.id, v2.id), move(v3.id, v2.id)]);
+      expect(results.map((r) => r.status).sort()).toEqual(["conflict", "saved"]);
+      expect(await current()).toEqual(v2);
+    });
+
+    it("ne trouve pas la version d'un autre projet", async () => {
+      const [a, b] = await Promise.all([openWithHistory(), openWithHistory()]);
+      expect(await repository.getRevision(a.project.id, a.scenarioId, b.v2.id)).toBeNull();
+      expect(await a.move(a.v3.id, b.v2.id)).toEqual({ status: "conflict" });
+    });
+  });
+
+  it("conserve la conversation, sans modifier la date du projet", async () => {
+    const id = await repository.create(horizon());
+    const before = (await repository.get(id))!;
+    expect(await repository.getConversation(id)).toEqual([]);
+    await repository.saveConversation(id, talk("Ajoute 3 T4"));
+    await repository.saveConversation(id, talk("Ajoute 2 T4"));
+    expect(await repository.getConversation(id)).toEqual(talk("Ajoute 2 T4"));
+    await repository.markOpened(id);
+    expect(await repository.getConversation(id)).toEqual(talk("Ajoute 2 T4"));
+    expect((await repository.get(id))!.updatedAt).toBe(before.updatedAt);
+    await repository.saveConversation(id, []);
+    expect(await repository.getConversation(id)).toEqual([]);
+  });
+
   it("supprime un projet", async () => {
     const id = await repository.create(horizon());
     expect(await repository.delete(id)).toBe(true);
@@ -138,15 +218,29 @@ describe("stockage local (fichiers)", () => {
     directory = await mkdtemp(path.join(tmpdir(), "archi-"));
     return new LocalProjectRepository(directory);
   });
-  it("conserve les versions précédentes", async () => {
+  it("ne perd aucune version, même annulée", async () => {
     const records = await Promise.all(
       (await readdir(directory))
         .filter((f) => f.endsWith(".json"))
         .map(async (f) => JSON.parse(await readFile(path.join(directory, f), "utf8"))),
     );
-    const modified = records.filter((r) => r.mainScenario.revision.number === 2);
-    expect(modified.length).toBeGreaterThan(0);
-    for (const record of modified) expect(record.history).toMatchObject([{ number: 1, summary: "Création du projet" }]);
+    const numbers = records.map(({ mainScenario, history }) =>
+      [mainScenario.revision, ...history].map((r) => r.number as number).sort((a, b) => a - b),
+    );
+    expect(numbers.some((n) => n.length === 4)).toBe(true);
+    for (const n of numbers) expect(n).toEqual(n.map((_, i) => i + 1));
+  });
+  it("relit un fichier créé avant l'historique", async () => {
+    const repository = new LocalProjectRepository(directory);
+    const id = await repository.create(horizon());
+    const file = path.join(directory, `${id}.json`);
+    const { conversation: _, ...record } = JSON.parse(await readFile(file, "utf8"));
+    const { parentId: __, ...v1 } = record.mainScenario.revision;
+    const v2 = { ...v1, id: crypto.randomUUID(), number: 2, summary: "Deuxième" };
+    await writeFile(file, JSON.stringify({ ...record, mainScenario: { ...record.mainScenario, revision: v2 }, history: [v1] }));
+    const history = await repository.history(id, record.mainScenario.id);
+    expect(history.map((r) => r.parentId)).toEqual([v1.id, null]);
+    expect(await repository.getConversation(id)).toEqual([]);
   });
   it("compte les appels à l'IA du mois et de la dernière minute", async () => {
     const store = new LocalUsageStore(path.join(directory, "usage", "ai-usage.jsonl"));
@@ -219,6 +313,44 @@ describe.skipIf(!url || !key)("stockage Supabase", () => {
       expect((await new SupabaseProjectRepository(alice).get(projectId))!.mainScenario.revision.id).toBe(revisionId);
     });
 
+    it("empêche Bob d'annuler, de lire l'historique ou une version d'Alice", async () => {
+      const [a, b] = [new SupabaseProjectRepository(alice), new SupabaseProjectRepository(bob)];
+      const id = await a.create(horizon());
+      const { id: scenario, revision } = (await a.get(id))!.mainScenario;
+      const input = { baseRevisionId: revision.id, summary: "Version 2", prompt: null, program: horizon().program };
+      const saved = await a.addRevision(id, scenario, input);
+      if (saved.status !== "saved") throw new Error(saved.status);
+      expect(await b.moveTo(id, scenario, saved.revision.id, revision.id)).toEqual({ status: "forbidden" });
+      expect(await b.history(id, scenario)).toEqual([]);
+      expect(await b.getRevision(id, scenario, revision.id)).toBeNull();
+      expect((await a.get(id))!.mainScenario.revision.number).toBe(2);
+    });
+
+    it("garde chaque conversation privée, même entre collègues", async () => {
+      const colleague = await newUser("Bailleur D");
+      const { data: org } = await alice.from("organizations").select("id").single();
+      expect((await colleague.rpc("test_join", { p_organization_id: org!.id, p_role: "editor" })).error).toBeNull();
+      const [a, b, c] = [alice, bob, colleague].map((client) => new SupabaseProjectRepository(client));
+      await a.saveConversation(projectId, talk("Message d'Alice"));
+      expect(await c.getConversation(projectId)).toEqual([]);
+      await c.saveConversation(projectId, talk("Message du collègue"));
+      expect(await a.getConversation(projectId)).toEqual(talk("Message d'Alice"));
+
+      expect(await b.getConversation(projectId)).toEqual([]);
+      await expect(b.saveConversation(projectId, talk("Intrus"))).rejects.toMatchObject({ code: "42501" });
+      const { data: user } = await alice.auth.getUser();
+      const forged = { project_id: projectId, user_id: user.user!.id, entries: [] };
+      expect((await colleague.from("conversations").upsert(forged)).error?.code).toBe("42501");
+      await bob.from("conversations").delete().eq("project_id", projectId);
+      expect(await a.getConversation(projectId)).toEqual(talk("Message d'Alice"));
+    });
+
+    it("refuse une conversation démesurée", async () => {
+      const row = (entries: unknown) => ({ project_id: projectId, entries });
+      expect((await alice.from("conversations").upsert(row(Array(61).fill({})))).error?.code).toBe("23514");
+      expect((await alice.from("conversations").upsert(row(["x".repeat(300_000)]))).error?.code).toBe("23514");
+    });
+
     it("laisse un lecteur consulter, sans modifier ni utiliser l'IA", async () => {
       const viewer = await newUser("Bailleur C");
       const { data: org } = await alice.from("organizations").select("id").single();
@@ -227,6 +359,10 @@ describe.skipIf(!url || !key)("stockage Supabase", () => {
       expect((await repository.get(projectId))!.mainScenario.revision.id).toBe(revisionId);
       const input = { baseRevisionId: revisionId, summary: "X", prompt: null, program: horizon().program };
       expect(await repository.addRevision(projectId, scenarioId, input)).toEqual({ status: "forbidden" });
+      expect(await repository.moveTo(projectId, scenarioId, revisionId, revisionId)).toEqual({ status: "forbidden" });
+      expect((await repository.history(projectId, scenarioId)).map((r) => r.number)).toEqual([1]);
+      await repository.saveConversation(projectId, talk("Combien de T2 ?"));
+      expect(await repository.getConversation(projectId)).toEqual(talk("Combien de T2 ?"));
       const usage = new SupabaseUsageStore(viewer);
       expect((await usage.status(projectId)).allowed).toBe(false);
       await expect(usage.record(projectId, call)).rejects.toMatchObject({ code: "42501" });
@@ -292,7 +428,7 @@ describe.skipIf(!url || !key)("stockage Supabase", () => {
 
     it("refuse tout à un visiteur non connecté", async () => {
       const visitor = anonymous();
-      for (const table of ["organizations", "memberships", "projects", "scenarios", "program_revisions", "ai_usage"]) {
+      for (const table of ["organizations", "memberships", "projects", "scenarios", "program_revisions", "ai_usage", "conversations"]) {
         expect((await visitor.from(table).select("*")).error?.code).toBe("42501");
       }
       const { error } = await visitor.rpc("create_project", {

@@ -2,14 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { MAX_MESSAGE_LENGTH, type Interpretation } from "@/domain/assistant";
-import { applyChange, changeRequestSchema, describeChange, type ChangeRequest } from "@/domain/changes";
-import type { ProgramRevision } from "@/domain/projects";
+import { MAX_MESSAGE_LENGTH, parseEntries, recentEntries, type Entry, type Interpretation } from "@/domain/assistant";
 import { aiConfig } from "../ai/config";
 import { interpretWithAi, type AiFailure } from "../ai/interpret";
 import { usageStore } from "../ai/usage";
 import { requireSession } from "../auth/session";
-import { ReadOnlyStorageError, projectRepository } from "../projects";
+import { projectRepository } from "../projects";
 
 const messageSchema = z.object({
   projectId: z.uuid(),
@@ -46,64 +44,17 @@ export async function interpretMessage(input: z.input<typeof messageSchema>): Pr
   }
 }
 
-const acceptSchema = z.object({
-  projectId: z.uuid(),
-  baseRevisionId: z.uuid(),
-  request: changeRequestSchema,
-  prompt: z.string().trim().min(1).max(MAX_MESSAGE_LENGTH),
-});
-
-export type AcceptResult =
-  | { status: "saved"; revision: ProgramRevision }
-  /** Le programme a changé entre-temps : `revision` est la version à jour. */
-  | { status: "conflict"; revision: ProgramRevision }
-  | { status: "error"; message: string };
-
-/**
- * Enregistre une modification validée par l'utilisateur.
- *
- * Le navigateur n'envoie que l'INSTRUCTION, jamais le programme obtenu : le serveur
- * refait le calcul à partir de la version enregistrée.
- */
-export async function acceptChange(input: {
-  projectId: string;
-  baseRevisionId: string;
-  request: ChangeRequest;
-  prompt: string;
-}): Promise<AcceptResult> {
+/** Conserve la conversation. Renvoie faux si elle n'a pas pu être enregistrée. */
+export async function saveConversation(projectId: string, entries: Entry[]): Promise<boolean> {
   await requireSession();
-  const parsed = acceptSchema.safeParse(input);
-  if (!parsed.success) return { status: "error", message: "Cette demande n'est pas valide." };
-  const { projectId, baseRevisionId, request, prompt } = parsed.data;
+  if (!z.uuid().safeParse(projectId).success) return false;
   try {
-    const repository = await projectRepository();
-    const project = await repository.get(projectId);
-    if (!project) return { status: "error", message: "Ce projet n'existe plus ou vous n'y avez pas accès." };
-    const { id: scenarioId, revision } = project.mainScenario;
-    if (revision.id !== baseRevisionId) return { status: "conflict", revision };
-
-    const result = applyChange(revision.program, request);
-    if (!result.ok) return { status: "error", message: result.message };
-    const saved = await repository.addRevision(projectId, scenarioId, {
-      baseRevisionId,
-      summary: describeChange(revision.program, result.program),
-      prompt,
-      program: result.program,
-    });
-    if (saved.status === "conflict") {
-      const latest = await repository.get(projectId);
-      return latest
-        ? { status: "conflict", revision: latest.mainScenario.revision }
-        : { status: "error", message: "Ce projet n'existe plus." };
-    }
-    if (saved.status === "forbidden") {
-      return { status: "error", message: "Votre accès permet de consulter ce projet, pas de le modifier." };
-    }
-    revalidatePath("/");
-    return saved;
+    await (await projectRepository()).saveConversation(projectId, recentEntries(parseEntries(entries)));
+    // Sans cela, le bouton « Précédent » du navigateur réafficherait l'ancienne conversation.
+    revalidatePath(`/projets/${projectId}`);
+    return true;
   } catch (error) {
-    if (error instanceof ReadOnlyStorageError) return { status: "error", message: error.message };
-    console.error("[assistant] enregistrement impossible :", error);
-    return { status: "error", message: "L'enregistrement a échoué. Rien n'a été modifié : réessayez." };
+    console.error("[assistant] conversation non enregistrée :", error);
+    return false;
   }
 }

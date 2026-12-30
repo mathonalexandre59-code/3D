@@ -46,6 +46,8 @@ export interface ViewerPanelProps {
   metrics: ProgramMetrics;
   activeFloor: number | null;
   hiddenFloors: ReadonlySet<number>;
+  /** Logements à mettre en évidence, ou `null` pour tous les montrer normalement. */
+  highlightedUnitIds: ReadonlySet<string> | null;
   selectedUnitId: string | null;
   onSelectFloor: (floor: number | null) => void;
   onToggleFloor: (floor: number) => void;
@@ -82,6 +84,7 @@ export function ViewerPanel(props: ViewerPanelProps) {
             layout={layout}
             activeFloor={activeFloor}
             hiddenFloors={hiddenFloors}
+            highlightedUnitIds={props.highlightedUnitIds}
             selectedUnitId={selectedUnitId}
             onSelectUnit={props.onSelectUnit}
             onClearSelection={() => props.onSelectUnit(null)}

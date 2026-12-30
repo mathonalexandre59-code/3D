@@ -11,6 +11,12 @@ export async function send(page: Page, text: string) {
   await page.getByRole("button", { name: "Envoyer" }).click();
 }
 
+export const proposalBar = (page: Page) => page.getByRole("region", { name: "Aperçu de la proposition" });
+
+/** Attend que la conversation soit enregistrée, avant de quitter ou de recharger la page. */
+export const waitForSave = (page: Page) =>
+  expect(page.getByRole("log", { name: "Conversation" })).toHaveAttribute("data-saved", "true");
+
 export async function expectMix(page: Page, mix: Record<string, number>) {
   for (const [typology, count] of Object.entries(mix)) {
     await expect(dataPanel(page).getByRole("row", { name: new RegExp(`^${typology} ${count} `) })).toBeVisible();

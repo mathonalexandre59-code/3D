@@ -1,8 +1,9 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { parseEntries, type Entry } from "@/domain/assistant";
 import { programSchema } from "@/domain/program";
-import type { ProgramRevision, Project } from "@/domain/projects";
+import type { ProgramRevision, Project, RevisionInfo } from "@/domain/projects";
 import type { NewProject, NewRevision, ProjectRepository, SaveResult } from "./repository";
 
 const COLUMNS = `
@@ -10,23 +11,40 @@ const COLUMNS = `
   project_opens ( opened_at ),
   scenarios!inner (
     id, name, is_main,
-    revision:program_revisions!scenarios_current_revision_fkey ( id, number, summary, prompt, created_at, program )
+    revision:program_revisions!scenarios_current_revision_fkey ( id, number, parent_id, summary, prompt, created_at, program )
   )
 `;
 
-const revisionSchema = z.object({
+const infoSchema = z.object({
   id: z.uuid(),
   number: z.number().int(),
+  parent_id: z.uuid().nullable(),
   summary: z.string(),
   prompt: z.string().nullable(),
   created_at: z.string(),
-  program: programSchema,
+});
+const revisionSchema = infoSchema.extend({ program: programSchema });
+
+const toInfo = (row: z.infer<typeof infoSchema>): RevisionInfo => ({
+  id: row.id,
+  number: row.number,
+  parentId: row.parent_id,
+  summary: row.summary,
+  prompt: row.prompt,
+  createdAt: row.created_at,
+});
+const toRevision = (row: z.infer<typeof revisionSchema>): ProgramRevision => ({
+  ...toInfo(row),
+  program: row.program,
 });
 
-const toRevision = ({ created_at, ...revision }: z.infer<typeof revisionSchema>): ProgramRevision => ({
-  ...revision,
-  createdAt: created_at,
-});
+/** Résultat d'une fonction de la base qui change la version courante. */
+function toSaveResult({ data, error }: { data: unknown; error: { code: string } | null }): SaveResult {
+  if (error?.code === "PT409") return { status: "conflict" };
+  if (error?.code === "42501") return { status: "forbidden" };
+  if (error) throw error;
+  return { status: "saved", revision: toRevision(revisionSchema.parse(data)) };
+}
 
 /** On vérifie aussi ce qui SORT de la base : une donnée abîmée est détectée tout de suite. */
 const rowSchema = z.object({
@@ -120,17 +138,67 @@ export class SupabaseProjectRepository implements ProjectRepository {
   }
 
   async addRevision(_projectId: string, scenarioId: string, input: NewRevision): Promise<SaveResult> {
-    const { data, error } = await this.client.rpc("add_program_revision", {
-      p_scenario_id: scenarioId,
-      p_base_revision_id: input.baseRevisionId,
-      p_summary: input.summary,
-      p_prompt: input.prompt,
-      p_program: input.program,
-    });
-    if (error?.code === "PT409") return { status: "conflict" };
-    if (error?.code === "42501") return { status: "forbidden" };
+    return toSaveResult(
+      await this.client.rpc("add_program_revision", {
+        p_scenario_id: scenarioId,
+        p_base_revision_id: input.baseRevisionId,
+        p_summary: input.summary,
+        p_prompt: input.prompt,
+        p_program: input.program,
+      }),
+    );
+  }
+
+  async moveTo(_projectId: string, scenarioId: string, baseRevisionId: string, targetRevisionId: string) {
+    return toSaveResult(
+      await this.client.rpc("move_to_revision", {
+        p_scenario_id: scenarioId,
+        p_base_revision_id: baseRevisionId,
+        p_target_revision_id: targetRevisionId,
+      }),
+    );
+  }
+
+  async history(_projectId: string, scenarioId: string) {
+    const { data, error } = await this.client
+      .from("program_revisions")
+      .select("id, number, parent_id, summary, prompt, created_at")
+      .eq("scenario_id", scenarioId)
+      .order("number", { ascending: false })
+      .limit(500);
     if (error) throw error;
-    return { status: "saved", revision: toRevision(revisionSchema.parse(data)) };
+    return z.array(infoSchema).parse(data).map(toInfo);
+  }
+
+  async getRevision(_projectId: string, scenarioId: string, revisionId: string) {
+    const { data, error } = await this.client
+      .from("program_revisions")
+      .select("id, number, parent_id, summary, prompt, created_at, program")
+      .eq("scenario_id", scenarioId)
+      .eq("id", revisionId)
+      .maybeSingle();
+    if (error) throw error;
+    return data ? toRevision(revisionSchema.parse(data)) : null;
+  }
+
+  async getConversation(projectId: string) {
+    const { data, error } = await this.client
+      .from("conversations")
+      .select("entries")
+      .eq("project_id", projectId)
+      .maybeSingle();
+    if (error) throw error;
+    return parseEntries(data?.entries);
+  }
+
+  async saveConversation(projectId: string, entries: Entry[]) {
+    const { error } = await this.client
+      .from("conversations")
+      .upsert(
+        { project_id: projectId, entries, updated_at: new Date().toISOString() },
+        { onConflict: "project_id,user_id" },
+      );
+    if (error) throw error;
   }
 
   async markOpened(id: string) {

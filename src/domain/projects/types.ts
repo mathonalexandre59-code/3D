@@ -4,6 +4,8 @@ import type { Program } from "../program";
 export interface ProgramRevision {
   id: string;
   number: number;
+  /** Version à partir de laquelle celle-ci a été faite : c'est là que mène « Annuler ». */
+  parentId: string | null;
   /** Phrase lisible décrivant l'origine de la version. */
   summary: string;
   /** Les mots de l'utilisateur, si la version vient d'une demande à l'assistant. */
@@ -11,6 +13,9 @@ export interface ProgramRevision {
   createdAt: string;
   program: Program;
 }
+
+/** Une ligne de l'historique : la version, sans son programme (chargé à la demande). */
+export type RevisionInfo = Omit<ProgramRevision, "program">;
 
 /** Une variante du projet. Pour l'instant, chaque projet a un seul scénario, le principal. */
 export interface Scenario {

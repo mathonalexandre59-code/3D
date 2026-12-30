@@ -47,14 +47,14 @@ src/
   domain/                 Le métier, sans dépendance technique
     program/              Typologies, logements, répartition, calculs, contrôles (rules/)
     building/             Volumétrie : du programme aux boîtes 3D
-    projects/             Projet, brief, Résidence Horizon
-    changes/              Instructions structurées : vérification, calcul, avant/après
-    assistant/            Compréhension des phrases sans IA, réponses aux questions
+    projects/             Projet, brief, Résidence Horizon, historique et annulation
+    changes/              Instructions structurées : vérification, calcul, avant/après, logements modifiés
+    assistant/            Compréhension des phrases sans IA, réponses, conversation
   server/                 Exécuté uniquement sur le serveur
-    projects/             Enregistrement : Supabase, fichiers locaux ou démonstration
+    projects/             Enregistrement (Supabase, fichiers locaux ou démonstration) et changement de version
     auth/                 Connexion, inscription, session
     ai/                   Appel à OpenAI, consignes, prix, plafonds, suivi des coûts
-    assistant/            Interpréter un message, enregistrer une modification acceptée
+    assistant/            Interpréter un message, conserver la conversation
   features/               Les écrans, un dossier par fonction
     dashboard/  project-creation/  workspace/  viewer3d/  assistant/  auth/
   components/             Boutons, champs, graphiques, couleurs
@@ -70,6 +70,7 @@ tests/                    unit/ · integration/ · e2e/ · stack/ (base de test)
 ```
 organizations ─┬─ memberships (owner · editor · viewer) ─── auth.users
                ├─ projects ─┬─ scenarios ─── program_revisions
+               │            ├─ conversations
                │            └─ project_opens
                └─ ai_usage
 ```
@@ -81,12 +82,29 @@ organizations ─┬─ memberships (owner · editor · viewer) ─── auth.u
 | `projects` | Nom, ville, brief. |
 | `scenarios` | Variantes d'un projet ; une seule est la principale. |
 | `program_revisions` | **Historique inaltérable** : chaque modification ajoute une version complète du programme. |
+| `conversations` | Les 60 derniers messages, **propres à chaque utilisateur** : un collègue ne les voit pas. |
 | `project_opens` | Derniers projets ouverts, par utilisateur. |
 | `ai_usage` | Un appel à l'IA : jetons et coût. Ni modifiable ni supprimable. |
 
-**Annuler** consistera à faire pointer le scénario vers la version précédente : rien à
-recalculer à l'envers, rien de perdu. Table prévue :
-`documents` (import de plans).
+Table prévue : `documents` (import de plans).
+
+### Annuler, rétablir, revenir
+
+Chaque version retient celle dont elle est issue. L'historique est donc un arbre, dont rien n'est jamais retiré :
+
+```
+v1 ── v2 ── v3     On annule v3 : la version actuelle redevient v2.
+       └─── v4     On modifie : v4 part de v2. v3 reste consultable, notée « Annulée ».
+```
+
+| Geste | Effet dans la base |
+|---|---|
+| Annuler, rétablir | La version voisine redevient l'actuelle. Rien n'est créé. |
+| Revenir à une version plus ancienne | Son contenu est recopié dans une nouvelle version. |
+| Consulter une version | Aucun. |
+
+Un clic sur un bouton vaut validation. Une demande écrite (« annule », « reviens à la version 2 »)
+donne d'abord une proposition, comme toute modification.
 
 ### Le chemin d'une demande
 
@@ -108,7 +126,9 @@ recalculer à l'envers, rien de perdu. Table prévue :
    }
    ```
 4. **Le moteur vérifie et calcule.** Il refuse en expliquant pourquoi, ou prépare un avant/après.
-5. **L'utilisateur accepte, modifie ou refuse.** S'il accepte, le serveur refait le calcul à partir
+5. **L'écran montre la proposition** : chiffres et maquette, avec les logements modifiés mis en évidence.
+   Un bouton « Actuel / Proposition » permet de comparer. Rien n'est encore enregistré.
+6. **L'utilisateur accepte, modifie ou refuse.** S'il accepte, le serveur refait le calcul à partir
    de la version enregistrée, puis ajoute une version. Si un collègue a modifié le programme entre-temps,
    rien n'est écrasé : l'utilisateur est prévenu.
 
@@ -118,7 +138,7 @@ recalculer à l'envers, rien de perdu. Table prévue :
 |---|---|
 | L'IA peut mal comprendre ou inventer | Elle ne produit qu'une instruction structurée. Le moteur calcule, l'utilisateur valide. |
 | Un programme ne décrit pas un plan d'architecte | Volumétrie paramétrique annoncée comme indicative. Les largeurs peuvent être ajustées (15 % maximum en élargissement) pour aligner les façades ; la surface affichée reste celle du programme. |
-| Changer le programme renumérote les logements | Les repères (A102…) dépendent de la position. Chaque logement garde un identifiant interne stable, à exploiter en phase 3 pour montrer ce qui a changé. |
+| Changer le programme renumérote les logements | Les repères (A102…) dépendent de la position. Chaque logement garde un identifiant interne stable, qui sert à montrer ce qui a changé. |
 | Réglementation française (PLU, PMR, incendie, RE2020) | Structure de règles extensible en place, aucune règle réglementaire codée. À écrire avec un professionnel, texte à l'appui. |
 | Lire un plan PDF ou un IFC de façon fiable | Pas de promesse avant des essais sur de vrais fichiers. L'IFC est le plus prometteur, car il est structuré. |
 | Données de clients envoyées à une IA | À cadrer avant un pilote : contrat, localisation, durée de conservation. |
@@ -134,7 +154,7 @@ dépendent surtout de vos retours et de l'ouverture des comptes.
 |---|---|---|
 | **1. Socle** ✅ | Projet, design, moteur, base, maquette 3D | Un projet se crée, s'enregistre et s'affiche en 3D |
 | **2. IA** ✅ sauf essai réel d'OpenAI | OpenAI, conversation, instructions structurées, suivi des coûts | Les exemples du cahier des charges donnent la bonne instruction |
-| **3. Synchronisation** | Aperçu 3D avant validation, logements modifiés mis en évidence, historique, annulation, conversation conservée | « Remplace cinq T2 par cinq T3 » donne 5 / 25 / 10, et s'annule |
+| **3. Synchronisation** ✅ | Aperçu 3D avant validation, logements modifiés mis en évidence, historique, annulation, conversation conservée | « Remplace cinq T2 par cinq T3 » donne 5 / 25 / 10, et s'annule |
 | **4. Scénarios** | Variantes, comparaison, scénario principal | Trois variantes se comparent côte à côte |
 | **4 bis. Documents** | Import et consultation de PDF et d'images | Un plan importé se relit depuis le projet |
 | **5. Démonstration** | Finitions, essais complets, parcours commercial | La présentation se déroule sans accroc |
@@ -171,12 +191,10 @@ personne, et le plafond bloquant à régler chez OpenAI (voir le guide d'install
 | Fonctionne et testé | Écrit, testé avec un faux serveur seulement | Absent |
 |---|---|---|
 | Tableau de bord, création de projet, comptes, isolation entre clients | Interprétation par OpenAI : aucun appel réel n'a été fait | Scénarios et variantes |
-| Calculs, répartition par niveau, contrôles, maquette 3D | | Historique visible, annulation |
-| Conversation : demandes courantes et questions, sans IA | | Aperçu 3D avant validation |
-| Proposition avant/après, accepter, modifier, refuser | | Import de plans, analyse de marché |
-| Mise à jour des chiffres et de la maquette, version enregistrée | | Invitations, mot de passe oublié |
-
-La conversation n'est pas encore conservée quand on recharge la page. Les modifications acceptées, si.
+| Calculs, répartition par niveau, contrôles, maquette 3D | | Import de plans, analyse de marché |
+| Conversation : demandes courantes et questions, sans IA. Elle est conservée | | Invitations, mot de passe oublié |
+| Proposition montrée dans la maquette et les chiffres ; accepter, modifier, refuser | | |
+| Historique : annuler, rétablir, consulter, comparer, revenir | | |
 
 Le champ « Brief » est enregistré, mais il n'est pas encore analysé.
 

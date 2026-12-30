@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { interpretLocally, interpretationSchema, replyTo, type Interpretation } from "@/domain/assistant";
+import { interpretLocally, interpretationSchema, replyTo } from "@/domain/assistant";
+import { applyChange } from "@/domain/changes";
 import { TYPOLOGIES, byTypology, computeMetrics, type ByTypology } from "@/domain/program";
 import { HORIZON_BRIEF, programFromBrief } from "@/domain/projects";
 import { counterId } from "./helpers";
@@ -18,8 +19,13 @@ const mix = (changes: Partial<ByTypology<number>>) => ({
   action: "update_typology_distribution",
   changes: { ...byTypology(() => 0), ...changes },
 });
+const respond = (text: string) => {
+  const result = understand(text);
+  if (!result || result.kind === "history") throw new Error(`Réponse inattendue à « ${text} »`);
+  return replyTo(result, horizon);
+};
 const answer = (text: string) => {
-  const reply = replyTo(understand(text) as Interpretation, horizon);
+  const reply = respond(text);
   return reply.kind === "message" ? reply.text : reply;
 };
 
@@ -32,12 +38,15 @@ describe("exemples du cahier des charges, compris sans IA", () => {
       assumption: null,
       request: { operations: [mix({ T2: -5, T3: 5 }), { action: "redistribute_floors" }], preserveTotalUnits: true },
     });
-    const reply = replyTo(understand(text)!, horizon);
+    const reply = respond(text);
     if (reply.kind !== "proposal") throw new Error(reply.text);
-    const metrics = computeMetrics(reply.program);
+    const { action, summary, keptTotal } = reply.proposal;
+    const result = action.type === "change" ? applyChange(horizon, action.request) : null;
+    if (!result?.ok) throw new Error("Proposition inapplicable");
+    const metrics = computeMetrics(result.program);
     expect(TYPOLOGIES.map((t) => metrics.byTypology[t].count)).toEqual([0, 5, 25, 10, 0]);
     expect([metrics.totalUnits, metrics.habitableArea]).toEqual([40, 2680]);
-    expect(reply.summary).toBe("5 T2 en moins, 5 T3 en plus");
+    expect([summary, keptTotal]).toEqual(["5 T2 en moins, 5 T3 en plus", 40]);
   });
 
   it("la version avec rappel du contexte", () => {
@@ -71,7 +80,6 @@ describe("exemples du cahier des charges, compris sans IA", () => {
 
   it("annonce ce qui n'est pas encore disponible", () => {
     expect(understand("Propose-moi trois variantes de programmation.")).toEqual({ kind: "unsupported", topic: "variants" });
-    expect(understand("Compare les deux dernières versions.")).toEqual({ kind: "unsupported", topic: "compare_versions" });
   });
 });
 
@@ -164,5 +172,8 @@ describe("n'exécute jamais une demande comprise à moitié", () => {
     "Supprime le dernier étage",
     "Ajoute 1,5 T3",
     "Remplace 5 T2 par 5 T3 et fais une piscine",
+    "Refais la façade",
+    "Rétablis l'équilibre entre les T2 et les T3",
+    "Compare avec d'autres résidences",
   ])("« %s »", (text) => expect(understand(text)).toBeNull());
 });

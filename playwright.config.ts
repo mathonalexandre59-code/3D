@@ -28,6 +28,9 @@ export default defineConfig({
     baseURL: `http://127.0.0.1:${port}`,
     locale: "fr-FR",
     viewport: { width: 1440, height: 900 },
+    // Réglage « réduire les animations » : sans carte graphique, chaque mouvement de caméra
+    // prend plusieurs secondes. Le test de la maquette 3D, lui, garde l'animation.
+    contextOptions: { reducedMotion: "reduce" },
     launchOptions: existsSync(preinstalled) ? { executablePath: preinstalled } : {},
   },
   webServer: [

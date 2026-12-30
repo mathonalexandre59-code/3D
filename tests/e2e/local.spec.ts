@@ -28,6 +28,7 @@ test("le projet de démonstration affiche les bons chiffres", async ({ page }) =
 });
 
 test("la maquette 3D s'affiche et réagit au clic", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await openHorizon(page);

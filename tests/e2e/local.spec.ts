@@ -207,7 +207,8 @@ test.describe("assistant", () => {
     await expect(log).not.toContainText("Ajoute 3 T4");
   });
 
-  test("l'historique se consulte, se compare et se restaure", async ({ page }) => {
+  /** Deux modifications acceptées : le projet compte alors trois versions. */
+  async function makeThreeVersions(page: Page) {
     await createHorizonCopy(page);
     const log = page.getByRole("log", { name: "Conversation" });
     for (const [i, text] of ["Remplace 5 T2 par 5 T3", "Ajoute 3 T4"].entries()) {
@@ -215,17 +216,22 @@ test.describe("assistant", () => {
       await log.getByRole("button", { name: "Accepter" }).click();
       await expect(log).toContainText(`version ${i + 2} enregistrée`);
     }
+    return {
+      log,
+      versions: page.getByRole("list", { name: "Versions du programme" }).getByRole("button"),
+      bar: page.getByRole("region", { name: "Version consultée" }),
+    };
+  }
 
+  test("une ancienne version se consulte et se compare sans rien changer", async ({ page }) => {
+    const { log, versions, bar } = await makeThreeVersions(page);
     await waitForSave(page);
     await page.reload(); // Les anciennes versions seront relues depuis le serveur.
 
-    // Consulter la première version ne change rien.
     await page.getByRole("tab", { name: "Historique" }).click();
-    const versions = page.getByRole("list", { name: "Versions du programme" }).getByRole("button");
     await expect(versions).toHaveCount(3);
     await expect(versions.first()).toContainText(/Version 3.*Actuelle.*3 T4 en plus.*Ajoute 3 T4/);
     await versions.last().click();
-    const bar = page.getByRole("region", { name: "Version consultée" });
     await expect(bar).toContainText("Version 1");
     await page.getByRole("tab", { name: "Synthèse" }).click();
     await expect(dataPanel(page)).toContainText("Chiffres de la version 1. La version actuelle est la 3.");
@@ -237,7 +243,10 @@ test.describe("assistant", () => {
     await send(page, "Compare les versions 1 et 3");
     const table = log.getByRole("table", { name: "Version 1 et Version 3" });
     await expect(table.getByRole("row", { name: /^T2/ })).toContainText(/10.*5/);
+  });
 
+  test("annuler par une phrase, repartir de là, puis revenir à une version lointaine", async ({ page }) => {
+    const { log, versions, bar } = await makeThreeVersions(page);
     // Annuler par la conversation reste une proposition à valider.
     await send(page, "Annule la dernière modification");
     const card = log.getByRole("region", { name: "Proposition de modification" }).last();

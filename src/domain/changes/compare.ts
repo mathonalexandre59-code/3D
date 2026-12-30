@@ -1,12 +1,15 @@
 import { z } from "zod";
 import { layoutBuilding } from "../building";
 import { savedPlanOf } from "../interior";
+import { describeRequirement, measureProgram } from "../requirements";
+import { LAYOUT_LABELS, polygonArea, sunlightOf } from "../site";
 import {
   TYPOLOGIES,
   computeMetrics,
   floorLabel,
   formatArea,
   formatEuros,
+  formatNumber,
   plural,
   type Program,
   type ProgramMetrics,
@@ -15,11 +18,20 @@ import {
 export const comparisonRowSchema = z.object({
   key: z.string(),
   label: z.string(),
-  unit: z.enum(["count", "area", "euro"]),
+  unit: z.enum(["count", "area", "euro", "meters", "hours"]),
   before: z.number().nullable(),
   after: z.number().nullable(),
 });
 export type ComparisonRow = z.infer<typeof comparisonRowSchema>;
+
+/** La façon d'écrire une valeur comparée. */
+export const COMPARED_FORMATS: Record<ComparisonRow["unit"], (value: number) => string> = {
+  count: formatNumber,
+  area: formatArea,
+  euro: formatEuros,
+  meters: (value) => `${formatNumber(value)} m`,
+  hours: (value) => `${formatNumber(value)} h`,
+};
 
 /** Une donnée, et sa valeur dans chacun des programmes comparés. */
 export interface ComparedValue {
@@ -32,6 +44,12 @@ export interface ComparedValue {
 /** Compare autant de programmes que l'on veut. Tous les chiffres viennent de `computeMetrics`. */
 export function compareAll(programs: readonly Program[]): ComparedValue[] {
   const all = programs.map(computeMetrics);
+  // Le terrain n'apparaît que si l'un des programmes en a un.
+  const sites = programs.map((p) => p.site && measureProgram(p).site);
+  const suns = programs.map((p) => p.site && sunlightOf(p.site, measureProgram(p).layout));
+  const onSite = (key: string, label: string, unit: ComparedValue["unit"], valueOf: (index: number) => number | null): ComparedValue => ({
+    key, label, unit, values: programs.map((_, i) => valueOf(i)),
+  });
   const row = (
     key: string,
     label: string,
@@ -54,6 +72,17 @@ export function compareAll(programs: readonly Program[]): ComparedValue[] {
     row("price", "Prix au m² habitable", "euro", (m) => m.pricePerSqm),
     row("amount", "Montant estimatif", "euro", (m) => m.estimatedAmount),
     row("budget", "Budget prévisionnel", "euro", (m) => m.budget),
+    ...(sites.some((s) => s !== null)
+      ? [
+          onSite("buildings", "Bâtiments", "count", (i) => (programs[i].site ? measureProgram(programs[i]).layout.buildings.length : null)),
+          onSite("height", "Hauteur", "meters", (i) => sites[i]?.height ?? null),
+          onSite("footprint", "Emprise au sol", "area", (i) => sites[i]?.footprint ?? null),
+          onSite("green", "Espaces verts", "area", (i) => sites[i]?.green ?? null),
+          onSite("spaces", "Places de stationnement", "count", (i) => sites[i]?.spaces ?? null),
+          onSite("sun", "Soleil le 21 décembre, par logement", "hours", (i) => suns[i]?.average ?? null),
+          onSite("shaded", "Logements sans soleil le 21 décembre", "count", (i) => suns[i]?.none ?? null),
+        ]
+      : []),
   ];
 }
 
@@ -143,6 +172,35 @@ function describeSurveys(before: Program, after: Program, labels: () => Map<stri
   return { parts, unitIds };
 }
 
+function describeSite({ site: was }: Program, { site: is }: Program): string[] {
+  if (JSON.stringify(was) === JSON.stringify(is)) return [];
+  if (!is) return ["terrain retiré"];
+  const area = formatArea(polygonArea(is.outline));
+  if (!was) return [`terrain renseigné : ${area}`];
+  const parts: string[] = [];
+  const ground = (site: typeof is) => JSON.stringify({ ...site, kind: null, buildings: null });
+  if (ground(was) !== ground(is)) parts.push(polygonArea(was.outline) === polygonArea(is.outline) ? "terrain modifié" : `terrain : ${area}`);
+  if (JSON.stringify([was.kind, was.buildings]) !== JSON.stringify([is.kind, is.buildings])) {
+    parts.push(was.kind === is.kind ? "bâtiments déplacés sur le terrain" : `implantation : ${LAYOUT_LABELS[is.kind].name.toLocaleLowerCase("fr")}`);
+  }
+  return parts;
+}
+
+function describeRequirements({ requirements: was }: Program, { requirements: is }: Program): string[] {
+  if (JSON.stringify(was) === JSON.stringify(is)) return [];
+  const [old, now] = [new Map(was.map((r) => [r.id, r])), new Map(is.map((r) => [r.id, r]))];
+  const groups = [
+    ["ajoutée", is.filter((r) => !old.has(r.id))],
+    ["modifiée", is.filter((r) => old.has(r.id) && JSON.stringify(old.get(r.id)) !== JSON.stringify(r))],
+    ["retirée", was.filter((r) => !now.has(r.id))],
+  ] as const;
+  return groups.flatMap(([word, list]) => {
+    if (list.length === 0) return [];
+    if (list.length > 2) return [`${list.length} consignes ${word}s`];
+    return [`consigne${list.length > 1 ? "s" : ""} ${word}${list.length > 1 ? "s" : ""} : ${list.map((r) => `« ${describeRequirement(r)} »`).join(", ")}`];
+  });
+}
+
 /** Phrase enregistrée dans l'historique, par exemple « 5 T2 en moins, 5 T3 en plus ». */
 export function describeChange(before: Program, after: Program): string {
   const [a, b] = [computeMetrics(before), computeMetrics(after)];
@@ -212,6 +270,7 @@ export function describeChange(before: Program, after: Program): string {
     parts.push(labels.length <= 3 ? `${what} : ${labels.join(", ")}` : `${what} de ${labels.length} logements`);
   }
   if (JSON.stringify(before.design) !== JSON.stringify(after.design)) parts.push("règles de conception mises à jour");
+  parts.push(...describeSite(before, after), ...describeRequirements(before, after));
   if (parts.length === 0) parts.push("nouvelle répartition par niveau");
   const text = parts.join(", ");
   return text.charAt(0).toUpperCase() + text.slice(1);

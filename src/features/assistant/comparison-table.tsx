@@ -1,14 +1,9 @@
 import { ArrowRight } from "lucide-react";
 import { Swatch } from "@/components/charts/swatch";
-import type { ComparisonRow } from "@/domain/changes";
-import { TYPOLOGIES, formatArea, formatEuros, formatNumber } from "@/domain/program";
+import { COMPARED_FORMATS, type ComparisonRow } from "@/domain/changes";
+import { TYPOLOGIES } from "@/domain/program";
 
-const FORMATS: Record<ComparisonRow["unit"], (value: number) => string> = {
-  count: formatNumber,
-  area: formatArea,
-  euro: formatEuros,
-};
-const show = (row: ComparisonRow, value: number | null) => (value === null ? "–" : FORMATS[row.unit](value));
+const show = (row: ComparisonRow, value: number | null) => (value === null ? "–" : COMPARED_FORMATS[row.unit](value));
 
 /** Tableau « avant → après », limité aux données qui changent. */
 export function ComparisonRows({

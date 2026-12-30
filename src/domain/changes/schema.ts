@@ -2,6 +2,8 @@ import { z } from "zod";
 import { designSettingsSchema } from "../design/settings";
 import { interiorSchema } from "../interior/schema";
 import { LIMITS, TYPOLOGIES, type ByTypology } from "../program";
+import { requirementsSchema } from "../requirements/schema";
+import { LAYOUT_KINDS, SITE_LIMITS, placementSchema, siteSchema } from "../site/schema";
 
 /**
  * Les instructions structurées : le seul langage par lequel une demande peut
@@ -83,6 +85,24 @@ const setPlan = z.object({
 /** Règles de conception et prix unitaires. Elles se changent dans leur fenêtre, jamais par une phrase. */
 const setDesign = z.object({ action: z.literal("set_design_rules"), design: designSettingsSchema });
 
+/** La liste complète des consignes, après ajout, correction ou suppression. */
+const setRequirements = z.object({ action: z.literal("set_requirements"), requirements: requirementsSchema });
+
+/** Le terrain, ou `null` pour le retirer. Sa surface, son emprise et ses places sont toujours recalculées. */
+const setSite = z.object({ action: z.literal("set_site"), site: siteSchema.nullable() });
+
+/**
+ * Pose une solution de l'étude de faisabilité sur le terrain : ses bâtiments, ses niveaux et son
+ * nombre de logements. La répartition entre typologies garde les proportions du programme.
+ */
+const buildOnSite = z.object({
+  action: z.literal("build_on_site"),
+  kind: z.enum(LAYOUT_KINDS),
+  floorCount: z.number().int().min(1).max(LIMITS.maxFloors),
+  totalUnits: z.number().int().min(1).max(LIMITS.maxUnits),
+  buildings: z.array(placementSchema).min(1).max(SITE_LIMITS.maxBuildings),
+});
+
 const spokenOperations = [
   updateDistribution,
   setArea,
@@ -92,7 +112,7 @@ const spokenOperations = [
   lockTotal,
   setFigure,
 ] as const;
-export const operationSchema = z.union([...spokenOperations, setPlan, setDesign]);
+export const operationSchema = z.union([...spokenOperations, setPlan, setDesign, setRequirements, setSite, buildOnSite]);
 
 /** La demande doit laisser le nombre total de logements inchangé. */
 const preserveTotalUnits = z.boolean();

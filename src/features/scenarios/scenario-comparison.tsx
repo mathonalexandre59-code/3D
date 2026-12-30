@@ -4,14 +4,11 @@ import { useState } from "react";
 import { ProgramElevation } from "@/components/charts/program-elevation";
 import { Swatch } from "@/components/charts/swatch";
 import { Notice } from "@/components/ui/notice";
-import { compareAll, isDifferent, type ComparedValue } from "@/domain/changes";
+import { COMPARED_FORMATS, compareAll, isDifferent, type ComparedValue } from "@/domain/changes";
 import {
   TYPOLOGIES,
   checkProgram,
   computeMetrics,
-  formatArea,
-  formatEuros,
-  formatNumber,
   type Program,
 } from "@/domain/program";
 
@@ -27,12 +24,7 @@ export interface ComparedScenario {
   note: string | null;
 }
 
-const FORMATS: Record<ComparedValue["unit"], (value: number) => string> = {
-  count: formatNumber,
-  area: formatArea,
-  euro: formatEuros,
-};
-const signed = (value: number, unit: ComparedValue["unit"]) => `${value > 0 ? "+" : "−"}${FORMATS[unit](Math.abs(value))}`;
+const signed = (value: number, unit: ComparedValue["unit"]) => `${value > 0 ? "+" : "−"}${COMPARED_FORMATS[unit](Math.abs(value))}`;
 
 const ORDER = ["total", ...TYPOLOGIES, "area", "average", ...TYPOLOGIES.map((t) => `area-${t}`), "floors"];
 /** Le détail n'est utile que s'il distingue les scénarios. */
@@ -136,7 +128,7 @@ export function ScenarioComparison({
                   </th>
                   {row.values.map((value, i) => (
                     <td key={scenarios[i].id} className={clsx("border-b border-line px-3 py-2.5 align-top whitespace-nowrap", scenarios[i].isActive && "bg-tint/60")}>
-                      <span className={differs ? "font-semibold" : "text-ink-soft"}>{value === null ? "–" : FORMATS[row.unit](value)}</span>
+                      <span className={differs ? "font-semibold" : "text-ink-soft"}>{value === null ? "–" : COMPARED_FORMATS[row.unit](value)}</span>
                       {i !== reference && value !== null && base !== null && value !== base && (
                         <span className="ml-1.5 text-xs text-ink-muted">{signed(value - base, row.unit)}</span>
                       )}

@@ -19,7 +19,10 @@ import {
 import { layoutBuilding } from "../building";
 import { newBlocking, ruleTitle } from "../design";
 import { interiorOf, isSurveyed, MAX_PLANS, measuredArea, planProblem, type SavedPlan, type UnitInterior } from "../interior";
+import { INSIDE, checkRequirements, describeBreach, measureProgram, newBreaches, type Subject } from "../requirements";
 import type { ChangeRequest, Operation } from "./schema";
+import type { Site } from "../site";
+import { scaleMix, settleBuildings } from "./study";
 
 export type ProblemCode =
   | "not_enough_units"
@@ -29,6 +32,7 @@ export type ProblemCode =
   | "limit"
   | "invalid_plan"
   | "blocked"
+  | "requirement"
   | "no_change";
 
 export type ChangeResult =
@@ -188,10 +192,18 @@ export function applyChange(
   const metrics = computeMetrics(program);
   const notes: string[] = [];
 
+  const requirements = find(request, "set_requirements").at(-1)?.requirements ?? program.requirements;
+  const sites = find(request, "set_site");
+  let site = sites.length > 0 ? sites.at(-1)!.site : program.site;
+  const build = find(request, "build_on_site").at(-1);
+  if (build && !site) return refuse("limit", "Renseignez d'abord le terrain : l'implantation a besoin de sa forme.");
+
   // 1. Nombre de logements par type.
-  const changes = byTypology((t) =>
+  const asked = byTypology((t) =>
     find(request, "update_typology_distribution").reduce((n, o) => n + o.changes[t], 0),
   );
+  const resized = build && scaleMix(byTypology((t) => Math.max(0, metrics.byTypology[t].count + asked[t])), build.totalUnits);
+  const changes = resized ? byTypology((t) => resized[t] - metrics.byTypology[t].count) : asked;
   const mix = byTypology((t) => metrics.byTypology[t].count + changes[t]);
   for (const t of TYPOLOGIES) {
     if (mix[t] < 0) {
@@ -259,7 +271,7 @@ export function applyChange(
   }
 
   // 4. Étages.
-  const floorCount = find(request, "set_floor_count").at(-1)?.floorCount ?? program.floorCount;
+  const floorCount = build?.floorCount ?? find(request, "set_floor_count").at(-1)?.floorCount ?? program.floorCount;
   if (total < floorCount) {
     return refuse("limit", `Il faut au moins un logement par niveau : ${formatNumber(total)} pour ${floorCount} niveaux.`);
   }
@@ -347,10 +359,39 @@ export function applyChange(
   }
 
   const design = find(request, "set_design_rules").at(-1)?.design ?? program.design;
+  if (site && build) site = { ...site, kind: build.kind, buildings: build.buildings };
 
-  const next = programSchema.parse({ ...program, ...figures, floorCount, units, lockedTotalUnits, plans, design });
+  let next = programSchema.parse({ ...program, ...figures, floorCount, units, lockedTotalUnits, plans, design, requirements, site });
   const blocked = blockedBy(program, next, arranged);
   if (blocked) return refuse("blocked", blocked);
+
+  // 7. Consignes. Changer les consignes ou le terrain est toujours permis : on voit alors les écarts.
+  //    Toute autre modification est jugée face aux règles telles qu'elles sont maintenant.
+  const isBuildingMove = sites.length > 0 && program.site !== null && site !== null && sameGround(program.site, site);
+  const setsRules = request.operations.every((o) => o.action === "set_requirements" || (o.action === "set_site" && !isBuildingMove));
+  if (!setsRules && (requirements.length > 0 || site)) {
+    const before = checkRequirements(measureProgram({ ...program, requirements, site: build || !site ? site : (program.site ?? site) }));
+    let broken = newBreaches(before, checkRequirements(measureProgram(next)));
+    if (next.site && !build && sites.length === 0 && broken.some((c) => c.requirement === INSIDE || PLACEMENT_RULES.has(c.requirement.subject))) {
+      const buildings = settleBuildings(next, layoutBuilding(next));
+      const moved = buildings && { ...next, site: { ...next.site, buildings } };
+      const remaining = moved && newBreaches(before, checkRequirements(measureProgram(moved)));
+      if (moved && remaining!.length < broken.length) {
+        next = moved;
+        broken = remaining!;
+        notes.push("Les bâtiments changent de longueur : ils sont recalés sur le terrain pour garder les retraits.");
+      }
+    }
+    // Une solution de l'étude part d'un autre bâtiment : seul compte ce qu'elle respecte elle-même.
+    const refused = broken.filter((c) => c.requirement.level === "required");
+    if (refused.length > 0) {
+      return refuse(
+        "requirement",
+        `${refused[0].requirement === INSIDE && refused.length === 1 ? "Cette modification n'est pas possible." : `Cette modification ne respecterait plus ${refused.length > 1 ? "vos consignes" : "votre consigne"}.`} ${refused.map((c) => `${describeBreach(c)}.`).join(" ")} Changez la demande, ou assouplissez la consigne dans « Consignes ».`,
+      );
+    }
+    notes.push(...broken.map((c) => `Écart avec un souhait. ${describeBreach(c)}.`));
+  }
 
   if (isSameProgram(program, next)) {
     return refuse(
@@ -362,6 +403,11 @@ export function applyChange(
   }
   return { ok: true, program: next, notes };
 }
+
+/** Les consignes que l'on peut retrouver en déplaçant un bâtiment. */
+const PLACEMENT_RULES = new Set<Subject>(["street_setback", "boundary_setback", "boundary_height", "building_gap"]);
+/** Vrai si seuls les bâtiments ont bougé. */
+const sameGround = (a: Site, b: Site) => JSON.stringify({ ...a, kind: null, buildings: null }) === JSON.stringify({ ...b, kind: null, buildings: null });
 
 /**
  * Les règles bloquantes du projet s'appliquent aussi ici, sur le serveur : un plan qui en enfreint
@@ -399,6 +445,8 @@ export function isSameProgram(a: Program, b: Program): boolean {
       p.units.map((u) => `${u.floor}|${u.typology}|${u.area}|${u.envelope ?? ""}`).sort(),
       p.plans,
       p.design,
+      p.requirements,
+      p.site,
     ]);
   return signature(a) === signature(b);
 }

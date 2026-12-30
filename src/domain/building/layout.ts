@@ -19,6 +19,9 @@ import type { Program, Typology, Unit } from "../program";
  *        │  G1   │  G2   │ esc. │    D1     │   rangée avant
  *        └───────┴───────┴──────┴───────────┘
  *
+ * Sur un terrain, il peut y avoir plusieurs bâtiments. Chacun suit ce même schéma dans son propre
+ * repère, centré sur lui ; `toSite` le pose à sa place. Sans terrain, il n'y en a qu'un, au centre.
+ *
  * La volumétrie est INDICATIVE : pour que les façades restent alignées d'un
  * niveau à l'autre, la largeur dessinée d'un logement peut s'écarter un peu de
  * sa largeur théorique (`widthFactor`). La surface de référence est toujours
@@ -36,6 +39,8 @@ export const GEOMETRY = {
   maxStretch: 1.15,
   /** Décalage en profondeur d'une cage sur deux, pour rythmer la façade. */
   cageOffset: 2.4,
+  /** Hauteur de l'acrotère, au-dessus du dernier plancher. */
+  parapet: 0.6,
 } as const;
 
 /** Rectangle au sol. `x` suit la façade, `z` va vers l'avant ; (x, z) est le centre. */
@@ -55,6 +60,8 @@ export interface PlacedUnit extends Rect {
   envelope: Typology;
   area: number;
   floor: number;
+  /** Rang du bâtiment dans `BuildingLayout.buildings`. Les coordonnées sont dans son repère. */
+  building: number;
   cage: string;
   side: "front" | "back";
   /** Largeur dessinée ÷ largeur théorique. */
@@ -66,12 +73,14 @@ export interface PlacedUnit extends Rect {
 export interface CommonVolume extends Rect {
   id: string;
   floor: number;
+  building: number;
   cage: string;
   kind: "corridor" | "residual";
 }
 
 export interface Cage {
   name: string;
+  building: number;
   /** Emprise au sol de la cage. */
   footprint: Rect;
   /** Escalier et hall d'entrée. */
@@ -80,14 +89,46 @@ export interface Cage {
   levels: number;
 }
 
+/** Un bâtiment, et sa place sur le terrain. */
+export interface PlacedBuilding {
+  /** Rang dans `site.buildings`. */
+  index: number;
+  /** Où se trouve l'origine de son repère. */
+  x: number;
+  z: number;
+  /** En degrés, dans le sens des aiguilles d'une montre vu de dessus. */
+  angle: number;
+  /** Longueur de la façade. */
+  width: number;
+  levels: number;
+}
+
 export interface BuildingLayout {
+  buildings: PlacedBuilding[];
   cages: Cage[];
   units: PlacedUnit[];
   commons: CommonVolume[];
   floorCount: number;
   floorHeight: number;
+  /** Encombrement de l'ensemble. */
   size: { width: number; depth: number; height: number };
+  /** Milieu de l'ensemble, vu de dessus. */
+  center: { x: number; z: number };
 }
+
+/** Passe du repère d'un bâtiment à celui du terrain. */
+export function toSite({ x, z, angle }: Pick<PlacedBuilding, "x" | "z" | "angle">, point: { x: number; z: number }) {
+  const [cos, sin] = [Math.cos((angle * Math.PI) / 180), Math.sin((angle * Math.PI) / 180)];
+  return { x: x + point.x * cos - point.z * sin, z: z + point.x * sin + point.z * cos };
+}
+/** Les quatre coins d'un rectangle du bâtiment, sur le terrain. */
+export const cornersOnSite = (building: Pick<PlacedBuilding, "x" | "z" | "angle">, { x, z, width, depth }: Rect) =>
+  ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([a, b]) => toSite(building, { x: x + (a * width) / 2, z: z + (b * depth) / 2 }));
+
+/** Hauteur d'un bâtiment, acrotère compris. */
+export const heightOf = (levels: number) => (levels === 0 ? 0 : levels * GEOMETRY.floorHeight + GEOMETRY.parapet);
+/** Le plus grand nombre de niveaux qui tient sous une hauteur. */
+export const levelsUnder = (height: number) => Math.floor((height - GEOMETRY.parapet + 1e-6) / GEOMETRY.floorHeight);
 
 type Bins = { left: Unit[]; right: Unit[]; back: Unit[] };
 type BinWidths = { left: number; right: number; back: number };
@@ -199,11 +240,63 @@ const cageName = (index: number): string =>
   (index >= 26 ? cageName(Math.floor(index / 26) - 1) : "") +
   String.fromCharCode(65 + (index % 26));
 
-export function layoutBuilding(program: Program): BuildingLayout {
-  const { unitDepth, corridorWidth, coreWidth, floorHeight, maxStretch } = GEOMETRY;
+/** Partage les logements d'un niveau entre les bâtiments, selon la part de chacun. */
+function splitAcrossBuildings(units: readonly Unit[], shares: readonly number[]): Unit[][] {
+  if (shares.length === 1) return [[...units]];
+  const whole = shares.reduce((a, b) => a + b, 0);
+  const exact = shares.map((share) => (units.length * share) / whole);
+  const rooms = exact.map(Math.floor);
+  const order = exact.map((value, i) => i).sort((a, b) => (exact[b] % 1) - (exact[a] % 1) || a - b);
+  const missing = units.length - rooms.reduce((a, b) => a + b, 0);
+  order.slice(0, missing).forEach((i) => (rooms[i] += 1));
+  const result = shares.map(() => [] as Unit[]);
+  const areas = shares.map(() => 0);
+  for (const unit of largestFirst(units)) {
+    // Le bâtiment dont les logements déjà posés sont, en proportion, les plus petits.
+    const open = rooms.flatMap((room, i) => (result[i].length < room ? [i] : []));
+    const target = open.reduce((best, i) => (areas[i] / rooms[i] < areas[best] / rooms[best] - 1e-9 ? i : best));
+    result[target].push(unit);
+    areas[target] += bulkOf(unit);
+  }
+  // L'ordre du programme, dont dépend la place des logements identiques.
+  const rank = new Map(units.map((u, i) => [u.id, i]));
+  return result.map((list) => list.sort((a, b) => rank.get(a.id)! - rank.get(b.id)!));
+}
+
+export function layoutBuilding(program: Pick<Program, "floorCount" | "units" | "site">): BuildingLayout {
+  const placements = program.site?.buildings ?? [{ x: 0, y: 0, angle: 0, share: 1 }];
   const floors = Array.from({ length: program.floorCount }, (_, floor) =>
-    program.units.filter((u) => u.floor === floor),
+    splitAcrossBuildings(program.units.filter((u) => u.floor === floor), placements.map((p) => p.share)),
   );
+  const result: Pick<BuildingLayout, "buildings" | "cages" | "units" | "commons"> = { buildings: [], cages: [], units: [], commons: [] };
+  placements.forEach(({ x, y, angle }, index) => {
+    const own = floors.map((byBuilding) => byBuilding[index]);
+    // Trop peu de logements pour ce bâtiment : il n'est pas construit.
+    if (own.every((units) => units.length === 0)) return;
+    const { width, cages, units, commons } = layoutOne(own, index, result.cages.length);
+    result.buildings.push({ index, x, z: y, angle, width, levels: Math.max(...cages.map((c) => c.levels)) });
+    result.cages.push(...cages);
+    result.units.push(...units);
+    result.commons.push(...commons);
+  });
+
+  const points = program.site
+    ? program.site.outline.map((p) => ({ x: p.x, z: p.y }))
+    : result.cages.flatMap((c) => cornersOnSite({ x: 0, z: 0, angle: 0 }, c.footprint));
+  const [xs, zs] = [points.map((p) => p.x), points.map((p) => p.z)];
+  const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+  return {
+    ...result,
+    floorCount: program.floorCount,
+    floorHeight: GEOMETRY.floorHeight,
+    size: { width: x1 - x0, depth: z1 - z0, height: program.floorCount * GEOMETRY.floorHeight },
+    center: program.site ? { x: (x0 + x1) / 2, z: (z0 + z1) / 2 } : { x: 0, z: 0 },
+  };
+}
+
+/** Un bâtiment, dans son repère. `firstCage` : le nombre de cages déjà nommées. */
+function layoutOne(floors: readonly (readonly Unit[])[], building: number, firstCage: number) {
+  const { unitDepth, corridorWidth, coreWidth, maxStretch } = GEOMETRY;
   const busiest = Math.max(...floors.map((units) => units.length));
   const cageCount = Math.max(1, Math.ceil(busiest / GEOMETRY.maxUnitsPerLanding));
   const unitsByFloorAndCage = floors.map((units) => splitAcrossCages(units, cageCount));
@@ -219,7 +312,7 @@ export function layoutBuilding(program: Program): BuildingLayout {
   let cursor = -buildingWidth / 2;
 
   dimensions.forEach((dim, c) => {
-    const name = cageName(c);
+    const name = cageName(firstCage + c);
     const x0 = cursor;
     cursor += dim.total;
 
@@ -234,6 +327,7 @@ export function layoutBuilding(program: Program): BuildingLayout {
 
     cages.push({
       name,
+      building,
       footprint: { x: x0 + dim.total / 2, z: zOffset, width: dim.total, depth },
       core: { x: x0 + dim.left + coreWidth / 2, z: frontZ, width: coreWidth, depth: unitDepth },
       levels,
@@ -269,6 +363,7 @@ export function layoutBuilding(program: Program): BuildingLayout {
               id: `${name}-${floor}-${wing}`,
               kind: "residual",
               floor,
+              building,
               cage: name,
               x: x + gap / 2,
               z,
@@ -287,6 +382,7 @@ export function layoutBuilding(program: Program): BuildingLayout {
             envelope: unit.envelope ?? unit.typology,
             area: unit.area,
             floor,
+            building,
             cage: name,
             side,
             widthFactor,
@@ -325,6 +421,7 @@ export function layoutBuilding(program: Program): BuildingLayout {
           id: `${name}-${floor}-corridor`,
           kind: "corridor",
           floor,
+          building,
           cage: name,
           x: x0 + dim.total / 2,
           z: zOffset,
@@ -335,18 +432,5 @@ export function layoutBuilding(program: Program): BuildingLayout {
     });
   });
 
-  const front = Math.max(...cages.map((c) => c.footprint.z + c.footprint.depth / 2));
-  const back = Math.min(...cages.map((c) => c.footprint.z - c.footprint.depth / 2));
-  return {
-    cages,
-    units: placed,
-    commons,
-    floorCount: program.floorCount,
-    floorHeight,
-    size: {
-      width: buildingWidth,
-      depth: front - back,
-      height: program.floorCount * floorHeight,
-    },
-  };
+  return { width: buildingWidth, cages, units: placed, commons };
 }

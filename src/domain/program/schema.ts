@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { DEFAULT_DESIGN, designSettingsSchema } from "../design/settings";
 import { MAX_PLANS, savedPlanSchema } from "../interior/schema";
+import { requirementsSchema } from "../requirements/schema";
+import { siteSchema } from "../site/schema";
 import { TYPOLOGIES } from "./typology";
 
 /** Limites techniques de l'application (et non des limites réglementaires). */
@@ -62,6 +64,10 @@ export const programSchema = z
     plans: z.array(savedPlanSchema).max(MAX_PLANS).default([]),
     /** Règles de conception et prix unitaires propres au projet (`src/domain/design`). */
     design: designSettingsSchema.default(DEFAULT_DESIGN),
+    /** Les consignes à respecter, programme et urbanisme ensemble (`src/domain/requirements`). */
+    requirements: requirementsSchema.default([]),
+    /** Le terrain et la place des bâtiments (`src/domain/site`). `null` : non renseigné. */
+    site: siteSchema.nullable().default(null),
   })
   .superRefine((program, ctx) => {
     const seen = new Set<string>();

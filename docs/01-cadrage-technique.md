@@ -50,6 +50,7 @@ src/
     program/              Typologies, logements, répartition, calculs, contrôles (rules/)
     building/             Volumétrie : du programme aux boîtes 3D
     interior/             Intérieur d'un logement : plan de départ, pièces, cloisons, meubles, contrôles, visite
+    design/               Conception des logements : règles et niveaux, analyse, travaux, variantes, éléments du plan
     projects/             Projet, brief, Résidence Horizon, scénarios, historique et annulation
     changes/              Instructions structurées : vérification, calcul, comparaison, recherche de variantes
     assistant/            Compréhension des phrases sans IA, réponses, conversation
@@ -150,11 +151,42 @@ et les scénarios. Plusieurs logements identiques peuvent partager un même plan
 - **Les gestes modifient un brouillon**, dans le navigateur. « Enregistrer » envoie une instruction `set_unit_plan` ;
   le serveur vérifie le plan et recalcule la version. L'IA ne peut pas envoyer cette instruction.
 - **Si la surface du logement change**, le plan est étiré. Si son type change, il est abandonné, et l'application le dit.
-- **Les contrôles** (pièce sans accès, meubles qui se chevauchent, passage bouché) aident à dessiner. Ils ne disent rien
-  de l'accessibilité ni d'aucune autre règle.
+- **Les contrôles** (pièce sans accès, meubles qui se chevauchent, passage bouché) aident à dessiner. Les autres sont
+  dans la partie suivante.
 
 Les phrases sur l'intérieur (« Ferme la cuisine », « Ajoute un bureau dans la chambre 2 ») sont comprises par des règles,
 sans IA, et modifient le brouillon ouvert.
+
+### Conception des logements
+
+Le module `src/domain/design` compare un plan à des règles et cherche d'autres plans. Il ne fait appel à aucune IA :
+le même plan donne toujours la même analyse.
+
+**Ce que l'on sait du bâtiment.** Au départ, l'application ne connaît aucun mur porteur, poteau ni gaine technique,
+et elle l'écrit. L'utilisateur les indique sur le plan ; il peut préciser qu'un professionnel les a confirmés. Chaque
+élément porte son degré de certitude : supposé, indiqué, confirmé, mesuré ou non renseigné. Un élément indiqué ne bouge plus.
+
+**Les règles.** Chacune a un niveau et parfois un seuil. Tous deux se règlent par projet (« Règles du projet »).
+
+| Niveau | Effet |
+|---|---|
+| Bloquant | L'enregistrement est refusé, dans le navigateur puis par le serveur, si la modification crée ce problème |
+| Avertissement | À vérifier. L'enregistrement reste possible |
+| Information | Conséquence à connaître |
+
+Certains seuils viennent d'un texte officiel, cité avec un lien : [logement décent](https://www.legifrance.gouv.fr/loda/article_lc/LEGIARTI000043842463),
+[accessibilité](https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000031692481), [surface des fenêtres](https://www.legifrance.gouv.fr/loda/article_lc/LEGIARTI000043938753),
+[aération](https://www.legifrance.gouv.fr/loda/article_lc/LEGIARTI000006830556). Les autres sont des repères, annoncés comme tels.
+Ces textes ont été relevés par recherche web le 30 décembre 2026 : **un professionnel doit les relire avant tout usage réel**.
+La sécurité incendie, l'étude thermique, l'acoustique et la structure ne sont pas calculées, et l'écran le dit.
+
+**Les variantes.** Pour « Transforme ce T2 en T3 » ou « Ajoute des rangements », le moteur essaie de vrais plans, écarte
+ceux qui bloquent, mesure les autres et en garde quatre au plus. Chaque avantage et chaque inconvénient est une mesure :
+surface, largeur, mètres de cloison. S'il ne trouve rien, il le dit. Le coût des travaux n'apparaît que si l'utilisateur
+a donné ses prix unitaires.
+
+**La transformation d'un type** (T2 en T3) garde le logement à sa place et à sa surface. Le tableau de bord, la maquette et
+l'historique suivent. Les fenêtres sont redessinées pour le nouveau type : c'est signalé, car la façade des autres étages est concernée.
 
 ### Plans importés
 
@@ -214,7 +246,7 @@ dit, et l'enregistrement reste un clic de l'utilisateur.
 | L'IA peut mal comprendre ou inventer | Elle ne produit qu'une instruction structurée. Le moteur calcule, l'utilisateur valide. |
 | Un programme ne décrit pas un plan d'architecte | Volumétrie paramétrique annoncée comme indicative. Les largeurs peuvent être ajustées (15 % maximum en élargissement) pour aligner les façades ; la surface affichée reste celle du programme. |
 | Changer le programme renumérote les logements | Les repères (A102…) dépendent de la position. Chaque logement garde un identifiant interne stable, qui sert à montrer ce qui a changé. |
-| Réglementation française (PLU, PMR, incendie, RE2020) | Structure de règles extensible en place, aucune règle réglementaire codée. À écrire avec un professionnel, texte à l'appui. |
+| Réglementation française (PLU, PMR, incendie, RE2020) | Structure de règles extensible en place, quelques seuils cités à partir de textes officiels, réglables par projet. À faire relire par un professionnel. Le PLU, l'incendie et la RE2020 ne sont pas contrôlés. |
 | Lire un plan PDF ou un IFC de façon fiable | Pas de promesse avant des essais sur de vrais fichiers. L'IFC est le plus prometteur, car il est structuré. |
 | Données de clients envoyées à une IA | À cadrer avant un pilote : contrat, localisation, durée de conservation. |
 
@@ -234,6 +266,8 @@ dépendent surtout de vos retours et de l'ouverture des comptes.
 | **4 bis. Documents** ✅ | Import et consultation de PDF et d'images | Un plan importé se relit depuis le projet |
 | **5. Démonstration** ✅ | Maquette et design soignés, prix et budget par la conversation, essais complets, [déroulé de présentation](03-demonstration.md) | La présentation se déroule sans accroc |
 | **6. Intérieur des logements** ✅ | Plan modifiable (cloisons, portes, meubles), maquette et visite de chaque logement, étages meublés | Une cloison déplacée change les surfaces, la maquette et la visite, puis s'enregistre pour tous les logements identiques |
+| **7. Marché local** ✅ | Loyers, ventes, parc social et ménages de la commune, face au programme | Chaque chiffre affiché cite sa source et sa date |
+| **8. Conception des logements** ✅ | Murs porteurs, poteaux et gaines, règles réglables, variantes de plan, avant et après | « Transforme ce T2 en T3 » propose un plan mesuré, et un mur porteur ne bouge plus |
 
 Avant un pilote : réinitialisation du mot de passe, invitation de collègues, envoi d'e-mails
 professionnel, sauvegardes de la base **et des fichiers**, politique de confidentialité (RGPD).
@@ -266,7 +300,8 @@ moins cher encore, [est arrêté depuis le 11 décembre 2026](https://developers
   [les garde 30 minutes en mémoire](https://developers.openai.com/api/docs/guides/prompt-caching) et les relit dix
   fois moins cher. **Mesuré le 30 décembre 2026 : 0,045 centime de dollar pour la première demande, 0,015 centime en
   moyenne pour les quatre suivantes**, en 2 secondes. Le maximum possible est d'environ 0,2 centime.
-- Le bouton **Tester l'IA** de la page Paramètres refait cette mesure à tout moment.
+- Les consignes se sont un peu allongées depuis cette mesure, pour la conception des logements. Le bouton
+  **Tester l'IA** de la page Paramètres la refait à tout moment.
 
 Trois protections : un budget mensuel par organisation (5 $ par défaut), 10 appels par minute et par
 personne, et le plafond bloquant à régler chez OpenAI (voir le guide d'installation).
@@ -284,6 +319,7 @@ personne, et le plafond bloquant à régler chez OpenAI (voir le guide d'install
 | Historique : annuler, rétablir, consulter, comparer, revenir | | |
 | Scénarios : proposer des variantes, créer, comparer, choisir le principal, renommer, supprimer | | |
 | Intérieur : cloisons, portes, meubles, sols, couleurs ; maquette du logement, visite, étages meublés | | Meubles ou matériaux de marque, finitions chiffrées |
+| Conception : murs porteurs, poteaux et gaines indiqués par l'utilisateur, règles réglables, variantes de plan, avant et après | Pertinence des variantes et des seuils, à juger avec un architecte | Calcul de structure, réseaux, incendie, thermique, acoustique ; modification de la façade ou des logements voisins |
 | Marché de la commune : loyers d'annonce, ventes, parc social, ménages, comparés au programme, avec sources et dates | Pertinence des comparaisons, à juger avec un professionnel | |
 | Plans PDF et images : importer, consulter, renommer, télécharger, supprimer | | |
 

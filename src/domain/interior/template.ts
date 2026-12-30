@@ -32,7 +32,7 @@ export function entranceAt(typology: Typology, width: number, depth: number, onS
     return (top + bottom) / 2;
   }
   if (typology === "T1") return (studioBathroom(width) + width) / 2;
-  return width - facadeBays({ typology, width }).living - serviceCells({ typology, width }).at(-1)!.width / 2;
+  return width - facadeBays({ envelope: typology, width }).living - serviceCells({ envelope: typology, width }).at(-1)!.width / 2;
 }
 export const ENTRANCE_WIDTH = ENTRANCE_DOOR;
 
@@ -62,22 +62,22 @@ export function templatePlan(typology: Typology, width: number, depth: number, o
     rooms.push({ id: `r${rooms.length + 1}`, kind, name, x: cm(x), y: cm(y), floor: null, paint: null });
 
   const { top, bottom } = lines(depth);
-  const finish = (): Interior => ({ width, depth, flipped: false, walls, doors, rooms, items: [] });
+  const finish = (): Interior => ({ width, depth, flipped: false, walls, doors, rooms, items: [], fixtures: [] });
 
   if (typology === "T1") {
     const bath = studioBathroom(width);
     const side = wall(true, bath, bottom, depth);
     wall(false, bottom, 0, bath);
-    door(side, bottom + 0.55, 0.73, { swing: -1, hinge: "start" });
+    door(side, bottom + 0.6, 0.83, { swing: -1, hinge: "start" });
     room("living", width / 2, top * 0.45);
     room("kitchen", (bath + width) / 2, bottom - 0.2);
     room("bathroom", bath / 2, (bottom + depth) / 2);
     return finish();
   }
 
-  const { living, bedrooms } = facadeBays({ typology, width });
+  const { living, bedrooms } = facadeBays({ envelope: typology, width });
   const night = width - living;
-  const cells = serviceCells({ typology, width });
+  const cells = serviceCells({ envelope: typology, width });
   const party = wall(true, night, 0, depth);
   const middle = (top + bottom) / 2;
   door(party, middle, 0.93, { kind: "opening" });
@@ -105,12 +105,12 @@ export function templatePlan(typology: Typology, width: number, depth: number, o
     const isEntrance = i === cells.length - 1;
     if (!isEntrance) {
       const side = wall(true, end, serviceTop, depth);
-      if (serviceWall) door(serviceWall, end - 0.45, cell.kind === "toilet" ? 0.7 : 0.73, { swing: 1, hinge: "end" });
-      else door(side, serviceTop + 0.6, 0.73, { swing: -1, hinge: "start" });
+      if (serviceWall) door(serviceWall, end - 0.45, 0.83, { swing: 1, hinge: "end" });
+      else door(side, serviceTop + 0.6, 0.83, { swing: -1, hinge: "start" });
       room(cell.kind, (x + end) / 2, (serviceTop + depth) / 2, cell.name);
     } else if (onSide && serviceWall) {
       // La porte palière donne sur le couloir : la dernière pièce devient un rangement.
-      door(serviceWall, (x + end) / 2, 0.73, { swing: -1, hinge: "end" });
+      door(serviceWall, (x + end) / 2, 0.83, { swing: -1, hinge: "end" });
       room("storage", (x + end) / 2, (serviceTop + depth) / 2);
       room("entrance", night / 2, middle);
     } else {
@@ -140,6 +140,7 @@ export function mirrored(plan: Interior): Interior {
         : { ...d, swing: d.swing === 1 ? -1 : 1 },
     ),
     rooms: plan.rooms.map((r) => ({ ...r, x: flip(r.x) })),
+    fixtures: plan.fixtures.map((f) => ({ ...f, x: flip(f.x) })),
     items: plan.items.map((i) => ({ ...i, x: flip(i.x), rotation: i.rotation === 90 ? 270 : i.rotation === 270 ? 90 : i.rotation })),
   };
 }

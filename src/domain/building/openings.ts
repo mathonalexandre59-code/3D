@@ -22,9 +22,9 @@ const MAIN_BEDROOM = 1.16;
  * travée par chambre. La maquette et l'intérieur du logement partent tous les deux d'ici : une
  * fenêtre vue de la rue est au même endroit vue de la chambre.
  */
-export function facadeBays({ typology, width }: Pick<PlacedUnit, "typology" | "width">) {
-  const count = Number(typology[1]) - 1;
-  const living = width * LIVING_SHARE[typology];
+export function facadeBays({ envelope, width }: Pick<PlacedUnit, "envelope" | "width">) {
+  const count = Number(envelope[1]) - 1;
+  const living = width * LIVING_SHARE[envelope];
   const share = (width - living) / (count - 1 + MAIN_BEDROOM);
   return {
     living,
@@ -63,8 +63,8 @@ const SERVICES: ByTypology<ServiceCell[]> = {
 };
 
 /** Les pièces de service, avec leur largeur ramenée à la place disponible derrière les chambres. */
-export function serviceCells(unit: Pick<PlacedUnit, "typology" | "width">): ServiceCell[] {
-  const cells = SERVICES[unit.typology];
+export function serviceCells(unit: Pick<PlacedUnit, "envelope" | "width">): ServiceCell[] {
+  const cells = SERVICES[unit.envelope];
   const available = unit.width - facadeBays(unit).living;
   const minimum = cells.reduce((sum, c) => sum + c.width, 0);
   return cells.map((c) => ({
@@ -116,13 +116,13 @@ export function facadeOpenings(unit: PlacedUnit): FacadeOpening[] {
 
 /** Façade arrière d'un logement traversant : une fenêtre par pièce, petite dans les pièces de service. */
 export function rearOpenings(unit: PlacedUnit): FacadeOpening[] {
-  const { width, typology } = unit;
+  const { width, envelope } = unit;
   const outward = outwardSide(unit);
   const inner = unit.x - outward * (width / 2);
   const small = (x: number): FacadeOpening => ({ kind: "window", x, width: 0.6, bottom: 1.3, height: 0.9 });
   const openings: FacadeOpening[] = [];
   const cells: Pick<ServiceCell, "kind" | "width">[] =
-    typology === "T1" ? [{ kind: "bathroom", width: studioBathroom(width) }] : serviceCells(unit);
+    envelope === "T1" ? [{ kind: "bathroom", width: studioBathroom(width) }] : serviceCells(unit);
   let start = 0;
   for (const cell of cells) {
     if (cell.width >= 1 && cell.kind !== "entrance") openings.push(small(inner + outward * (start + cell.width / 2)));
@@ -138,5 +138,5 @@ export const GABLE_WINDOWS = { from: [1.8, 5.95], width: 1.15, bottom: 0.85, hei
 
 export const BALCONY_DEPTH = 1.45;
 /** Ce qui prolonge le séjour dehors. */
-export const outdoorSpace = (unit: Pick<PlacedUnit, "floor" | "typology">): "terrace" | "balcony" | "railing" =>
-  unit.floor === 0 ? "terrace" : unit.typology === "T1" ? "railing" : "balcony";
+export const outdoorSpace = (unit: Pick<PlacedUnit, "floor" | "envelope">): "terrace" | "balcony" | "railing" =>
+  unit.floor === 0 ? "terrace" : unit.envelope === "T1" ? "railing" : "balcony";

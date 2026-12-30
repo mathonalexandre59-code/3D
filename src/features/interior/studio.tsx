@@ -1,15 +1,16 @@
 "use client";
 
 import { clsx } from "clsx";
-import { ArrowLeft, Box, ChevronLeft, ChevronRight, DoorOpen, Footprints, MousePointer2, PenLine, Redo2, Undo2, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Box, ChevronLeft, ChevronRight, DoorOpen, Footprints, MousePointer2, PenLine, Redo2, Square, SquareX, Undo2, type LucideIcon } from "lucide-react";
 import dynamic from "next/dynamic";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Swatch } from "@/components/charts/swatch";
 import { Button } from "@/components/ui/button";
 import { turnItem } from "@/domain/interior";
 import { floorLabel, formatArea } from "@/domain/program";
+import { PlanPicture } from "./plan-drawing";
 import { PlanEditor } from "./plan-editor";
-import type { OpenStudio, StudioMode, Tool } from "./use-studio";
+import { beforeStudio, type OpenStudio, type StudioMode, type Tool } from "./use-studio";
 
 const Loading = () => <p className="grid h-full place-items-center text-sm text-ink-muted">Construction du logement…</p>;
 const InteriorView = dynamic(() => import("./interior-view"), { ssr: false, loading: Loading });
@@ -23,6 +24,8 @@ const TOOLS: { id: Tool; label: string; icon: LucideIcon; hint: string }[] = [
   { id: "select", label: "Sélectionner", icon: MousePointer2, hint: "" },
   { id: "wall", label: "Tracer une cloison", icon: PenLine, hint: "Appuyez sur le plan, puis tirez pour tracer la cloison. Elle s'aligne d'elle-même sur les murs." },
   { id: "door", label: "Ajouter une porte", icon: DoorOpen, hint: "Cliquez sur une cloison pour y placer une porte." },
+  { id: "column", label: "Indiquer un poteau", icon: Square, hint: "Cliquez à l'endroit où se trouve le poteau du bâtiment." },
+  { id: "shaft", label: "Indiquer une gaine technique", icon: SquareX, hint: "Cliquez à l'endroit où se trouve la gaine du bâtiment." },
 ];
 const floating = "rounded-xl border border-line bg-surface/95 shadow-float";
 
@@ -44,9 +47,11 @@ export interface StudioProps {
 
 /** L'intérieur d'un logement : le plan que l'on modifie, sa maquette et sa visite. */
 export function StudioPanel({ studio, similarCount, busy, error, webgl, onSave, onClose, onStep }: StudioProps) {
-  const { shell, mode, tool, selection, settled, dirty } = studio;
+  const { shell, mode, tool, selection, settled, dirty, saved, blocking, showsBefore } = studio;
   const [toSimilar, setToSimilar] = useState(false);
-  const hint = mode === "plan" ? TOOLS.find((t) => t.id === tool)!.hint : "";
+  const shown = useMemo(() => (showsBefore ? beforeStudio(studio) : studio), [showsBefore, studio]);
+  const converted = saved.shell.typology !== shell.typology;
+  const hint = mode !== "plan" ? "" : showsBefore ? "Plan enregistré, avant vos modifications." : TOOLS.find((t) => t.id === tool)!.hint;
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -93,6 +98,7 @@ export function StudioPanel({ studio, similarCount, busy, error, webgl, onSave, 
             <Swatch typology={shell.typology} />
             {shell.label}
             <span className="hidden text-sm font-medium text-ink-muted sm:inline lg:hidden min-[1400px]:inline">
+              {converted && `${saved.shell.typology} → `}
               {shell.typology} · {formatArea(shell.area)} · {floorLabel(shell.floor)}
             </span>
           </h2>
@@ -123,17 +129,21 @@ export function StudioPanel({ studio, similarCount, busy, error, webgl, onSave, 
 
       <div className="relative min-h-0 flex-1 overflow-hidden bg-linear-to-b from-[#e9eff6] to-[#f3f6fa]">
         {mode === "plan" ? (
-          <PlanEditor key={shell.unitId} studio={studio} />
+          showsBefore ? (
+            <PlanPicture framed shell={shown.shell} plan={shown.plan} rooms={shown.rooms} label={`Plan enregistré du logement ${shell.label}`} className="h-full w-full" />
+          ) : (
+            <PlanEditor key={shell.unitId} studio={studio} />
+          )
         ) : webgl ? (
-          <InteriorView key={shell.unitId} studio={studio} mode={mode} />
+          <InteriorView key={shell.unitId} studio={shown} mode={mode} />
         ) : (
           <p className="grid h-full place-items-center p-8 text-center text-sm text-ink-soft">
             La 3D n&apos;est pas disponible dans ce navigateur. Le plan reste entièrement modifiable.
           </p>
         )}
 
-        {mode === "plan" && (
-          <div role="group" aria-label="Outils du plan" className={clsx(floating, "absolute top-3 left-3 flex flex-col p-1")}>
+        {mode === "plan" && !showsBefore && (
+          <div role="group" aria-label="Outils du plan" className={clsx(floating, "absolute top-3 left-3 z-10 flex p-1")}>
             {TOOLS.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
@@ -149,6 +159,22 @@ export function StudioPanel({ studio, similarCount, busy, error, webgl, onSave, 
             ))}
           </div>
         )}
+        {dirty && (
+          // En visite, le haut de l'écran sert déjà à choisir la pièce.
+          <div role="group" aria-label="Avant ou après" className={clsx(floating, "absolute right-3 z-20 flex p-1", mode === "walk" ? "top-16" : "top-3")}>
+            {([["Avant", true], ["Après", false]] as const).map(([label, before]) => (
+              <button
+                key={label}
+                type="button"
+                aria-pressed={showsBefore === before}
+                onClick={() => studio.setShowsBefore(before)}
+                className={clsx("rounded-lg px-3 py-1.5 text-sm font-semibold", showsBefore === before ? "bg-navy text-white" : "text-ink-soft hover:bg-tint")}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         {hint && (
           <Floating>
             <p role="status">{hint}</p>
@@ -156,21 +182,26 @@ export function StudioPanel({ studio, similarCount, busy, error, webgl, onSave, 
         )}
 
         {(dirty || error) && (
-          <div role="region" aria-label="Enregistrement" className={clsx(floating, "absolute inset-x-3 bottom-3 z-20 mx-auto flex w-fit max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5")}>
-            <p className={clsx("text-sm font-medium", error ? "text-danger" : "text-ink-soft")} role={error ? "alert" : undefined}>
-              {error ?? "Aménagement non enregistré"}
+          <div ref={reserveSpace} role="region" aria-label="Enregistrement" className={clsx(floating, "absolute inset-x-3 bottom-3 z-20 mx-auto flex w-fit max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5")}>
+            <p className={clsx("max-w-md text-sm font-medium", error || blocking.length > 0 ? "text-danger" : "text-ink-soft")} role={error ? "alert" : undefined}>
+              {error ??
+                (blocking.length > 0
+                  ? `Enregistrement impossible. ${blocking[0].message}`
+                  : converted
+                    ? `${saved.shell.typology} → ${shell.typology}, non enregistré`
+                    : "Aménagement non enregistré")}
             </p>
             {similarCount > 0 && (
               <label className="flex items-center gap-2 text-sm text-ink-soft">
                 <input type="checkbox" checked={toSimilar} onChange={(e) => setToSimilar(e.target.checked)} className="size-4 accent-navy" />
-                {similarCount === 1 ? `Aussi pour l'autre ${shell.typology} identique` : `Aussi pour les ${similarCount} autres ${shell.typology} identiques`}
+                {similarCount === 1 ? `Aussi pour l'autre ${saved.shell.typology} identique` : `Aussi pour les ${similarCount} autres ${saved.shell.typology} identiques`}
               </label>
             )}
             <div className="ml-auto flex gap-2">
               <Button variant="secondary" className="h-9 px-3" disabled={busy} onClick={studio.discard}>
                 Abandonner
               </Button>
-              <Button className="h-9 px-3" disabled={busy || !dirty} onClick={() => onSave(toSimilar && similarCount > 0)}>
+              <Button className="h-9 px-3" disabled={busy || !dirty || blocking.length > 0} onClick={() => onSave(toSimilar && similarCount > 0)}>
                 {busy ? "Enregistrement…" : "Enregistrer"}
               </Button>
             </div>
@@ -179,6 +210,18 @@ export function StudioPanel({ studio, similarCount, busy, error, webgl, onSave, 
       </div>
     </section>
   );
+}
+
+/** Donne la hauteur de la barre d'enregistrement à la vue, qui remonte ses commandes d'autant. */
+function reserveSpace(bar: HTMLElement | null) {
+  const view = bar?.parentElement;
+  if (!bar || !view) return;
+  const observer = new ResizeObserver(() => view.style.setProperty("--save-bar", `${bar.offsetHeight + 8}px`));
+  observer.observe(bar);
+  return () => {
+    observer.disconnect();
+    view.style.removeProperty("--save-bar");
+  };
 }
 
 function StepButton({ label, icon: Icon, onClick, disabled }: { label: string; icon: LucideIcon; onClick: () => void; disabled?: boolean }) {
@@ -196,8 +239,9 @@ function StepButton({ label, icon: Icon, onClick, disabled }: { label: string; i
   );
 }
 
+/** L'aide d'un outil, sous la barre d'outils du plan. */
 const Floating = ({ children }: { children: ReactNode }) => (
-  <div className={clsx(floating, "pointer-events-none absolute top-3 left-1/2 w-max max-w-[calc(100%-9rem)] -translate-x-1/2 px-4 py-2 text-center text-sm font-medium")}>
+  <div className={clsx(floating, "pointer-events-none absolute top-16 left-1/2 w-max max-w-[calc(100%-1.5rem)] -translate-x-1/2 px-4 py-2 text-center text-sm font-medium")}>
     {children}
   </div>
 );

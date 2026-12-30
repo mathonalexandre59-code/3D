@@ -11,7 +11,15 @@ export default defineConfig({
   },
   test: {
     projects: [
-      { extends: true, test: { name: "unit", include: ["tests/unit/**/*.test.ts"] } },
+      {
+        extends: true,
+        test: {
+          name: "unit",
+          include: ["tests/unit/**/*.test.ts"],
+          // Certains tests essaient des centaines de plans : plusieurs secondes sur un ordinateur chargé.
+          testTimeout: 20_000,
+        },
+      },
       {
         extends: true,
         test: {

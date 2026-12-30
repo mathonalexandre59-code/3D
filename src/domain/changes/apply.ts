@@ -16,7 +16,9 @@ import {
   type Typology,
   type Unit,
 } from "../program";
-import { MAX_PLANS, planProblem, type SavedPlan } from "../interior";
+import { layoutBuilding } from "../building";
+import { newBlocking, ruleTitle } from "../design";
+import { interiorOf, MAX_PLANS, planProblem, type SavedPlan, type UnitInterior } from "../interior";
 import type { ChangeRequest, Operation } from "./schema";
 
 export type ProblemCode =
@@ -26,6 +28,7 @@ export type ProblemCode =
   | "total_locked"
   | "limit"
   | "invalid_plan"
+  | "blocked"
   | "no_change";
 
 export type ChangeResult =
@@ -126,6 +129,8 @@ function rebuildUnits(
     id: unit?.id ?? createId(),
     ...slot,
     area: unit?.typology === slot.typology ? unit.area : areaOf(slot.typology),
+    // La façade gardée d'un ancien type n'a de sens qu'avec le plan du logement.
+    ...(unit?.envelope && unit.typology === slot.typology ? { envelope: unit.envelope } : {}),
   });
 
   // Par ordre de préférence : même étage, puis même type ailleurs, puis n'importe lequel.
@@ -136,6 +141,13 @@ function rebuildUnits(
   return [...kept, ...result].sort(
     (a, b) => a.floor - b.floor || a.typology.localeCompare(b.typology),
   );
+}
+
+/** La surface la plus courante d'un type : celle que reçoivent les logements ajoutés. */
+function usualArea(units: readonly Unit[], typology: Typology): number | null {
+  const counts = new Map<number, number>();
+  for (const u of units) if (u.typology === typology) counts.set(u.area, (counts.get(u.area) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0] ?? null;
 }
 
 /** Taille maximale de tous les plans d'un programme, une fois écrits. La base refuse au-delà de 1 Mo. */
@@ -246,7 +258,10 @@ export function applyChange(
     ? distributeByFloor(mix, areas, floorCount)
     : adjustFloors(metrics.byFloor.map((f) => f.counts), changes);
 
-  const units = rebuildUnits(program.units, target, (t) => areas[t], createId).map((unit) =>
+  // Sans changement de nombre ni d'étage, les logements gardent leur ordre, donc leur place.
+  const rebuilt = mustRedistribute || TYPOLOGIES.some((t) => changes[t] !== 0);
+  const areaOf = (t: Typology) => (imposed.has(t) ? areas[t] : (usualArea(program.units, t) ?? areas[t]));
+  let units = (rebuilt ? rebuildUnits(program.units, target, areaOf, createId) : program.units).map((unit) =>
     imposed.has(unit.typology) ? { ...unit, area: areas[unit.typology] } : unit,
   );
 
@@ -270,19 +285,33 @@ export function applyChange(
         : `${lost} logements que vous aviez aménagés changent de type : ils reprennent le plan de départ de leur nouveau type.`,
     );
   }
-  for (const { unitIds, plan } of find(request, "set_unit_plan")) {
+  const arranged = new Set<string>();
+  for (const { unitIds, plan, typology, envelope } of find(request, "set_unit_plan")) {
     if (unitIds.some((id) => !typologies.has(id))) return refuse("invalid_plan", "Ce logement n'existe plus dans le programme.");
     const problem = plan && planProblem(plan);
     if (problem) return refuse("invalid_plan", problem);
     const chosen = new Set(unitIds);
     plans = withoutUnits(plans, (id) => chosen.has(id));
     if (plan) plans = [...plans, { unitIds: [...chosen], plan }];
+    unitIds.forEach((id) => arranged.add(id));
+    if (!typology && plan) continue;
+    // Le logement change de type sur place : même niveau, même surface, même rang.
+    units = units.map((unit) => {
+      if (!chosen.has(unit.id)) return unit;
+      const { envelope: _, ...rest } = unit;
+      const type = typology ?? unit.typology;
+      return { ...rest, typology: type, ...(plan && envelope && envelope !== type ? { envelope } : {}) };
+    });
   }
   if (plans.length > MAX_PLANS || JSON.stringify(plans).length > MAX_PLANS_SIZE) {
     return refuse("limit", `Un programme peut contenir ${MAX_PLANS} plans différents au plus. Appliquez un même plan à plusieurs logements, ou revenez au plan de départ pour certains.`);
   }
 
-  const next = programSchema.parse({ ...program, ...figures, floorCount, units, lockedTotalUnits, plans });
+  const design = find(request, "set_design_rules").at(-1)?.design ?? program.design;
+
+  const next = programSchema.parse({ ...program, ...figures, floorCount, units, lockedTotalUnits, plans, design });
+  const blocked = blockedBy(program, next, arranged);
+  if (blocked) return refuse("blocked", blocked);
 
   if (isSameProgram(program, next)) {
     return refuse(
@@ -295,6 +324,30 @@ export function applyChange(
   return { ok: true, program: next, notes };
 }
 
+/**
+ * Les règles bloquantes du projet s'appliquent aussi ici, sur le serveur : un plan qui en enfreint
+ * une nouvelle n'est pas enregistré, d'où qu'il vienne.
+ */
+function blockedBy(before: Program, after: Program, unitIds: ReadonlySet<string>): string | null {
+  if (unitIds.size === 0) return null;
+  const [was, is] = [layoutBuilding(before), layoutBuilding(after)];
+  // Les logements identiques, au même plan, ne sont vérifiés qu'une fois.
+  const seen = new Set<string>();
+  const signature = ({ shell, plan }: UnitInterior) => JSON.stringify([shell.typology, shell.envelope, shell.area, shell.openings, shell.flipped, plan]);
+  for (const id of unitIds) {
+    const [old, now] = [interiorOf(before, id, was), interiorOf(after, id, is)];
+    if (!old || !now) continue;
+    const key = signature(old) + signature(now);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const [finding] = newBlocking(old, now, after.design);
+    if (finding) {
+      return `${now.shell.label} : ${finding.message} La règle « ${ruleTitle(finding.rule)} » empêche d'enregistrer. Modifiez le plan, ou changez le niveau de cette règle dans « Règles du projet ».`;
+    }
+  }
+  return null;
+}
+
 /** Compare le contenu (types, surfaces, étages, contrainte, montants, plans), sans tenir compte des identifiants. */
 export function isSameProgram(a: Program, b: Program): boolean {
   const signature = (p: Program) =>
@@ -304,8 +357,9 @@ export function isSameProgram(a: Program, b: Program): boolean {
       p.pricePerSqm,
       p.budget,
       p.commonArea,
-      p.units.map((u) => `${u.floor}|${u.typology}|${u.area}`).sort(),
+      p.units.map((u) => `${u.floor}|${u.typology}|${u.area}|${u.envelope ?? ""}`).sort(),
       p.plans,
+      p.design,
     ]);
   return signature(a) === signature(b);
 }

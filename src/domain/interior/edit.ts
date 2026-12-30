@@ -4,14 +4,18 @@ import {
   TOUCH,
   clamp,
   cm,
+  fixtureArea,
   freeId,
+  isBearing,
   itemArea,
   junctions,
   lengthOf,
   overlaps,
   placeDoors,
   pointOn,
+  reshape,
   sectionsOf,
+  solidsOf,
   spanOf,
   wallArea,
   wallOf,
@@ -20,7 +24,7 @@ import {
   type Span,
 } from "./geometry";
 import { reachableRooms, roomAt, roomsOf, within, type Room } from "./rooms";
-import type { Door, FurnitureType, Interior, Item, RoomKind, RoomLabel, Rotation, Wall } from "./schema";
+import type { Certainty, Door, Fixture, FixtureKind, FurnitureType, Interior, Item, RoomKind, RoomLabel, Rotation, Wall } from "./schema";
 import { openingFront, windowsOf, type Shell } from "./shell";
 
 /*
@@ -44,11 +48,29 @@ const doorRoom = (plan: Interior, wallId: string) =>
 
 // ─────────────────────────── Cloisons ───────────────────────────
 
-/** Jusqu'où une cloison peut être déplacée sans en croiser une autre. */
+/**
+ * Ce qui empêche de déplacer ou de supprimer un mur : il est porteur, ou un mur porteur s'appuie
+ * dessus. Pour corriger une erreur, on change d'abord sa nature (`setWallNature`).
+ */
+export function wallLock(plan: Pick<Interior, "walls">, wallId: string): "bearing" | "support" | null {
+  const wall = plan.walls.find((w) => w.id === wallId);
+  if (!wall) return null;
+  if (isBearing(wall)) return "bearing";
+  const span = spanOf(wall);
+  const supports = plan.walls.some((other) => {
+    if (!isBearing(other)) return false;
+    const o = spanOf(other);
+    return o.vertical !== span.vertical && o.line >= span.from - TOUCH && o.line <= span.to + TOUCH && (near(o.from, span.line) || near(o.to, span.line));
+  });
+  return supports ? "support" : null;
+}
+
+/** Jusqu'où une cloison peut être déplacée sans en croiser une autre. Un mur porteur ne bouge pas. */
 export function wallRange(plan: Interior, shell: Size, wallId: string): [number, number] | null {
   const wall = plan.walls.find((w) => w.id === wallId);
   if (!wall) return null;
   const span = spanOf(wall);
+  if (wallLock(plan, wallId)) return [span.line, span.line];
   let [low, high] = [MIN_GAP, limitOf(shell, span.vertical) - MIN_GAP];
   const above = (v: number) => (low = Math.max(low, v));
   const below = (v: number) => (high = Math.min(high, v));
@@ -113,11 +135,11 @@ export function moveWall(plan: Interior, shell: Size, wallId: string, line: numb
   if (near(target, span.line)) return plan;
 
   const walls = plan.walls.map((other) => {
-    if (other.id === wall.id) return wallOf(wall.id, { ...span, line: target });
+    if (other.id === wall.id) return reshape(wall, { ...span, line: target });
     const o = spanOf(other);
     if (o.vertical === span.vertical || o.line < span.from - TOUCH || o.line > span.to + TOUCH) return other;
-    if (near(o.to, span.line)) return wallOf(other.id, { ...o, to: target });
-    if (near(o.from, span.line)) return wallOf(other.id, { ...o, from: target });
+    if (near(o.to, span.line)) return reshape(other, { ...o, to: target });
+    if (near(o.from, span.line)) return reshape(other, { ...o, from: target });
     return other;
   });
 
@@ -164,13 +186,13 @@ const snapTo = (value: number, targets: readonly number[], reach = SNAP) => {
 /** Allonge ou raccourcit une cloison par l'une de ses extrémités. */
 export function resizeWall(plan: Interior, shell: Size, wallId: string, end: "from" | "to", value: number): Interior {
   const wall = plan.walls.find((w) => w.id === wallId);
-  if (!wall) return plan;
+  if (!wall || isBearing(wall)) return plan;
   const span = spanOf(wall);
   const needed = Math.max(MIN_WALL, doorRoom(plan, wallId));
   const wanted = snapTo(value, stops(plan, shell, span.vertical, span.line, wallId));
   const next = end === "from" ? { ...span, from: clamp(wanted, 0, span.to - needed) } : { ...span, to: clamp(wanted, span.from + needed, reachOf(shell, span.vertical)) };
   if (overlapsParallel(plan, next, wallId)) return plan;
-  const walls = plan.walls.map((w) => (w.id === wallId ? wallOf(wallId, next) : w));
+  const walls = plan.walls.map((w) => (w.id === wallId ? reshape(w, next) : w));
   return { ...plan, walls, doors: keepDoors(plan, walls) };
 }
 
@@ -213,7 +235,7 @@ function cutOut(plan: Interior, wallId: string, from: number, to: number): Inter
     { ...span, from: to },
   ].filter((s) => lengthOf(s) > TOUCH);
   const others = plan.walls.filter((w) => w.id !== wallId);
-  const added = parts.map((s, i) => wallOf(i === 0 ? wallId : freeId("w", [...others, wall]), s));
+  const added = parts.map((s, i) => reshape({ ...wall, id: i === 0 ? wallId : freeId("w", [...others, wall]) }, s));
   const doors = placeDoors(plan).flatMap(({ door, from: a, to: b }) => {
     if (door.wallId !== wallId) return [door];
     const index = parts.findIndex((s) => a >= s.from - TOUCH && b <= s.to + TOUCH);
@@ -222,10 +244,10 @@ function cutOut(plan: Interior, wallId: string, from: number, to: number): Inter
   return { ...plan, walls: [...others, ...added], doors };
 }
 
-/** Supprime la portion de cloison située à cet endroit, entre deux jonctions. */
+/** Supprime la portion de cloison située à cet endroit, entre deux jonctions. Un mur porteur reste en place. */
 export function removeWallAt(plan: Interior, wallId: string, along: number): Interior {
   const wall = plan.walls.find((w) => w.id === wallId);
-  if (!wall) return plan;
+  if (!wall || isBearing(wall)) return plan;
   const sections = sectionsOf(plan.walls, wall);
   const section = sections.find((s) => along >= s.from && along <= s.to) ?? sections[0];
   return cutOut(plan, wallId, section.from, section.to);
@@ -249,7 +271,7 @@ export function joinRooms(plan: Interior, shell: Shell, a: string, b: string): I
   const [first, second] = [rooms.find((r) => r.id === a), rooms.find((r) => r.id === b)];
   if (!first || !second || first === second) return null;
   const between = sectionsBetween(plan, rooms, first, second);
-  if (between.length === 0) return null;
+  if (between.length === 0 || between.some(({ wallId }) => isBearing(plan.walls.find((w) => w.id === wallId)!))) return null;
   // De la fin vers le début : les portions déjà retirées ne décalent pas les suivantes.
   return between.reverse().reduce((p, { wallId, section }) => cutOut(p, wallId, section.from, section.to), plan);
 }
@@ -354,7 +376,7 @@ function snapItem(plan: Interior, shell: Size, item: Item, point: Point): Point 
     return false;
   };
   if (!flat) {
-    const walls = [...outside, ...plan.walls.map(wallArea)];
+    const walls = [...outside, ...solidsOf(plan)];
     for (const axis of ["x", "y"] as const) if (!attract(axis, walls, SNAP)) attract(axis, others, 0.1);
   }
   return keepInside(shell, { ...item, ...at });
@@ -410,7 +432,7 @@ export function duplicateItem(plan: Interior, shell: Size, itemId: string): { pl
     { x: item.x, y: item.y + d },
     { x: item.x, y: item.y - d },
   ];
-  const blocked = [...plan.walls.map(wallArea), ...plan.items.filter((i) => !FURNITURE[i.type].flat).map(itemArea)];
+  const blocked = [...solidsOf(plan), ...plan.items.filter((i) => !FURNITURE[i.type].flat).map(itemArea)];
   const free = spots.find((s) => {
     const a = itemArea({ ...item, ...s });
     return a.x0 >= -TOUCH && a.y0 >= -TOUCH && a.x1 <= shell.width + TOUCH && a.y1 <= shell.depth + TOUCH && !blocked.some((b) => overlaps(a, b, 0.01));
@@ -424,6 +446,87 @@ export const clearItems = (plan: Interior, room?: Room): Interior => ({
   ...plan,
   items: room ? plan.items.filter((i) => !within(room.cells, i)) : [],
 });
+
+// ─────────────────────────── Murs porteurs, poteaux et gaines ───────────────────────────
+
+/** Écarte les meubles de cette zone, du plus petit déplacement possible. */
+function pushAway(items: Item[], shell: Size, area: Area): Item[] {
+  return items.map((item) => {
+    const a = itemArea(item);
+    if (FURNITURE[item.type].flat || !overlaps(a, area, 0.005)) return item;
+    const moves = [
+      { x: area.x0 - a.x1, y: 0 },
+      { x: area.x1 - a.x0, y: 0 },
+      { x: 0, y: area.y0 - a.y1 },
+      { x: 0, y: area.y1 - a.y0 },
+    ];
+    const by = moves.reduce((m, n) => (Math.abs(n.x) + Math.abs(n.y) < Math.abs(m.x) + Math.abs(m.y) ? n : m));
+    return { ...item, ...keepInside(shell, { ...item, x: item.x + by.x, y: item.y + by.y }) };
+  });
+}
+
+/** Indique la nature d'un mur, et ce que l'on en sait. Sans rien indiquer, il redevient une cloison supposée. */
+export function setWallNature(plan: Interior, shell: Size, wallId: string, role: Wall["role"], certainty: Wall["certainty"] = "declared"): Interior {
+  const walls = plan.walls.map((w): Wall => {
+    if (w.id !== wallId) return w;
+    const { id, x1, y1, x2, y2 } = w;
+    return role ? { id, x1, y1, x2, y2, role, certainty } : { id, x1, y1, x2, y2 };
+  });
+  const wall = walls.find((w) => w.id === wallId);
+  return wall ? { ...plan, walls, items: pushAway(plan.items, shell, wallArea(wall)) } : plan;
+}
+
+/** Dimensions de départ. L'utilisateur donne les vraies. */
+export const FIXTURE_SIZES: Record<FixtureKind, { width: number; depth: number }> = {
+  column: { width: 0.3, depth: 0.3 },
+  shaft: { width: 0.6, depth: 0.4 },
+};
+const MAX_FIXTURES = 20;
+
+/** Pose un poteau ou une gaine ; collé aux murs voisins, comme un meuble. */
+export function addFixture(plan: Interior, shell: Size, kind: FixtureKind, point: Point, certainty: Certainty = "declared"): { plan: Interior; fixtureId: string } | null {
+  if (plan.fixtures.length >= MAX_FIXTURES) return null;
+  const id = freeId("g", plan.fixtures);
+  const fixture: Fixture = { id, kind, ...point, ...FIXTURE_SIZES[kind], certainty };
+  return { plan: moveFixture({ ...plan, fixtures: [...plan.fixtures, fixture] }, shell, id, point), fixtureId: id };
+}
+
+export function moveFixture(plan: Interior, shell: Size, fixtureId: string, point: Point, attracted = true): Interior {
+  const fixture = plan.fixtures.find((f) => f.id === fixtureId);
+  if (!fixture) return plan;
+  let { x, y } = { x: clamp(point.x, fixture.width / 2, shell.width - fixture.width / 2), y: clamp(point.y, fixture.depth / 2, shell.depth - fixture.depth / 2) };
+  if (attracted) {
+    const walls = plan.walls.map(wallArea);
+    const a = fixtureArea({ ...fixture, x, y });
+    const lines = (axis: "x" | "y") => {
+      const [low, high] = axis === "x" ? [a.x0, a.x1] : [a.y0, a.y1];
+      const limit = axis === "x" ? shell.width : shell.depth;
+      const beside = walls.filter((w) => (axis === "x" ? w.y0 < a.y1 && w.y1 > a.y0 : w.x0 < a.x1 && w.x1 > a.x0));
+      const moves = [-low, limit - high, ...beside.flatMap((w) => (axis === "x" ? [w.x1 - low, w.x0 - high] : [w.y1 - low, w.y0 - high]))];
+      const best = moves.reduce((m, n) => (Math.abs(n) < Math.abs(m) ? n : m));
+      return Math.abs(best) <= SNAP ? best : 0;
+    };
+    const [dx, dy] = [lines("x"), lines("y")];
+    [x, y] = [x + dx, y + dy];
+  }
+  const moved = { ...fixture, x: cm(x), y: cm(y) };
+  return {
+    ...plan,
+    fixtures: plan.fixtures.map((f) => (f.id === fixtureId ? moved : f)),
+    items: pushAway(plan.items, shell, fixtureArea(moved)),
+  };
+}
+
+/** Change les dimensions, la nature ou la certitude d'un poteau ou d'une gaine. */
+export function updateFixture(plan: Interior, shell: Size, fixtureId: string, change: Partial<Omit<Fixture, "id" | "x" | "y">>): Interior {
+  const fixtures = plan.fixtures.map((f) =>
+    f.id === fixtureId ? { ...f, ...change, width: cm(clamp(change.width ?? f.width, 0.1, 3)), depth: cm(clamp(change.depth ?? f.depth, 0.1, 3)) } : f,
+  );
+  const fixture = fixtures.find((f) => f.id === fixtureId);
+  return fixture ? moveFixture({ ...plan, fixtures }, shell, fixtureId, fixture, false) : plan;
+}
+
+export const removeFixture = (plan: Interior, fixtureId: string): Interior => ({ ...plan, fixtures: plan.fixtures.filter((f) => f.id !== fixtureId) });
 
 // ─────────────────────────── Pièces ───────────────────────────
 
@@ -484,7 +587,7 @@ function makeWay(plan: Interior, shell: Shell, wallId: string): Interior {
   const items = plan.items.flatMap((item) => {
     const a = itemArea(item);
     if (!overlaps(a, area, 0.005)) return [item];
-    const others = [...plan.walls.map(wallArea), ...plan.items.filter((i) => i.id !== item.id && !FURNITURE[i.type].flat).map(itemArea)];
+    const others = [...solidsOf(plan), ...plan.items.filter((i) => i.id !== item.id && !FURNITURE[i.type].flat).map(itemArea)];
     const moves = span.vertical
       ? [{ x: area.x0 - a.x1, y: 0 }, { x: area.x1 - a.x0, y: 0 }]
       : [{ x: 0, y: area.y0 - a.y1 }, { x: 0, y: area.y1 - a.y0 }];
@@ -557,6 +660,44 @@ export function divideRoom(plan: Interior, shell: Shell, roomId: string, kind?: 
     }
   }
   return null;
+}
+
+/**
+ * Prend une petite pièce (rangement, dressing) sur une plus grande. `prefer` note chaque découpe
+ * possible : la meilleure est retenue, `null` l'écarte.
+ */
+export function carveRoom(
+  plan: Interior,
+  shell: Shell,
+  roomId: string,
+  kind: RoomKind,
+  prefer: (piece: Room, rest: Room) => number | null,
+): { plan: Interior; pieceId: string } | null {
+  const rooms = roomsOf(plan, shell);
+  const room = rooms.find((r) => r.id === roomId);
+  if (!room) return null;
+  let best: { plan: Interior; pieceId: string; score: number } | null = null;
+  for (const vertical of [true, false]) {
+    for (const span of cutsOf(plan, shell, room, vertical, 0)) {
+      const drawn = drawWall(plan, span);
+      if (!drawn) continue;
+      const after = roomsOf(drawn.plan, shell);
+      const halves = after.filter((r) => within(room.cells, r.center)).sort((a, b) => a.area - b.area);
+      if (after.length !== rooms.length + 1 || halves.length !== 2) continue;
+      const [piece, rest] = halves;
+      const score = prefer(piece, rest);
+      if (score === null || (best && score <= best.score)) continue;
+      // Les étiquettes de la grande pièce restent avec elle, même si la découpe les en sépare.
+      const own = new Set(room.labels.map((l) => l.id));
+      const id = freeId("r", drawn.plan.rooms);
+      const labels = drawn.plan.rooms.map((l) => (own.has(l.id) && within(piece.cells, l) ? { ...l, ...rest.center } : l));
+      const named: Interior = { ...drawn.plan, rooms: [...labels, { id, kind, name: null, ...piece.center, floor: null, paint: null }] };
+      const cut = connect(makeWay(named, shell, drawn.wallId), shell, drawn.wallId);
+      const reached = reachableRooms(cut, shell, roomsOf(cut, shell));
+      if (roomsOf(cut, shell).every((r) => reached.has(r.id))) best = { plan: cut, pieceId: id, score };
+    }
+  }
+  return best && { plan: best.plan, pieceId: best.pieceId };
 }
 
 /** Remeuble une pièce, ou tout le logement. */

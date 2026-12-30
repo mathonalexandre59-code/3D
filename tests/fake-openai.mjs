@@ -51,6 +51,8 @@ const REPLIES = [
       note: "Je propose des tons chauds et une lumière douce.",
       steps: ["Peins le séjour en terre cuite", "Mets parquet foncé dans le séjour", "Ajoute 1 lampadaire dans le séjour"],
     })],
+  [/deuxième enfant/, () =>
+    answer({ kind: "interior", note: "Une chambre de plus répondrait à ce besoin.", steps: ["Transforme ce logement en T3"] })],
   [/jacuzzi/, () =>
     answer({ kind: "interior", note: null, steps: ["Installe un jacuzzi dans la salle de bains", "Peins la salle de bains en bleu clair"] })],
   [/hors schéma/, () => answer({ kind: "change", request: { operations: [{ action: "tout_effacer" }] } })],

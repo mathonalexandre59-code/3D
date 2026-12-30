@@ -10,7 +10,7 @@ import {
   groundOf,
   headingTo,
   moveBody,
-  solidWalls,
+  obstructions,
   type Interior,
   type Point,
   type Shell,
@@ -62,7 +62,7 @@ export function WalkRig({ ref, plan, shell, start, from, onMove, onArrive }: {
 }) {
   const invalidate = useThree((s) => s.invalidate);
   const element = useThree((s) => s.gl.domElement);
-  const walls = useMemo(() => solidWalls(plan), [plan]);
+  const walls = useMemo(() => obstructions(plan), [plan]);
   const calm = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches, []);
   const body = useRef({
     at: start.at,

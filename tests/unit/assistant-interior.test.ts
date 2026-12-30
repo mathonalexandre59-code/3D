@@ -12,7 +12,7 @@ const T3 = layout.units.find((u) => u.typology === "T3")!;
 function opened(change?: (plan: Interior) => Interior): OpenUnit {
   const { shell, plan: base } = interiorOf(program, T3.unitId, layout)!;
   const plan = change ? change(base) : base;
-  return { shell, plan, rooms: roomsOf(plan, shell), roomId: null };
+  return { saved: { shell, plan: base }, design: program.design, shell, plan, rooms: roomsOf(plan, shell), roomId: null };
 }
 const open = opened();
 const ask = (text: string, unit: OpenUnit | null = open) => interpretInterior(text, layout.units, unit);
@@ -128,7 +128,7 @@ describe("modifier l'intérieur", () => {
   it("les exemples proposés sont tous compris", () => {
     for (const unit of layout.units.slice(0, 12)) {
       const { shell, plan } = interiorOf(program, unit.unitId, layout)!;
-      const own: OpenUnit = { shell, plan, rooms: roomsOf(plan, shell), roomId: null };
+      const own: OpenUnit = { saved: { shell, plan }, design: program.design, shell, plan, rooms: roomsOf(plan, shell), roomId: null };
       for (const example of interiorExamples(own)) {
         expect(interpretInterior(example, layout.units, own)?.kind, `${unit.label} : ${example}`).toBe("edit");
       }

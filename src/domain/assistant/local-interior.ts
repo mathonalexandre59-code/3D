@@ -6,7 +6,6 @@ import {
   FLOOR_LABELS,
   FURNITURE,
   FURNITURE_TYPES,
-  inspectPlan,
   itemsIn,
   joinRooms,
   lengthOf,
@@ -21,6 +20,7 @@ import {
   sectionsBetween,
   setRoom,
   turnItem,
+  wallLock,
   wallRange,
   type FloorFinish,
   type FurnitureType,
@@ -30,7 +30,9 @@ import {
   type RoomKind,
   type Shell,
 } from "../interior";
+import type { DesignSettings, Dwelling, Goal, Variant } from "../design";
 import { formatArea, formatNumber, plural } from "../program";
+import { describeAnalysis, interpretDesign } from "./local-design";
 import { normalize } from "./normalize";
 
 /*
@@ -40,6 +42,10 @@ import { normalize } from "./normalize";
 
 /** Le logement ouvert, tel qu'il est à l'écran. */
 export interface OpenUnit {
+  /** Le logement tel qu'il est enregistré : les conséquences d'une modification se mesurent par rapport à lui. */
+  saved: Dwelling;
+  /** Les règles de conception du projet. */
+  design: DesignSettings;
   shell: Shell;
   plan: Interior;
   rooms: readonly Room[];
@@ -56,6 +62,8 @@ export type InteriorReply =
   /** Va voir une pièce. */
   | { kind: "visit"; roomId: string; text: string }
   | { kind: "edit"; plan: Interior; text: string }
+  /** Plusieurs plans possibles : l'utilisateur en choisit un sur le plan. */
+  | { kind: "variants"; goal: Goal; variants: Variant[]; text: string }
   | { kind: "message"; text: string; suggestions: string[] };
 
 const say = (text: string, suggestions: string[] = []): InteriorReply => ({ kind: "message", text, suggestions });
@@ -198,6 +206,9 @@ export function interpretInterior(
   if (open) return interpretEdit(match, sentence, open);
 
   // Aucun logement ouvert : on ne devine pas lequel, mais on explique comment faire.
+  if (/^(?:optimise|reorganise|repense|ameliore)[rz]? (?:ce |cet |l |le |la |une? |mon )?(?:logements?\b|t[1-5]\b|cuisine|salle de bain|sejour|chambre)/.test(sentence)) return say(...openUnitFirst(units));
+  const own = /^(?:transforme|converti|change|passe|fai)\w* (?:ce|cet|mon) (?:logements?|(?<type>t[1-5])) en (?:un )?t[1-5]$/.exec(sentence);
+  if (own) return say(openUnitFirst(units)[0], own.groups?.type ? [`Ouvre un ${own.groups.type.toUpperCase()}`] : openUnitFirst(units)[1]);
   if (/(?:cloison|canape|\blits?\b|armoire|baignoire|cuisine|sejour|salon|chambre)/.test(sentence) && new RegExp(`^(?:${REMOVE}|${BREAK}|${ADD}|ouvr|ferme|divis|cloisonn|pein|repein|meubl|vide|deplac)`).test(sentence)) {
     return say(...openUnitFirst(units));
   }
@@ -249,13 +260,10 @@ function interpretEdit(match: (source: string) => Record<string, string> | null,
     return say(`${list.join(", ")}. Total : ${formatArea(shell.area)}, la surface du programme.`);
   }
   if (/^(?:qu est ce qui ne va pas|quels sont les (?:problemes|points a revoir|points de vigilance)|verifie[rz]?(?: le plan| l amenagement)?|que faut il revoir)$/.test(sentence)) {
-    const issues = inspectPlan(plan, shell);
-    return say(
-      issues.length === 0
-        ? "Je ne vois rien à revoir : tout est accessible et les meubles ne se gênent pas. Ce contrôle ne remplace pas une vérification réglementaire."
-        : `${capital(plural(issues.length, "point"))} à regarder : ${issues.slice(0, 6).map((i) => i.message).join(" ")}`,
-    );
+    return say(describeAnalysis({ shell, plan }, open.design, open.saved));
   }
+  const designed = interpretDesign(match, sentence, open, theRoom);
+  if (designed) return designed;
   const surface = match("(?:quelle est |donne[rz]?(?:-moi)? )?(?:la )?surface (?:du |de la |de l |des )(?<room>.+)");
   if (surface) {
     const room = theRoom(surface.room, (r) => `quelle est la surface de ${r}`);
@@ -277,7 +285,7 @@ function interpretEdit(match: (source: string) => Record<string, string> | null,
     const pairs = pairsOf(open).slice(0, 4).map(([a, b]) => `Supprime la cloison entre ${roomWithArticle(a)} et ${roomWithArticle(b)}`);
     return say("Quelle cloison ? Vous pouvez aussi la choisir sur le plan et la faire glisser.", sentence.startsWith("d") && !sentence.startsWith("demol") ? [] : pairs);
   }
-  if (/(?:fenetres?|baies?(?: vitrees?)?|facade|murs? (?:exterieurs?|porteurs?)|balcons?|terrasses?|porte (?:d entree|paliere))/.test(sentence) && new RegExp(`^(?:${BREAK}|${ADD}|agrandi|deplac|perce|chang)`).test(sentence)) {
+  if (/(?:fenetres?|baies?(?: vitrees?)?|facade|murs? exterieurs?|balcons?|terrasses?|porte (?:d entree|paliere))/.test(sentence) && new RegExp(`^(?:${BREAK}|${ADD}|agrandi|deplac|perce|chang)`).test(sentence)) {
     return say("Les murs extérieurs, les fenêtres, le balcon et la porte d'entrée viennent de la maquette du bâtiment : ils ne se modifient pas ici.");
   }
   const larger = match("(?<verb>agrandi(?:s|r|ssez)?|elargi(?:s|r|ssez)?|redui(?:s|re|sez)|retreci(?:s|r|ssez)?) (?<room>.+)");
@@ -302,6 +310,7 @@ function interpretEdit(match: (source: string) => Record<string, string> | null,
     if (!isRoom(a)) return a;
     if (!isRoom(b)) return b;
     if (a === b) return say(`C'est déjà une seule pièce : « ${a.name} », ${formatArea(Math.round(a.area * 10) / 10)}.`);
+    if (sectionsBetween(plan, rooms, a, b).some((s) => wallLock(plan, s.wallId) === "bearing")) return say(BEARING);
     return done(
       joinRooms(plan, shell, a.id, b.id),
       `La cloison entre ${roomWithArticle(a)} et ${roomWithArticle(b)} est supprimée.`,
@@ -503,6 +512,7 @@ function movesOf({ shell, plan, rooms }: OpenUnit, room: Room, outwards: boolean
     .map((m) => m.text);
 }
 
+const BEARING = "Un mur porteur est en jeu : il ne se déplace pas et ne se supprime pas. S'il est mal renseigné, changez d'abord sa nature sur le plan.";
 /** Ajouté à la réponse quand un meuble ne rentre pas vraiment. */
 export const TIGHT = " La place manque : à vous de l'ajuster sur le plan.";
 
@@ -520,6 +530,7 @@ function moveBetween(
   if (!isRoom(b)) return b;
   const [shared] = sectionsBetween(plan, rooms, a, b).sort((x, y) => lengthOf(y.section) - lengthOf(x.section));
   if (!shared) return say(`${capital(roomWithArticle(a))} et ${roomWithArticle(b)} ne se touchent pas.`);
+  if (wallLock(plan, shared.wallId)) return say(BEARING);
   const { vertical, line } = shared.section;
   const aim = bare(slide.to);
   const direction = vertical ? { gauche: -1, droite: 1 }[aim] : { haut: -1, facade: -1, bas: 1, palier: 1 }[aim];

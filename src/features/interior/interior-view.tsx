@@ -10,7 +10,7 @@ import { moveItem, roomAt, viewpointOf, type Interior, type Item, type Point, ty
 import { formatArea } from "@/domain/program";
 import { fitDistance } from "../viewer3d/geometry";
 import { LabelLayer, LabelProjector, type Label } from "../viewer3d/labels";
-import { Envelope, OUTER, RoomFloor, Walls } from "./plan-drawing";
+import { Envelope, Fixtures, OUTER, RoomFloor, Walls } from "./plan-drawing";
 import { AMBIENCE_IDS, AMBIENCES, type Ambience } from "./scene/ambiences";
 import { Apartment, isClick, planPoint } from "./scene/apartment";
 import { Setting } from "./scene/setting";
@@ -138,7 +138,7 @@ export default function InteriorView({ studio, mode }: { studio: OpenStudio; mod
   const entered = useRef<Point | null>(null);
   const container = useRef<HTMLDivElement>(null);
   const labelElements = useRef(new Map<string, HTMLElement>());
-  const drag = useFurnitureDrag(studio, !walking);
+  const drag = useFurnitureDrag(studio, !walking && !studio.readOnly);
 
   // Le sol garde sa couleur : c'est l'étiquette qui montre la pièce choisie.
   const selectedRoomId = selection?.type === "room" ? selection.id : null;
@@ -194,7 +194,8 @@ export default function InteriorView({ studio, mode }: { studio: OpenStudio; mod
     if (goal) visitGoal(goal.roomId);
   }, [goal]);
   const current = rooms.find((r) => r.id === roomId);
-  const raised = studio.dirty ? "bottom-36 sm:bottom-20" : "bottom-3";
+  // Au-dessus de la barre d'enregistrement, quelle que soit sa hauteur (`reserveSpace`).
+  const raised = "bottom-[calc(0.75rem+var(--save-bar,0px))]";
 
   return (
     <div ref={container} className="relative h-full" style={{ cursor: "grab" }}>
@@ -269,7 +270,7 @@ export default function InteriorView({ studio, mode }: { studio: OpenStudio; mod
           </p>
           <MiniMap studio={studio} ref={marker} className={raised} onGo={(to) => walker.current?.goTo(to)} />
           {!helped && (
-            <div className={clsx(floating, "absolute top-16 left-1/2 z-10 flex w-max max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-2 py-2 pr-2 pl-4 text-sm")}>
+            <div className={clsx(floating, "absolute left-1/2 z-10 flex w-max max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-2 py-2 pr-2 pl-4 text-sm", studio.dirty ? "top-29" : "top-16")}>
               <p>
                 <strong className="font-semibold">Faites glisser</strong> pour regarder, <strong className="font-semibold">cliquez au sol</strong> pour avancer. Au clavier : flèches ou ZQSD.
               </p>
@@ -363,6 +364,7 @@ function MiniMap({ studio, ref, className, onGo }: { studio: OpenStudio; ref: Re
         ))}
         <Envelope shell={shell} />
         <Walls plan={plan} />
+        <Fixtures fixtures={plan.fixtures} />
         <g ref={ref}>
           <path d="M0 0 L-1.15 -1.7 A2.05 2.05 0 0 1 1.15 -1.7 Z" fill="#1d5bbf" fillOpacity={0.28} />
           <circle r={0.24} fill="#1d5bbf" stroke="#ffffff" strokeWidth={0.09} />

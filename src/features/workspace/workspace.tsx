@@ -19,6 +19,7 @@ import { layoutBuilding } from "@/domain/building";
 import { describeUnitChanges, unitChanges } from "@/domain/changes";
 import type { ProjectDocument } from "@/domain/documents";
 import type { MarketProfile } from "@/domain/market";
+import { scanProgram, type DesignSettings } from "@/domain/design";
 import { interiorOf, roomsOf, type Interior } from "@/domain/interior";
 import { checkProgram, computeMetrics } from "@/domain/program";
 import {
@@ -35,6 +36,7 @@ import {
 } from "@/domain/projects";
 import { AssistantPanel } from "../assistant/assistant-panel";
 import { useConversation } from "../assistant/use-conversation";
+import { RulesDialog } from "../design/rules-dialog";
 import { DocumentView } from "../documents/document-view";
 import { useDocuments } from "../documents/use-documents";
 import { Inspector } from "../interior/inspector";
@@ -178,6 +180,8 @@ export function Workspace({
   useUrlParam("logement", interior?.unitId ?? null, canSave);
   /** Le logement ouvert, vu par l'assistant : le brouillon, et la pièce choisie. */
   const openUnit: OpenUnit | null = interior && {
+    saved: interior.saved,
+    design: interior.design,
     shell: interior.shell,
     plan: interior.settled,
     rooms: interior.rooms,
@@ -205,8 +209,9 @@ export function Workspace({
     if (!openUnit || openUnit.shell.unitId !== unitId) {
       return { text: "Vous avez quitté ce logement entre-temps : je n'y ai rien changé.", suggestions: [] };
     }
-    const { plan, text, suggestions } = applyInteriorSteps(answer, openUnit);
-    if (!plan) return { text, suggestions };
+    const { plan, variants, text, suggestions } = applyInteriorSteps(answer, openUnit);
+    if (variants) interior!.propose(variants.goal, variants.variants);
+    if (variants || !plan) return { text, suggestions };
     interior!.edit(plan);
     return { text: withReminder(text, "\n\n"), suggestions };
   }
@@ -258,6 +263,7 @@ export function Workspace({
   const metrics = useMemo(() => computeMetrics(program), [program]);
   const warnings = useMemo(() => checkProgram(metrics), [metrics]);
   const layout = useMemo(() => layoutBuilding(program), [program]);
+  const alerts = useMemo(() => scanProgram(program, layout), [program, layout]);
   const arrangedUnitIds = useMemo(() => new Set(program.plans.flatMap((p) => p.unitIds)), [program]);
   const activeIds = useMemo(() => activeRevisionIds(history, revision), [history, revision]);
 
@@ -362,15 +368,20 @@ export function Workspace({
     leaveStudio(units[(index + direction + units.length) % units.length].unitId);
   };
   const shell = studio.shell;
-  const similarUnits = shell
-    ? currentLayout.units.filter((u) => u.unitId !== shell.unitId && u.typology === shell.typology && u.area === shell.area)
+  /** Le type enregistré compte : celui du brouillon est peut-être en train de changer. */
+  const model = studio.saved?.shell;
+  const similarUnits = model
+    ? currentLayout.units.filter((u) => u.unitId !== model.unitId && u.typology === model.typology && u.area === model.area)
     : [];
   /** Enregistre l'aménagement : le clic sur « Enregistrer » vaut validation. */
   const saveInterior = async (plan: Interior | null, toSimilar: boolean) => {
-    if (!shell) return;
+    if (!shell || !model) return;
+    if (plan && studio.blocking.length > 0) return setStudioError(null);
     setStudioError(null);
     const unitIds = [shell.unitId, ...(toSimilar ? similarUnits.map((u) => u.unitId) : [])];
-    const request = { operations: [{ action: "set_unit_plan" as const, unitIds, plan }], preserveTotalUnits: false };
+    const changed = plan !== null && (shell.typology !== model.typology || shell.envelope !== model.envelope);
+    const type = changed ? { typology: shell.typology, envelope: shell.envelope } : {};
+    const request = { operations: [{ action: "set_unit_plan" as const, unitIds, plan, ...type }], preserveTotalUnits: false };
     const result = await commit({ type: "change", request }, null);
     if (result.status === "saved") {
       studio.discard();
@@ -378,6 +389,18 @@ export function Workspace({
     } else if (result.status === "conflict") {
       setStudioError("Le programme vient d'être modifié ailleurs. Vérifiez votre aménagement, puis enregistrez à nouveau.");
     } else setStudioError(result.message);
+  };
+
+  const [editsRules, setEditsRules] = useState(false);
+  /** Les règles se changent dans leur fenêtre : « Enregistrer les règles » vaut validation. */
+  const saveRules = async (design: DesignSettings): Promise<string | null> => {
+    const request = { operations: [{ action: "set_design_rules" as const, design }], preserveTotalUnits: false };
+    const result = await commit({ type: "change", request }, null);
+    if (result.status === "saved") {
+      conversation.note(`${result.revision.summary}. C'est enregistré (version ${result.revision.number}) ; vous pouvez annuler à tout moment.`);
+      return null;
+    }
+    return result.status === "conflict" ? "Le programme vient d'être modifié ailleurs. Fermez cette fenêtre, puis recommencez." : result.message;
   };
 
   const examplesFor = (unitId: string) => {
@@ -412,8 +435,12 @@ export function Workspace({
         return say("Dernier geste annulé dans le logement.");
       case "save":
         if (!interior || !studio.dirty) return say("Il n'y a rien à enregistrer : l'aménagement est à jour.");
+        if (studio.blocking.length > 0) return say(`Je ne peux pas enregistrer ce plan : ${studio.blocking.map((f) => f.message).join(" ")}`);
         void saveInterior(interior.settled, false);
         return say("J'enregistre l'aménagement de ce logement.");
+      case "variants":
+        interior!.propose(reply.goal, reply.variants);
+        return say(reply.text);
       case "edit": {
         interior!.edit(reply.plan);
         return say(withReminder(reply.text, " "));
@@ -578,6 +605,8 @@ export function Workspace({
               similarCount={similarUnits.length}
               onReset={() => void saveInterior(null, false)}
               onApplyToSimilar={() => void saveInterior(interior.settled, true)}
+              onShowPlan={() => setTab("model")}
+              onOpenRules={() => setEditsRules(true)}
             />
           ) : (
             <DataPanel
@@ -606,6 +635,15 @@ export function Workspace({
                 },
               }}
               market={{ profile: market.market, onOpen: showMarket }}
+              design={{
+                alerts,
+                onOpenUnit: (id) => {
+                  if (showsOther) return locateUnit(id);
+                  goToUnit(id, "plan");
+                  studio.setTab("analysis");
+                },
+                onOpenRules: showsOther ? null : () => setEditsRules(true),
+              }}
               activeFloor={activeFloor}
               arrangedUnitIds={arrangedUnitIds}
               selectedUnitId={selectedUnitId}
@@ -635,6 +673,8 @@ export function Workspace({
       >
         Les modifications faites dans le logement {shell?.label} ne sont pas enregistrées. Elles seront perdues.
       </ConfirmDialog>
+
+      <RulesDialog open={editsRules} design={revision.program.design} onClose={() => setEditsRules(false)} onSave={saveRules} />
 
       <nav aria-label="Panneaux" className="grid shrink-0 grid-cols-3 border-t border-line bg-surface lg:hidden">
         {TABS.map(({ id, label, icon: Icon }) => (

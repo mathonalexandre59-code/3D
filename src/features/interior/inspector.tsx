@@ -1,19 +1,22 @@
 "use client";
 
 import { clsx } from "clsx";
-import { ArrowLeftRight, Copy, Eraser, Info, RotateCw, Sofa, SquareSplitHorizontal, Trash2, TriangleAlert, CircleCheck, FlipHorizontal2 } from "lucide-react";
+import { ArrowLeftRight, Copy, Eraser, FlipHorizontal2, RotateCw, Sofa, SquareSplitHorizontal, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { ORIGINS } from "@/domain/design";
 import {
   addDoor,
   addItem,
   clearItems,
   divideRoom,
   duplicateItem,
+  FIXTURE_LABELS,
   FLOOR_LABELS,
   FLOORS,
   FURNITURE,
   FURNITURE_GROUPS,
   FURNITURE_TYPES,
+  isBearing,
   itemsIn,
   joinRooms,
   moveWall,
@@ -28,24 +31,32 @@ import {
   roomsBeside,
   ROOMS,
   setRoom,
+  setWallNature,
   spanOf,
   turnItem,
   updateDoor,
+  updateFixture,
+  wallLock,
   wallRange,
+  type Certainty,
   type Room,
   type RoomKind,
 } from "@/domain/interior";
-import { formatArea, plural } from "@/domain/program";
+import { formatArea } from "@/domain/program";
+import { AnalysisTab } from "../design/analysis-tab";
+import { VariantsTab } from "../design/variants-tab";
+import { Action } from "./action";
 import { FLOOR_COLORS, PAINT_COLORS, ROOM_TINTS } from "./colors";
 import { FurnitureIcon } from "./furniture-symbol";
 import { DRAG_TYPE, meters } from "./plan-editor";
-import type { OpenStudio, Selection } from "./use-studio";
+import type { OpenStudio, Selection, StudioTab } from "./use-studio";
 
 const TABS = [
   ["furnish", "Meubler"],
   ["rooms", "Pièces"],
-  ["issues", "À revoir"],
-] as const;
+  ["variants", "Variantes"],
+  ["analysis", "Analyse"],
+] as const satisfies readonly (readonly [StudioTab, string])[];
 
 /** Le panneau de droite quand un logement est ouvert : ce que l'on a choisi, et ce que l'on peut ajouter. */
 export function Inspector({
@@ -53,15 +64,20 @@ export function Inspector({
   similarCount,
   onReset,
   onApplyToSimilar,
+  onShowPlan,
+  onOpenRules,
 }: {
   studio: OpenStudio;
   /** Nombre d'autres logements du même modèle. */
   similarCount: number;
   onReset: () => void;
   onApplyToSimilar: () => void;
+  /** Sur téléphone, le plan est sur un autre écran que ce panneau. */
+  onShowPlan: () => void;
+  onOpenRules: () => void;
 }) {
-  const [tab, setTab] = useState<(typeof TABS)[number][0]>("furnish");
-  const warnings = studio.issues.filter((i) => i.level === "warning").length;
+  const { tab, setTab } = studio;
+  const warnings = studio.findings.filter((f) => f.level !== "info").length;
   return (
     <div className="flex h-full flex-col">
       <SelectionCard studio={studio} />
@@ -81,8 +97,10 @@ export function Inspector({
             )}
           >
             {label}
-            {id === "issues" && warnings > 0 && (
-              <span className="rounded-full bg-warning-tint px-1.5 text-xs text-warning-ink tabular-nums">{warnings}</span>
+            {id === "analysis" && warnings > 0 && (
+              <span className={clsx("rounded-full px-1.5 text-xs tabular-nums", studio.blocking.length > 0 ? "bg-danger-tint text-danger" : "bg-warning-tint text-warning-ink")}>
+                {warnings}
+              </span>
             )}
           </button>
         ))}
@@ -90,27 +108,14 @@ export function Inspector({
       <div id={`studio-panel-${tab}`} role="tabpanel" aria-labelledby={`studio-tab-${tab}`} className="min-h-0 flex-1 overflow-y-auto">
         {tab === "furnish" && <Catalogue studio={studio} />}
         {tab === "rooms" && <RoomList studio={studio} similarCount={similarCount} onReset={onReset} onApplyToSimilar={onApplyToSimilar} />}
-        {tab === "issues" && <Issues studio={studio} />}
+        {tab === "variants" && <VariantsTab studio={studio} onShowPlan={onShowPlan} />}
+        {tab === "analysis" && <AnalysisTab studio={studio} onOpenRules={onOpenRules} />}
       </div>
     </div>
   );
 }
 
 // ─────────────────────────── Sélection ───────────────────────────
-
-function Action({ icon: Icon, children, onClick, disabled }: { icon: typeof Copy; children: ReactNode; onClick: () => void; disabled?: boolean }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-2.5 text-xs font-semibold text-ink-soft transition-colors hover:bg-tint hover:text-navy disabled:opacity-40"
-    >
-      <Icon className="size-3.5" aria-hidden />
-      {children}
-    </button>
-  );
-}
 
 function Card({ title, detail, children }: { title: string; detail?: string; children: ReactNode }) {
   return (
@@ -127,7 +132,7 @@ function SelectionCard({ studio }: { studio: OpenStudio }) {
   if (!selection) {
     return (
       <p className="border-b border-line bg-tint/40 px-5 py-4 text-sm text-ink-soft">
-        Cliquez sur une pièce, une cloison, une porte ou un meuble pour le modifier.
+        Cliquez sur une pièce, un mur, une porte ou un meuble pour le modifier.
       </p>
     );
   }
@@ -164,6 +169,9 @@ function SelectionCard({ studio }: { studio: OpenStudio }) {
       if (!wall) return null;
       const span = spanOf(wall);
       const range = wallRange(settled, shell, wall.id)!;
+      const bearing = isBearing(wall);
+      const lock = wallLock(settled, wall.id);
+      const setNature = (role: "partition" | "bearing", confirmed: boolean) => edit(setWallNature(settled, shell, wall.id, role, confirmed ? "confirmed" : "declared"));
       const door = () => {
         const added = addDoor(settled, wall.id, selection.along);
         if (!added) return;
@@ -171,8 +179,13 @@ function SelectionCard({ studio }: { studio: OpenStudio }) {
         studio.select({ type: "door", id: added.doorId });
       };
       return (
-        <Card title="Cloison" detail={`${meters(span.to - span.from)} de long. Faites-la glisser pour la déplacer.`}>
-          <label className="flex w-full items-center gap-3 text-xs font-medium text-ink-soft">
+        <Card
+          title={bearing ? "Mur porteur" : "Cloison"}
+          detail={`${meters(span.to - span.from)} de long. ${bearing ? "Il ne se déplace pas et ne se supprime pas : il soutient le bâtiment." : lock ? "Elle rejoint un mur porteur : elle ne peut pas bouger." : "Faites-la glisser pour la déplacer."}`}
+        >
+          <Choice label="Nature du mur" value={bearing ? "bearing" : "partition"} options={{ partition: "Cloison", bearing: "Mur porteur" }} onChange={(role) => setNature(role, false)} />
+          <Certain origin={wall.certainty ?? "assumed"} onChange={(confirmed) => setNature(bearing ? "bearing" : "partition", confirmed)} />
+          {!lock && <label className="flex w-full items-center gap-3 text-xs font-medium text-ink-soft">
             Position
             <input
               type="range"
@@ -184,11 +197,29 @@ function SelectionCard({ studio }: { studio: OpenStudio }) {
               className="min-w-0 flex-1 accent-navy"
             />
             <span className="w-14 text-right tabular-nums">{meters(span.line)}</span>
-          </label>
+          </label>}
           <Action icon={SquareSplitHorizontal} onClick={door}>
             Ajouter une porte
           </Action>
-          {remove("Supprimer cette partie")}
+          {!bearing && remove("Supprimer cette partie")}
+        </Card>
+      );
+    }
+    case "fixture": {
+      const fixture = plan.fixtures.find((f) => f.id === selection.id);
+      if (!fixture) return null;
+      const change = (value: Parameters<typeof updateFixture>[3]) => edit(updateFixture(settled, shell, fixture.id, value));
+      return (
+        <Card
+          title={FIXTURE_LABELS[fixture.kind]}
+          detail={`${roomAt(rooms, fixture)?.name ?? ""}. ${fixture.kind === "column" ? "Un poteau soutient le bâtiment" : "Une gaine dessert tous les niveaux"} : faites glisser ce repère à sa vraie place, puis organisez le plan autour.`}
+        >
+          <div key={fixture.id} className="grid w-full grid-cols-2 gap-2">
+            <SizeInput label="Largeur" value={fixture.width} onChange={(width) => change({ width })} />
+            <SizeInput label="Profondeur" value={fixture.depth} onChange={(depth) => change({ depth })} />
+          </div>
+          <Certain origin={fixture.certainty} onChange={(confirmed) => change({ certainty: confirmed ? "confirmed" : "declared" })} />
+          {remove()}
         </Card>
       );
     }
@@ -201,6 +232,61 @@ function SelectionCard({ studio }: { studio: OpenStudio }) {
   }
 }
 
+/** Deux ou trois choix qui s'excluent. */
+function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: Record<T, string>; onChange: (value: T) => void }) {
+  return (
+    <div role="group" aria-label={label} className="flex w-full rounded-lg border border-line bg-surface p-0.5">
+      {(Object.keys(options) as T[]).map((option) => (
+        <button
+          key={option}
+          type="button"
+          aria-pressed={value === option}
+          onClick={() => value !== option && onChange(option)}
+          className={clsx("flex-1 rounded-md px-1 py-1.5 text-xs font-semibold", value === option ? "bg-navy text-white" : "text-ink-soft hover:bg-canvas")}
+        >
+          {options[option]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Ce que l'on sait de cet élément. L'application ne passe jamais d'elle-même à « confirmé ». */
+function Certain({ origin, onChange }: { origin: Certainty; onChange: (confirmed: boolean) => void }) {
+  return (
+    <label className="flex w-full items-start gap-2 text-xs text-ink-soft">
+      <input type="checkbox" checked={origin === "confirmed"} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 size-4 shrink-0 accent-navy" />
+      <span>
+        Confirmé par un professionnel ou un plan de structure
+        {origin !== "confirmed" && <span className="block text-ink-muted">{ORIGINS[origin].help}</span>}
+      </span>
+    </label>
+  );
+}
+
+function SizeInput({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
+  return (
+    <label className="text-xs font-medium text-ink-soft">
+      {label} (m)
+      <input
+        key={value}
+        type="number"
+        min={0.1}
+        max={3}
+        step={0.05}
+        defaultValue={value}
+        onBlur={(e) => {
+          const next = e.target.valueAsNumber;
+          if (Number.isFinite(next) && next !== value) onChange(next);
+          else e.target.value = String(value);
+        }}
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        className="mt-1 h-9 w-full rounded-lg border border-line-strong bg-surface px-2 text-sm text-ink tabular-nums"
+      />
+    </label>
+  );
+}
+
 const DOOR_KINDS = { hinged: "Battante", sliding: "Coulissante", opening: "Passage libre" } as const;
 
 function DoorCard({ studio, selection, remove }: { studio: OpenStudio; selection: Selection; remove: ReactNode }) {
@@ -211,19 +297,7 @@ function DoorCard({ studio, selection, remove }: { studio: OpenStudio; selection
   const beside = roomsBeside(rooms, placed).map((r) => r?.name ?? "extérieur");
   return (
     <Card title={door.kind === "opening" ? "Passage" : "Porte"} detail={`Entre ${beside.join(" et ")}`}>
-      <div role="group" aria-label="Type de porte" className="flex w-full rounded-lg border border-line bg-surface p-0.5">
-        {(Object.keys(DOOR_KINDS) as (keyof typeof DOOR_KINDS)[]).map((kind) => (
-          <button
-            key={kind}
-            type="button"
-            aria-pressed={door.kind === kind}
-            onClick={() => edit(updateDoor(settled, door.id, { kind }))}
-            className={clsx("flex-1 rounded-md px-1 py-1.5 text-xs font-semibold", door.kind === kind ? "bg-navy text-white" : "text-ink-soft hover:bg-canvas")}
-          >
-            {DOOR_KINDS[kind]}
-          </button>
-        ))}
-      </div>
+      <Choice label="Type de porte" value={door.kind} options={DOOR_KINDS} onChange={(kind) => edit(updateDoor(settled, door.id, { kind }))} />
       <label className="flex w-full items-center gap-3 text-xs font-medium text-ink-soft">
         Largeur
         <input
@@ -432,7 +506,7 @@ function Catalogue({ studio }: { studio: OpenStudio }) {
 }
 
 function RoomList({ studio, similarCount, onReset, onApplyToSimilar }: { studio: OpenStudio; similarCount: number; onReset: () => void; onApplyToSimilar: () => void }) {
-  const { rooms, shell, selection, select, customised, dirty } = studio;
+  const { rooms, shell, saved, selection, select, customised, dirty } = studio;
   return (
     <div>
       <ul className="px-3 py-3">
@@ -468,7 +542,7 @@ function RoomList({ studio, similarCount, onReset, onApplyToSimilar }: { studio:
         <div className="mt-3 flex flex-wrap gap-2">
           {similarCount > 0 && (customised || dirty) && (
             <Action icon={Copy} onClick={onApplyToSimilar}>
-              Appliquer {similarCount === 1 ? `à l'autre ${shell.typology} identique` : `aux ${similarCount} autres ${shell.typology} identiques`}
+              Appliquer {similarCount === 1 ? `à l'autre ${saved.shell.typology} identique` : `aux ${similarCount} autres ${saved.shell.typology} identiques`}
             </Action>
           )}
           {customised && (
@@ -478,52 +552,6 @@ function RoomList({ studio, similarCount, onReset, onApplyToSimilar }: { studio:
           )}
         </div>
       </section>
-    </div>
-  );
-}
-
-function Issues({ studio: { issues, select, settled } }: { studio: OpenStudio }) {
-  const choose = (target: (typeof issues)[number]["target"]) => {
-    if (!target) return;
-    if (target.type !== "wall") return select({ type: target.type, id: target.id });
-    const wall = settled.walls.find((w) => w.id === target.id);
-    if (wall) select({ type: "wall", id: wall.id, along: spanOf(wall).from });
-  };
-  return (
-    <div className="px-5 py-4">
-      {issues.length === 0 ? (
-        <p className="flex items-start gap-2 text-sm text-good">
-          <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden />
-          Rien à signaler : toutes les pièces sont accessibles et les meubles ne se gênent pas.
-        </p>
-      ) : (
-        <>
-          <p className="mb-2 text-xs text-ink-muted">{plural(issues.length, "point")} à regarder</p>
-          <ul className="space-y-1.5">
-            {issues.map(({ id, level, message, target }) => (
-              <li key={id}>
-                <button
-                  type="button"
-                  disabled={!target}
-                  onClick={() => choose(target)}
-                  className={clsx(
-                    "flex w-full items-start gap-2 rounded-lg px-3 py-2 text-left text-sm",
-                    level === "warning" ? "bg-warning-tint text-warning-ink" : "bg-canvas text-ink-soft",
-                    target && "hover:brightness-97",
-                  )}
-                >
-                  {level === "warning" ? <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /> : <Info className="mt-0.5 size-4 shrink-0" aria-hidden />}
-                  {message}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      <p className="mt-4 text-xs text-ink-muted">
-        Contrôles de bon sens, calculés sur le dessin. Ils ne remplacent ni l&apos;avis d&apos;un architecte ni une vérification réglementaire
-        (accessibilité, sécurité incendie, surfaces minimales).
-      </p>
     </div>
   );
 }

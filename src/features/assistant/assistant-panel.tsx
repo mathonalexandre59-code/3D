@@ -75,8 +75,9 @@ export function AssistantPanel({
 
   useEffect(() => {
     // « nearest » montre le début d'une réponse trop haute pour tenir à l'écran.
+    // On suit le dernier message, et non leur nombre : il ne change plus une fois la conversation pleine.
     log.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
-  }, [entries.length, thinking, lastStatus]);
+  }, [last?.id, thinking, lastStatus]);
 
   const submit = (message: string) => {
     const trimmed = message.trim();

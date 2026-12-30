@@ -35,6 +35,8 @@ export interface Shell {
   unitId: string;
   label: string;
   typology: Typology;
+  /** Le type pour lequel les fenêtres et la porte palière sont dessinées. */
+  envelope: Typology;
   /** Surface habitable du programme, en m². C'est elle qui fait foi. */
   area: number;
   floor: number;
@@ -47,6 +49,8 @@ export interface Shell {
   outdoor: { kind: "terrace" | "balcony" | "railing"; at: number; width: number };
   /** Passe d'un point du logement à un point du bâtiment. */
   toBuilding: (point: Point) => { x: number; z: number };
+  /** Le même logement, d'un autre type. `envelope` : le type pour lequel sa façade est dessinée. */
+  as: (typology: Typology, envelope?: Typology) => Shell;
 }
 
 export function unitShell(layout: BuildingLayout, unit: PlacedUnit): Shell {
@@ -73,7 +77,7 @@ export function unitShell(layout: BuildingLayout, unit: PlacedUnit): Shell {
     openings.push(...from.map((at): ShellOpening => ({ side, at, kind: "window", width, bottom, height })));
   }
 
-  const canonical = entranceAt(unit.typology, width, depth, throughUnit);
+  const canonical = entranceAt(unit.envelope, width, depth, throughUnit);
   // Sans couloir, le logement s'ouvre du côté de l'escalier.
   const stairsSide: Side = localX(cage.core.x) < width / 2 ? "left" : "right";
   openings.push({
@@ -90,6 +94,7 @@ export function unitShell(layout: BuildingLayout, unit: PlacedUnit): Shell {
     unitId: unit.unitId,
     label: unit.label,
     typology: unit.typology,
+    envelope: unit.envelope,
     area: unit.area,
     floor: unit.floor,
     width,
@@ -99,6 +104,7 @@ export function unitShell(layout: BuildingLayout, unit: PlacedUnit): Shell {
     exterior: { front: true, back: throughUnit, ...gable },
     outdoor: { kind: outdoorSpace(unit), at: cm(localX(living.x)), width: living.width },
     toBuilding: ({ x, y }) => (front ? { x: right - x, z: face - y } : { x: left + x, z: face + y }),
+    as: (typology, envelope = typology) => unitShell(layout, { ...unit, typology, envelope }),
   };
 }
 

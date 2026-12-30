@@ -370,6 +370,20 @@ test.describe("assistant", () => {
     await expect(page.getByRole("main")).toContainText(/Ce mois-ci : \d+ demandes? à l'IA, pour 0,\d+/);
   });
 
+  test("une longue conversation montre toujours la dernière réponse", async ({ page }) => {
+    await createHorizonCopy(page);
+    const log = page.getByRole("log", { name: "Conversation" });
+    // La conversation garde 60 messages : au-delà, les plus anciens laissent la place.
+    for (let i = 0; i < 31; i++) {
+      await send(page, "Combien de T3 ?");
+      await expect(page.getByRole("button", { name: "Envoyer" })).toBeVisible();
+    }
+    await expect(log.locator(":scope > *")).toHaveCount(60);
+    await send(page, "Combien de T4 ?");
+    await expect(log.locator(":scope > *").last()).toContainText("T4");
+    await expect(log.locator(":scope > *").last()).toBeInViewport({ ratio: 0.95 });
+  });
+
   test("une modification faite ailleurs entre-temps n'est jamais écrasée", async ({ page, context }) => {
     await createHorizonCopy(page);
     await send(page, "Ajoute 3 T4");

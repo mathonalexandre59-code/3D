@@ -117,15 +117,40 @@ export function describeUnitChanges({ added, removed, changed, moved, arranged }
 export function describeChange(before: Program, after: Program): string {
   const [a, b] = [computeMetrics(before), computeMetrics(after)];
   const parts: string[] = [];
+  const previous = new Map(before.units.map((u) => [u.id, u]));
+
+  // Un logement dont l'aménagement change le type : « A104 : T2 transformé en T3 ».
+  const converted = after.units.filter((u) => {
+    const old = previous.get(u.id);
+    return old && old.typology !== u.typology && old.area === u.area && savedPlanOf(after.plans, u.id) !== null;
+  });
+  const moves = new Map<string, string[]>();
+  for (const u of converted) {
+    const move = `${previous.get(u.id)!.typology} transformé en ${u.typology}`;
+    moves.set(move, [...(moves.get(move) ?? []), u.id]);
+  }
+  const labels = converted.length > 0 ? new Map(layoutBuilding(after).units.map((u) => [u.unitId, u.label])) : new Map<string, string>();
+  for (const [move, ids] of moves) {
+    parts.push(ids.length <= 3 ? `${ids.map((id) => labels.get(id)).join(", ")} : ${move}` : `${ids.length} ${move.replace("transformé", "transformés")}`);
+  }
+
   for (const t of TYPOLOGIES) {
-    const difference = b.byTypology[t].count - a.byTypology[t].count;
+    const own = converted.filter((u) => u.typology === t).length - converted.filter((u) => previous.get(u.id)!.typology === t).length;
+    const difference = b.byTypology[t].count - a.byTypology[t].count - own;
     if (difference !== 0) {
       parts.push(`${Math.abs(difference)} ${t} en ${difference > 0 ? "plus" : "moins"}`);
     }
   }
+  // Une moyenne qui ne bouge que par le nombre de logements n'est pas un changement de surface.
+  const resized = new Set(
+    after.units.flatMap((u) => {
+      const old = previous.get(u.id);
+      return old?.typology === u.typology && old.area !== u.area ? [u.typology] : [];
+    }),
+  );
   for (const t of TYPOLOGIES) {
     const [from, to] = [a.byTypology[t].averageArea, b.byTypology[t].averageArea];
-    if (from !== null && to !== null && from !== to) {
+    if (from !== null && to !== null && from !== to && resized.has(t)) {
       parts.push(`${t} de ${formatArea(from)} à ${formatArea(to)}`);
     }
   }
@@ -152,6 +177,7 @@ export function describeChange(before: Program, after: Program): string {
     const what = back ? "retour au plan de départ" : "aménagement intérieur";
     parts.push(labels.length <= 3 ? `${what} : ${labels.join(", ")}` : `${what} de ${labels.length} logements`);
   }
+  if (JSON.stringify(before.design) !== JSON.stringify(after.design)) parts.push("règles de conception mises à jour");
   if (parts.length === 0) parts.push("nouvelle répartition par niveau");
   const text = parts.join(", ");
   return text.charAt(0).toUpperCase() + text.slice(1);

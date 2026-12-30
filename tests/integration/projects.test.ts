@@ -4,7 +4,8 @@ import path from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Entry } from "@/domain/assistant";
-import { applyChange } from "@/domain/changes";
+import { applyChange, type Operation } from "@/domain/changes";
+import { DEFAULT_DESIGN, proposeVariants } from "@/domain/design";
 import { divideRoom, interiorOf, roomsOf } from "@/domain/interior";
 import type { Program } from "@/domain/program";
 import { scenarioService, type NewScenario } from "@/domain/projects";
@@ -118,6 +119,36 @@ function repositoryContract(open: () => Promise<ProjectRepository>) {
       expect(interiorOf(program, unit.id)!.plan).toEqual(custom);
       expect(program.units).toEqual(revision.program.units);
       expect(await save(["logement-inconnu"], (await repository.get(project.id))!.mainScenario.revision.id)).toMatchObject({ status: "error" });
+    });
+
+    it("transforme un T2 en T3, garde les règles du projet et refuse un plan bloqué", async () => {
+      const project = await open();
+      const { id: scenarioId, revision } = project.mainScenario;
+      const commit = async (operation: Operation) => {
+        const current = (await repository.get(project.id))!.mainScenario.revision;
+        return scenarioService(repository, project.id).commit({
+          scenarioId, baseRevisionId: current.id, prompt: null,
+          action: { type: "change", request: { operations: [operation], preserveTotalUnits: false } },
+        });
+      };
+      const unit = revision.program.units.find((u) => u.typology === "T2")!;
+      const { shell, plan } = interiorOf(revision.program, unit.id)!;
+      const goal = { kind: "convert", typology: "T3" } as const;
+      const [variant] = proposeVariants({ shell, plan }, goal, revision.program.design);
+      const convert: Operation = { action: "set_unit_plan", unitIds: [unit.id], plan: variant.plan, typology: "T3", envelope: variant.shell.envelope };
+
+      // Avec des chambres de 9 m² obligatoires, le serveur refuse ; avec un simple avertissement, il enregistre.
+      const strict = { ...DEFAULT_DESIGN, rules: { bedroom: { level: "blocking" as const } } };
+      expect(await commit({ action: "set_design_rules", design: strict })).toMatchObject({ status: "saved" });
+      expect(await commit(convert)).toMatchObject({ status: "error" });
+      const priced = { rules: {}, prices: { partition: 90, removal: 40, door: 350 } };
+      expect(await commit({ action: "set_design_rules", design: priced })).toMatchObject({ status: "saved" });
+      expect(await commit(convert)).toMatchObject({ status: "saved" });
+
+      const { program } = (await repository.get(project.id))!.mainScenario.revision;
+      expect(program.design).toEqual(priced);
+      expect(program.units.find((u) => u.id === unit.id)).toMatchObject({ typology: "T3", area: unit.area });
+      expect(interiorOf(program, unit.id)!.plan).toEqual(variant.plan);
     });
 
     it("refuse un scénario inconnu", async () => {

@@ -1,5 +1,5 @@
 import { FURNITURE } from "./catalogue";
-import { WALL_THICKNESS, contains, grow, itemArea, placeDoors, spanOf, type Area, type Point } from "./geometry";
+import { contains, fixtureArea, grow, itemArea, placeDoors, spanOf, thicknessOf, type Area, type Point } from "./geometry";
 import { within, type Room } from "./rooms";
 import type { Interior } from "./schema";
 import { entranceOf, openingPoint, type Shell } from "./shell";
@@ -11,8 +11,8 @@ const STEP = 0.1;
 /** Les parties pleines des cloisons : tout sauf les passages des portes. */
 export function solidWalls(plan: Pick<Interior, "walls" | "doors">): Area[] {
   const doors = placeDoors(plan);
-  const half = WALL_THICKNESS / 2;
   return plan.walls.flatMap((wall) => {
+    const half = thicknessOf(wall) / 2;
     const span = spanOf(wall);
     const gaps = doors.filter((d) => d.wall.id === wall.id).sort((a, b) => a.from - b.from);
     const parts: [number, number][] = [];
@@ -29,6 +29,9 @@ export function solidWalls(plan: Pick<Interior, "walls" | "doors">): Area[] {
     );
   });
 }
+
+/** Tout ce qui arrête un visiteur : les cloisons, les poteaux et les gaines. */
+export const obstructions = (plan: Pick<Interior, "walls" | "doors" | "fixtures">): Area[] => [...solidWalls(plan), ...plan.fixtures.map(fixtureArea)];
 
 /** Le sol découpé en carreaux de 10 cm : 1 si une personne peut s'y tenir. */
 export interface Ground {
@@ -52,7 +55,7 @@ export function groundOf(plan: Interior, shell: Pick<Shell, "width" | "depth">, 
   block({ x0: width - BODY, x1: width + 1, y0: 0, y1: depth });
   block({ x0: 0, x1: width, y0: 0, y1: BODY });
   block({ x0: 0, x1: width, y0: depth - BODY, y1: depth + 1 });
-  for (const wall of solidWalls(plan)) block(grow(wall, BODY - 0.01));
+  for (const solid of obstructions(plan)) block(grow(solid, BODY - 0.01));
   if (withItems) {
     for (const item of plan.items) if (!FURNITURE[item.type].flat) block(grow(itemArea(item), BODY - 0.04));
   }
@@ -192,7 +195,7 @@ export function viewpointOf(plan: Interior, shell: Shell, room: Pick<Room, "cell
   const ground = groundOf(plan, shell);
   const origin = nearestFree(ground, openingPoint(shell, entranceOf(shell), 0.45), 0.8);
   const from = origin === null ? null : explore(ground, origin);
-  const walls = solidWalls(plan);
+  const walls = obstructions(plan);
   const visible = (a: Point, b: Point) => {
     const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 0.05);
     for (let i = 1; i < n; i++) {

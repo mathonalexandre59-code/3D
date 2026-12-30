@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { designSettingsSchema } from "../design/settings";
 import { interiorSchema } from "../interior/schema";
 import { LIMITS, TYPOLOGIES, type ByTypology } from "../program";
 
@@ -73,7 +74,14 @@ const setPlan = z.object({
   /** Les logements qui reçoivent ce plan : un seul, ou tous ceux du même modèle. */
   unitIds: z.array(z.string().min(1).max(64)).min(1).max(LIMITS.maxUnits),
   plan: interiorSchema.nullable(),
+  /** Nouveau type des logements, quand l'aménagement le change : un T2 qui devient T3. Sinon absent. */
+  typology: z.enum(TYPOLOGIES).optional(),
+  /** Avec `typology` : le type pour lequel la façade est dessinée. Absent : le nouveau type. */
+  envelope: z.enum(TYPOLOGIES).optional(),
 });
+
+/** Règles de conception et prix unitaires. Elles se changent dans leur fenêtre, jamais par une phrase. */
+const setDesign = z.object({ action: z.literal("set_design_rules"), design: designSettingsSchema });
 
 const spokenOperations = [
   updateDistribution,
@@ -84,7 +92,7 @@ const spokenOperations = [
   lockTotal,
   setFigure,
 ] as const;
-export const operationSchema = z.union([...spokenOperations, setPlan]);
+export const operationSchema = z.union([...spokenOperations, setPlan, setDesign]);
 
 /** La demande doit laisser le nombre total de logements inchangé. */
 const preserveTotalUnits = z.boolean();

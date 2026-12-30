@@ -89,7 +89,7 @@ export function answerQuery(query: Query, program: Program): string {
 
 export const UNSUPPORTED_ANSWERS: Record<UnsupportedTopic, string> = {
   single_unit: "Je ne choisis pas la place ou l'orientation d'un logement dans l'étage. Pour changer ses cloisons, ses couleurs ou ses meubles, ouvrez-le depuis la maquette ou le tableau des logements, puis redites-moi votre demande.",
-  regulation: "Je ne vérifie pas la réglementation. Cette question relève d'un architecte ou d'un bureau de contrôle.",
+  regulation: "Je ne peux pas dire si un projet est conforme à la réglementation : cela relève d'un architecte et d'un bureau de contrôle. Dans un logement ouvert, l'onglet « Analyse » compare seulement le dessin aux règles de votre projet.",
   market:
     "Je n'ai pas de données sur ce sujet : programmes concurrents, demandeurs de logement social, prévisions de prix. Je préfère ne rien inventer. Je connais en revanche, pour chaque commune, les loyers d'annonce, les ventes, le parc social et la taille des ménages. Demandez-moi par exemple « Que dit le marché ? ».",
   building:

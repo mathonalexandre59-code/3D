@@ -17,7 +17,7 @@ const layout = layoutBuilding(program);
 function opened(typology: string): OpenUnit {
   const unit = layout.units.find((u) => u.typology === typology)!;
   const { shell, plan } = interiorOf(program, unit.unitId, layout)!;
-  return { shell, plan, rooms: roomsOf(plan, shell), roomId: null };
+  return { saved: { shell, plan }, design: program.design, shell, plan, rooms: roomsOf(plan, shell), roomId: null };
 }
 const open = opened("T3");
 const run = (steps: string[], note: string | null = null, unit = open) => applyInteriorSteps({ kind: "interior", steps, note }, unit);
@@ -29,7 +29,7 @@ it("les règles comprennent toutes les phrases que l'IA peut écrire", () => {
     for (const word of list?.[1] ?? [""]) {
       const rooms = ["la chambre 1", "la chambre 2", "la chambre 1"];
       const text = form
-        .replace(/\{(?:couleur|sol|meuble|usage)\}/, word)
+        .replace(/\{(?:couleur|sol|meuble|usage|type|but)\}/, word)
         .replace("{nombre}", form.includes("cm") ? "5" : "2")
         .replace(/\{pièce\}/g, () => rooms.shift()!);
       expect(interpretInterior(text, [], open), text).not.toBeNull();
@@ -68,7 +68,7 @@ describe("exécuter les phrases de l'IA", () => {
     expect(plan).not.toBeNull();
     expect(text).toContain("Je n'ai pas pu tout faire :\n\n« Installe un jacuzzi dans la chambre 1 » : je ne sais pas le faire.");
     expect(suggestions[0]).toMatch(/^Déplace la cloison entre la chambre 1 et/);
-    expect(run(["Crée une pièce bureau dans le séjour-cuisine"]).text).toContain("À vérifier sur le plan : « Bureau » n'a pas de fenêtre.");
+    expect(run(["Crée une pièce bureau dans le séjour-cuisine"]).text).toMatch(/À vérifier sur le plan : .*« Bureau » n'a pas de fenêtre\./);
   });
   it("ne change rien quand rien n'est possible, et n'affiche pas l'intention", () => {
     expect(run(["Installe un jacuzzi"], NOTE)).toEqual({ plan: null, text: "« Installe un jacuzzi » : je ne sais pas le faire.", suggestions: [] });

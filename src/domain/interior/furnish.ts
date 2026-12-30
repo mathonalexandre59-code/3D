@@ -12,12 +12,14 @@ import {
   itemArea,
   overlaps,
   placeDoors,
-  wallArea,
+  solidsOf,
+  spanOf,
+  thicknessOf,
   type Area,
   type Point,
 } from "./geometry";
 import { roomsOf, within, type Room } from "./rooms";
-import type { FurnitureType, Interior, Item, Rotation } from "./schema";
+import type { FurnitureType, Interior, Item, Rotation, Wall } from "./schema";
 import { entranceOf, openingFront, openingPoint, windowsOf, type Shell } from "./shell";
 import { groundOf, reachable } from "./walk";
 
@@ -46,13 +48,16 @@ type Score = (candidate: Candidate) => number;
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const OPPOSITE: Record<Rotation, Rotation> = { 0: 180, 90: 270, 180: 0, 270: 90 };
 
-/** Les murs d'une pièce, vus de l'intérieur. */
-export function facesOf(room: Pick<Room, "cells">, shell: Pick<Shell, "width" | "depth">): Face[] {
+/** Les murs d'une pièce, vus de l'intérieur. Un mur porteur, plus épais, avance davantage dans la pièce. */
+export function facesOf(room: Pick<Room, "cells">, shell: Pick<Shell, "width" | "depth">, walls: readonly Wall[]): Face[] {
   const faces: Face[] = [];
+  const bearing = walls.filter((w) => w.role === "bearing").map((w) => ({ ...spanOf(w), half: thicknessOf(w) / 2 }));
+  const halfAt = (vertical: boolean, line: number, middle: number) =>
+    bearing.find((b) => b.vertical === vertical && Math.abs(b.line - line) <= TOUCH && b.from < middle && b.to > middle)?.half ?? WALL_THICKNESS / 2;
   const add = (rotation: Rotation, line: number, from: number, to: number, outside: Point) => {
     if (within(room.cells, outside)) return;
     const limit = isTurned(rotation) ? shell.width : shell.depth;
-    const inset = line < TOUCH || line > limit - TOUCH ? 0 : WALL_THICKNESS / 2;
+    const inset = line < TOUCH || line > limit - TOUCH ? 0 : halfAt(isTurned(rotation), line, (from + to) / 2);
     const inward = rotation === 0 || rotation === 270 ? 1 : -1;
     faces.push({ rotation, line: line + inward * inset, from, to });
   };
@@ -98,7 +103,7 @@ export class Furnisher {
     kept: Item[],
   ) {
     this.items = [...kept];
-    this.walls = plan.walls.map(wallArea);
+    this.walls = solidsOf(plan);
     const doors = placeDoors(plan);
     const entrance = entranceOf(shell);
     this.keepFree = [
@@ -166,7 +171,7 @@ export class Furnisher {
 
   candidates(room: Room, type: FurnitureType): Candidate[] {
     const { width } = FURNITURE[type];
-    return facesOf(room, this.shell).flatMap((face) => {
+    return facesOf(room, this.shell, this.plan.walls).flatMap((face) => {
       const turned = isTurned(face.rotation);
       const half = width / 2;
       const [low, high] = [face.from + half, face.to - half];
@@ -248,7 +253,7 @@ export class Furnisher {
   placeLounge(room: Room, target: Point): Item | null {
     const pairs: { item: Draft; tv: Draft | null; score: number }[] = [];
     for (const type of ["sofa", "sofa_small"] as const) {
-      const faces = facesOf(room, this.shell).filter((f) => f.to - f.from >= FURNITURE.tv.width);
+      const faces = facesOf(room, this.shell, this.plan.walls).filter((f) => f.to - f.from >= FURNITURE.tv.width);
       for (const sofa of this.candidates(room, type)) {
         const base = -distance(sofa.item, target) * 0.7 + (type === "sofa" ? 0.8 : 0) - (this.underWindow(sofa) ? 0.2 : 0);
         for (const face of faces) {
@@ -355,6 +360,38 @@ function furnishBathroom(f: Furnisher, room: Room, needs: { bath: boolean; toile
   if (needs.toilet) f.place(room, ["toilet"], (c) => f.corner(c) + f.farFromDoors(c) * 0.5);
   f.place(room, ["washbasin"], (c) => f.corner(c) * 0.3 + f.centered(c) * 0.3);
   if (needs.washer) f.place(room, ["washer"], (c) => f.corner(c) * 2);
+}
+
+const itemsOutside = (plan: Interior, room: Room) => plan.items.filter((i) => !within(room.cells, i));
+
+/** Refait la salle de bains avec une douche ou une baignoire. `null` si elle n'y tient pas. */
+export function refitBathroom(plan: Interior, shell: Shell, room: Room, wanted: "shower" | "bathtub"): Interior | null {
+  const own = plan.items.filter((i) => within(room.cells, i)).map((i) => i.type);
+  const f = new Furnisher(plan, shell, itemsOutside(plan, room));
+  furnishBathroom(f, room, { bath: wanted === "bathtub", toilet: own.includes("toilet"), washer: own.includes("washer") });
+  const placed = f.items.filter((i) => within(room.cells, i)).map((i) => i.type);
+  const complete = placed.includes(wanted) && placed.includes("washbasin") && (!own.includes("toilet") || placed.includes("toilet"));
+  return complete ? { ...plan, items: f.items } : null;
+}
+
+const KITCHEN_ITEMS: readonly FurnitureType[] = ["kitchen_large", "kitchen", "kitchen_small", "fridge", "island"];
+/** Refait la cuisine : contre un autre mur, ou avec un îlot. Le reste de la pièce est remeublé autour d'elle. */
+export function refitKitchen(plan: Interior, shell: Shell, room: Room, style: "wall" | "island"): Interior | null {
+  const units = plan.items.filter((i) => within(room.cells, i) && KITCHEN_ITEMS.includes(i.type));
+  const current = units.find((i) => i.type.startsWith("kitchen"));
+  const label = room.labels.find((l) => l.kind === "kitchen") ?? room.center;
+  const f = new Furnisher(plan, shell, itemsOutside(plan, room));
+  const near: Score = (c) => f.near(label)(c) + f.corner(c) * 0.6;
+  const other = (c: Candidate) => style === "island" || !current || c.face.rotation !== current.rotation;
+  const unit = f.place(room, ["kitchen_large", "kitchen", "kitchen_small"], near, (c) => other(c) && f.hasNeighbour(room, c, "fridge"));
+  if (!unit || !f.place(room, ["fridge"], (c) => f.near(unit)(c) + f.corner(c) * 2)) return null;
+  if (style === "island") {
+    const island = f.placeFree(room, ["island"], inFrontOf(unit, 1.4));
+    if (!island || distance(island, unit) > 2.6) return null;
+  }
+  if (room.kind === "living") furnishLiving(f, { ...room, labels: room.labels.filter((l) => l.kind !== "kitchen") }, shell);
+  else if (room.area > 9 && style === "wall") f.placeFree(room, ["dining_4", "dining_2"], room.center);
+  return { ...plan, items: f.items };
 }
 
 /**

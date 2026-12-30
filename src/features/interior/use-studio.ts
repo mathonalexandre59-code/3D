@@ -1,36 +1,56 @@
 import { useCallback, useMemo, useState } from "react";
 import type { BuildingLayout } from "@/domain/building";
+import { analyse, newBlocking, type Dwelling, type Goal, type Variant } from "@/domain/design";
 import {
   fitPlan,
-  inspectPlan,
   interiorOf,
   removeDoor,
+  removeFixture,
   removeItem,
   removeWallAt,
   roomsOf,
+  type FixtureKind,
   type Interior,
 } from "@/domain/interior";
-import type { Program } from "@/domain/program";
+import type { Program, Typology } from "@/domain/program";
 
 /** plan : dessin vu de dessus · model : maquette 3D · walk : visite à hauteur d'œil. */
 export type StudioMode = "plan" | "model" | "walk";
-export type Tool = "select" | "wall" | "door";
+export type Tool = "select" | "wall" | "door" | FixtureKind;
+/** Les onglets du panneau de droite. */
+export type StudioTab = "furnish" | "rooms" | "variants" | "analysis";
 export type Selection =
   | { type: "item"; id: string }
   | { type: "door"; id: string }
   | { type: "room"; id: string }
+  /** Un poteau ou une gaine. */
+  | { type: "fixture"; id: string }
   /** `along` : la portion de cloison désignée, entre deux jonctions. */
   | { type: "wall"; id: string; along: number };
 
+/** Un état du brouillon : le plan, et le type du logement s'il est en train de changer. */
+interface Sketch {
+  plan: Interior;
+  typology: Typology;
+  envelope: Typology;
+}
 interface Draft {
   unitId: string;
+  /** Le type enregistré au début du brouillon. S'il change, le brouillon ne convient plus. */
   typology: string;
-  base: Interior;
-  plan: Interior;
-  past: Interior[];
-  future: Interior[];
+  base: Sketch;
+  now: Sketch;
+  past: Sketch[];
+  future: Sketch[];
+}
+/** Des variantes proposées, et le plan dont elles partent. */
+export interface Options {
+  goal: Goal;
+  variants: Variant[];
+  from: Sketch;
 }
 const MEMORY = 80;
+const sameSketch = (a: Sketch, b: Sketch) => a.plan === b.plan && a.typology === b.typology && a.envelope === b.envelope;
 
 /**
  * Le logement ouvert et son brouillon. Rien n'est enregistré ici : les gestes modifient le
@@ -40,74 +60,100 @@ export function useStudio(program: Program, layout: BuildingLayout, initialUnitI
   const [unitId, setUnitId] = useState(initialUnitId);
   const [mode, setMode] = useState<StudioMode>("plan");
   const [tool, setTool] = useState<Tool>("select");
+  const [tab, setTab] = useState<StudioTab>("furnish");
   const [selection, setSelection] = useState<Selection | null>(null);
   /** La pièce que l'on demande à visiter. Un nouvel objet à chaque demande. */
   const [goal, setGoal] = useState<{ roomId: string } | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   /** Le plan pendant qu'on déplace quelque chose : il ne rejoint le brouillon qu'au relâchement. */
   const [live, setLive] = useState<Interior | null>(null);
+  const [options, setOptions] = useState<Options | null>(null);
+  /** Vrai quand on regarde le plan enregistré, pour le comparer au brouillon. */
+  const [showsBefore, setShowsBefore] = useState(false);
 
   const interior = useMemo(() => (unitId ? interiorOf(program, unitId, layout) : null), [program, layout, unitId]);
-  const shell = interior?.shell ?? null;
-  // Si le type du logement a changé entre-temps, le brouillon ne lui convient plus.
-  const own = draft && shell && draft.unitId === shell.unitId && draft.typology === shell.typology ? draft : null;
-  const settled = useMemo(() => {
+  const own = draft && interior && draft.unitId === interior.shell.unitId && draft.typology === interior.shell.typology ? draft : null;
+  const [typology, envelope] = own ? [own.now.typology, own.now.envelope] : [undefined, undefined];
+  const shell = useMemo(() => {
     if (!interior) return null;
-    return own ? fitPlan(own.plan, interior.shell) : interior.plan;
-  }, [interior, own]);
+    const { shell } = interior;
+    return typology && (typology !== shell.typology || envelope !== shell.envelope) ? shell.as(typology, envelope) : shell;
+  }, [interior, typology, envelope]);
+  const drawn = own?.now.plan;
+  const settled = useMemo(() => {
+    if (!interior || !shell) return null;
+    return drawn ? fitPlan(drawn, shell) : interior.plan;
+  }, [interior, shell, drawn]);
   const plan = live ?? settled;
   // Les meubles ne changent pas les pièces : pas besoin de les recalculer quand on en déplace un.
   const walls = plan?.walls;
   const labels = plan?.rooms;
   const rooms = useMemo(() => (walls && labels && shell ? roomsOf({ walls, rooms: labels }, shell) : []), [walls, labels, shell]);
-  const issues = useMemo(() => (settled && shell ? inspectPlan(settled, shell) : []), [settled, shell]);
-  const dirty = own !== null && own.plan !== own.base;
 
+  /** Le logement tel qu'il est enregistré : les conséquences d'une modification se mesurent par rapport à lui. */
+  const saved = useMemo((): Dwelling | null => interior && { shell: interior.shell, plan: interior.plan }, [interior]);
+  const { design } = program;
+  const findings = useMemo(() => (settled && shell ? analyse({ shell, plan: settled }, design, saved) : []), [settled, shell, design, saved]);
+  const dirty = own !== null && !sameSketch(own.now, own.base);
+  /** Ce qui interdit l'enregistrement. Le serveur refait le même contrôle. */
+  const blocking = useMemo(
+    () => (dirty && saved && settled && shell ? newBlocking(saved, { shell, plan: settled }, design) : []),
+    [dirty, saved, settled, shell, design],
+  );
+
+  const reset = useCallback(() => {
+    setLive(null);
+    setSelection(null);
+    setOptions(null);
+    setShowsBefore(false);
+  }, []);
   const open = useCallback((id: string, nextMode?: StudioMode) => {
     setUnitId(id);
-    setSelection(null);
     setTool("select");
-    setLive(null);
     setGoal(null);
+    reset();
     if (nextMode) setMode(nextMode);
-  }, []);
+  }, [reset]);
   const close = useCallback(() => {
     setUnitId(null);
     setDraft(null);
-    setLive(null);
-    setSelection(null);
-  }, []);
+    reset();
+  }, [reset]);
 
+  const current: Sketch | null = settled && shell && { plan: settled, typology: shell.typology, envelope: shell.envelope };
   /** Un geste terminé : il s'ajoute au brouillon, et peut être annulé. */
-  const edit = useCallback(
-    (next: Interior | null | undefined) => {
-      setLive(null);
-      if (!next || !settled || !shell || next === settled) return;
-      const past = own ? own.past : [];
-      setDraft({
-        unitId: shell.unitId,
-        typology: shell.typology,
-        base: own?.base ?? settled,
-        plan: next,
-        past: [...past, settled].slice(-MEMORY),
-        future: [],
-      });
-    },
-    [own, settled, shell],
-  );
+  const push = (next: Sketch) => {
+    setLive(null);
+    setShowsBefore(false);
+    if (!current || !interior) return;
+    const before = own?.now ?? current;
+    setDraft({
+      unitId: interior.shell.unitId,
+      typology: interior.shell.typology,
+      base: own?.base ?? before,
+      now: next,
+      past: [...(own?.past ?? []), before].slice(-MEMORY),
+      future: [],
+    });
+  };
+  const edit = (next: Interior | null | undefined) => {
+    if (!next || !current || next === settled) return setLive(null);
+    push({ ...current, plan: next });
+  };
   const undo = () => {
     if (!own || own.past.length === 0) return;
-    setDraft({ ...own, plan: own.past.at(-1)!, past: own.past.slice(0, -1), future: [own.plan, ...own.future] });
+    setDraft({ ...own, now: own.past.at(-1)!, past: own.past.slice(0, -1), future: [own.now, ...own.future] });
   };
   const redo = () => {
     if (!own || own.future.length === 0) return;
-    setDraft({ ...own, plan: own.future[0], past: [...own.past, own.plan], future: own.future.slice(1) });
+    setDraft({ ...own, now: own.future[0], past: [...own.past, own.now], future: own.future.slice(1) });
   };
 
   const removeSelected = () => {
     if (!settled || !selection || selection.type === "room") return;
     if (selection.type === "item") edit(removeItem(settled, selection.id));
     else if (selection.type === "door") edit(removeDoor(settled, selection.id));
+    else if (selection.type === "fixture") edit(removeFixture(settled, selection.id));
     else if (selection.type === "wall") edit(removeWallAt(settled, selection.id, selection.along));
     setSelection(null);
   };
@@ -119,18 +165,30 @@ export function useStudio(program: Program, layout: BuildingLayout, initialUnitI
     plan,
     /** Le plan du brouillon, sans le geste en cours. */
     settled,
+    saved,
+    design,
     customised: interior?.customised ?? false,
     rooms,
-    issues,
+    findings,
+    blocking,
     dirty,
     mode,
     tool,
+    tab,
     selection,
     goal,
+    options,
+    /** La variante que montre le brouillon. */
+    shownVariantId: options?.variants.find((v) => v.plan === own?.now.plan)?.id ?? null,
+    showsBefore: showsBefore && dirty,
+    /** Vrai quand on regarde sans pouvoir modifier. */
+    readOnly: false,
     canUndo: (own?.past.length ?? 0) > 0,
     canRedo: (own?.future.length ?? 0) > 0,
     setMode,
     setTool,
+    setTab,
+    setShowsBefore,
     select: setSelection,
     preview: setLive,
     open,
@@ -141,18 +199,51 @@ export function useStudio(program: Program, layout: BuildingLayout, initialUnitI
       setGoal({ roomId });
     },
     edit,
+    /** Présente des variantes, calculées à partir du plan à l'écran. */
+    propose: (goal: Goal, variants: Variant[]) => {
+      if (!current) return;
+      setOptions({ goal, variants, from: own?.now ?? current });
+      setTab("variants");
+    },
+    /** Montre une variante dans le brouillon. `null` : revient au plan dont elles partent. */
+    tryVariant: (variant: Variant | null) => {
+      if (!options) return;
+      setSelection(null);
+      push(variant ? { plan: variant.plan, typology: variant.shell.typology, envelope: variant.shell.envelope } : options.from);
+    },
+    closeOptions: () => setOptions(null),
     undo,
     redo,
     removeSelected,
     /** Abandonne le brouillon : le logement redevient tel qu'il est enregistré. */
     discard: () => {
       setDraft(null);
-      setLive(null);
-      setSelection(null);
+      reset();
     },
   };
 }
 export type Studio = ReturnType<typeof useStudio>;
 /** Le studio, quand un logement est ouvert. */
-export type OpenStudio = Studio & { shell: NonNullable<Studio["shell"]>; plan: Interior; settled: Interior };
-export const isOpen = (studio: Studio): studio is OpenStudio => studio.shell !== null && studio.plan !== null && studio.settled !== null;
+export type OpenStudio = Studio & { shell: NonNullable<Studio["shell"]>; plan: Interior; settled: Interior; saved: Dwelling };
+export const isOpen = (studio: Studio): studio is OpenStudio =>
+  studio.shell !== null && studio.plan !== null && studio.settled !== null && studio.saved !== null;
+
+const nothing = () => {};
+/** Le même studio, sur le plan enregistré : on regarde « avant », sans rien pouvoir modifier. */
+export function beforeStudio(studio: OpenStudio): OpenStudio {
+  const { shell, plan } = studio.saved;
+  return {
+    ...studio,
+    shell,
+    plan,
+    settled: plan,
+    rooms: roomsOf(plan, shell),
+    selection: null,
+    tool: "select",
+    readOnly: true,
+    select: nothing,
+    preview: nothing,
+    edit: nothing,
+    removeSelected: nothing,
+  };
+}

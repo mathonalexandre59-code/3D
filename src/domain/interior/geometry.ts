@@ -1,5 +1,5 @@
 import { FURNITURE } from "./catalogue";
-import type { Door, Interior, Item, Rotation, Wall } from "./schema";
+import type { Door, Fixture, Interior, Item, Rotation, Wall } from "./schema";
 
 /** Rectangle aligné sur les murs. */
 export interface Area {
@@ -15,6 +15,10 @@ export interface Point {
 
 /** Épaisseur des cloisons, en mètres. */
 export const WALL_THICKNESS = 0.07;
+/** Épaisseur dessinée d'un mur porteur. Hypothèse de dessin : l'épaisseur réelle se relève sur place. */
+export const BEARING_THICKNESS = 0.18;
+export const isBearing = (wall: Pick<Wall, "role">) => wall.role === "bearing";
+export const thicknessOf = (wall: Pick<Wall, "role">) => (isBearing(wall) ? BEARING_THICKNESS : WALL_THICKNESS);
 /** Deux points plus proches que cela sont considérés comme confondus. */
 export const TOUCH = 0.015;
 /** Tout est enregistré au centimètre. */
@@ -50,12 +54,14 @@ export function wallOf(id: string, { vertical, line, from, to }: Span): Wall {
   const [l, a, b] = [cm(line), cm(from), cm(to)];
   return vertical ? { id, x1: l, y1: a, x2: l, y2: b } : { id, x1: a, y1: l, x2: b, y2: l };
 }
+/** La même cloison, à une autre place : elle garde sa nature. */
+export const reshape = (wall: Wall, span: Span): Wall => ({ ...wall, ...wallOf(wall.id, span) });
 export const lengthOf = ({ from, to }: Span) => to - from;
 export const pointOn = ({ vertical, line }: Pick<Span, "vertical" | "line">, along: number): Point =>
   vertical ? { x: line, y: along } : { x: along, y: line };
 
 export function wallArea(wall: Wall): Area {
-  const half = WALL_THICKNESS / 2;
+  const half = thicknessOf(wall) / 2;
   const { vertical, line, from, to } = spanOf(wall);
   return vertical
     ? { x0: line - half, y0: from - half, x1: line + half, y1: to + half }
@@ -81,6 +87,10 @@ export function sectionsOf(walls: readonly Wall[], wall: Wall): Span[] {
   const cuts = [span.from, ...junctions(walls, wall), span.to];
   return cuts.slice(1).map((to, i) => ({ ...span, from: cuts[i], to }));
 }
+
+export const fixtureArea = ({ x, y, width, depth }: Pick<Fixture, "x" | "y" | "width" | "depth">): Area => around({ x, y }, width, depth);
+/** Ce qu'un meuble ne peut pas traverser : cloisons, poteaux et gaines. */
+export const solidsOf = (plan: Pick<Interior, "walls" | "fixtures">): Area[] => [...plan.walls.map(wallArea), ...plan.fixtures.map(fixtureArea)];
 
 // ─────────────────────────── Portes ───────────────────────────
 
@@ -157,13 +167,13 @@ export function freeId(prefix: string, used: Iterable<{ id: string }>): string {
 /** Distances libres de part et d'autre d'une cloison, à la hauteur d'un point : pour les cotes. */
 export function gapsBeside(walls: readonly Wall[], shell: { width: number; depth: number }, wall: Wall, along: number) {
   const { vertical, line } = spanOf(wall);
-  const half = WALL_THICKNESS / 2;
+  const half = thicknessOf(wall) / 2;
   let [low, high] = [0, vertical ? shell.width : shell.depth];
   for (const other of walls) {
     const o = spanOf(other);
     if (other.id === wall.id || o.vertical !== vertical || along < o.from || along > o.to) continue;
-    if (o.line < line - TOUCH) low = Math.max(low, o.line + half);
-    else if (o.line > line + TOUCH) high = Math.min(high, o.line - half);
+    if (o.line < line - TOUCH) low = Math.max(low, o.line + thicknessOf(other) / 2);
+    else if (o.line > line + TOUCH) high = Math.min(high, o.line - thicknessOf(other) / 2);
   }
   return [
     { from: pointOn({ vertical, line: low }, along), to: pointOn({ vertical, line: line - half }, along), length: line - half - low },

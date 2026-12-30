@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEFAULT_DESIGN, designSettingsSchema } from "../design/settings";
 import { MAX_PLANS, savedPlanSchema } from "../interior/schema";
 import { TYPOLOGIES } from "./typology";
 
@@ -19,6 +20,11 @@ export const unitSchema = z.object({
   typology: z.enum(TYPOLOGIES),
   /** Surface habitable, en m². */
   area: z.number().positive().max(LIMITS.maxUnitArea),
+  /**
+   * Type pour lequel la façade est dessinée, quand il diffère : un T2 transformé en T3 sans toucher
+   * à ses fenêtres garde la façade d'un T2. Toujours accompagné d'un plan enregistré.
+   */
+  envelope: z.enum(TYPOLOGIES).optional(),
 });
 
 /**
@@ -49,6 +55,8 @@ export const programSchema = z
      * départ, recalculé à l'identique à chaque fois (`src/domain/interior`).
      */
     plans: z.array(savedPlanSchema).max(MAX_PLANS).default([]),
+    /** Règles de conception et prix unitaires propres au projet (`src/domain/design`). */
+    design: designSettingsSchema.default(DEFAULT_DESIGN),
   })
   .superRefine((program, ctx) => {
     const seen = new Set<string>();

@@ -4,17 +4,20 @@ import { useThree, type ThreeEvent } from "@react-three/fiber";
 import { memo, useLayoutEffect, useMemo } from "react";
 import type { BufferGeometry } from "three";
 import {
+  fixtureArea,
   FURNITURE,
   outdoorDepth,
   placeDoors,
   spanOf,
   type Area,
+  type Fixture,
   type Interior,
   type Item,
   type PlacedDoor,
   type Point,
   type Room,
   type Shell,
+  type Wall,
 } from "@/domain/interior";
 import { PAINT_COLORS } from "../colors";
 import type { Selection } from "../use-studio";
@@ -94,17 +97,18 @@ function Caps({ boxes, color = POCHE }: { boxes: Box[]; color?: string }) {
 interface RoomModelProps {
   room: Room;
   shell: Shell;
+  planWalls: Wall[];
   doors: PlacedDoor[];
   height: number;
   onFloor: (event: ThreeEvent<MouseEvent>, room: Room) => void;
   onWall: (event: ThreeEvent<MouseEvent>, room: Room) => void;
 }
 
-const RoomModel = memo(function RoomModel({ room, shell, doors, height, onFloor, onWall }: RoomModelProps) {
+const RoomModel = memo(function RoomModel({ room, shell, planWalls, doors, height, onFloor, onWall }: RoomModelProps) {
   const inside = height === CEILING;
   /** Pièce d'eau : murs carrelés. */
   const wet = room.kind === "bathroom" || room.kind === "toilet";
-  const panels = useMemo(() => wallPanels(room, shell, doors, height), [room, shell, doors, height]);
+  const panels = useMemo(() => wallPanels(room, shell, planWalls, doors, height), [room, shell, planWalls, doors, height]);
   const skirting = useMemo(() => panels.filter((p) => p.bottom === 0).map((p) => boxOn(stripOn(p, 0.014), 0, 0.075)), [panels]);
   const floor = useGeometry(useMemo(() => () => flatGeometry(room.cells, 0), [room.cells]));
   const walls = useGeometry(useMemo(() => () => panelsGeometry(panels), [panels]));
@@ -298,6 +302,18 @@ function InnerWall({ id, boxes, cut, selected, onPick }: { id: string; boxes: Bo
   );
 }
 
+/** Un poteau en béton, ou le coffrage d'une gaine, du sol au plafond. */
+const FixtureModel = memo(function FixtureModel({ fixture, height, selected, onPick }: { fixture: Fixture; height: number; selected: boolean; onPick: (event: ThreeEvent<MouseEvent>, id: string) => void }) {
+  const boxes = useMemo(() => [boxOn(fixtureArea(fixture), 0, height)], [fixture, height]);
+  const color = fixture.kind === "column" ? "#b9bdc1" : "#e6e9ed";
+  return (
+    <group onClick={(event) => onPick(event, fixture.id)}>
+      <Boxes boxes={boxes} color={selected ? "#a9c6f3" : color} castShadow />
+      {height === CUT && <Caps boxes={boxes} color={selected ? SELECTED : fixture.kind === "column" ? POCHE : "#8fa0b6"} />}
+    </group>
+  );
+});
+
 export interface ApartmentProps {
   shell: Shell;
   plan: Interior;
@@ -313,7 +329,7 @@ export interface ApartmentProps {
 /** Le logement complet : murs, sols, portes, fenêtres et meubles. */
 export function Apartment({ shell, plan, rooms, selection, cut, onFloor, onSelect, onPress }: ApartmentProps) {
   const height = cut ? CUT : CEILING;
-  const { walls, doors: planDoors, items } = plan;
+  const { walls, doors: planDoors, items, fixtures } = plan;
   const doors = useMemo(() => placeDoors({ walls, doors: planDoors }), [walls, planDoors]);
   const outer = useMemo(() => outerWalls(shell, height), [shell, height]);
   const inner = useMemo(() => innerWalls({ walls, doors: planDoors }, height), [walls, planDoors, height]);
@@ -332,6 +348,11 @@ export function Apartment({ shell, plan, rooms, selection, cut, onFloor, onSelec
         if (!isClick(event)) return;
         event.stopPropagation();
         onSelect({ type: "door", id });
+      },
+      fixture: (event: ThreeEvent<MouseEvent>, id: string) => {
+        if (!isClick(event)) return;
+        event.stopPropagation();
+        onSelect({ type: "fixture", id });
       },
       wall: (event: ThreeEvent<MouseEvent>, id: string) => {
         const wall = walls.find((w) => w.id === id);
@@ -362,6 +383,7 @@ export function Apartment({ shell, plan, rooms, selection, cut, onFloor, onSelec
           key={room.id}
           room={room}
           shell={shell}
+          planWalls={walls}
           doors={doors}
           height={height}
           onFloor={onFloor}
@@ -370,6 +392,9 @@ export function Apartment({ shell, plan, rooms, selection, cut, onFloor, onSelec
       ))}
       {doors.map((placed) => (
         <DoorModel key={placed.door.id} placed={placed} cut={cut} selected={selection?.type === "door" && selection.id === placed.door.id} onPick={handlers.door} />
+      ))}
+      {fixtures.map((fixture) => (
+        <FixtureModel key={fixture.id} fixture={fixture} height={height} selected={selection?.type === "fixture" && selection.id === fixture.id} onPick={handlers.fixture} />
       ))}
       <Windows shell={shell} height={height} />
       <Outdoor shell={shell} />

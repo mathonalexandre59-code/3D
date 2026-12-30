@@ -3,6 +3,7 @@ import {
   isTurned,
   placeDoors,
   solidWalls,
+  thicknessOf,
   WALL_THICKNESS,
   type Area,
   type Face,
@@ -12,6 +13,7 @@ import {
   type Shell,
   type ShellOpening,
   type Side,
+  type Wall,
 } from "@/domain/interior";
 import { WALL_HEIGHT } from "@/features/viewer3d/geometry";
 
@@ -119,7 +121,7 @@ export function innerWalls(plan: Pick<Interior, "walls" | "doors">, height: numb
   return plan.walls.map((wall) => {
     const own = doors.filter((d) => d.wall.id === wall.id);
     const boxes = solidWalls({ walls: [wall], doors: own.map((d) => d.door) }).map((area) => boxOn(area, 0, height));
-    if (height > DOOR_HEIGHT) boxes.push(...own.map((d) => boxOn(passage(d, WALL_THICKNESS / 2), DOOR_HEIGHT, height)));
+    if (height > DOOR_HEIGHT) boxes.push(...own.map((d) => boxOn(passage(d, thicknessOf(wall) / 2), DOOR_HEIGHT, height)));
     return { id: wall.id, boxes };
   });
 }
@@ -133,8 +135,8 @@ export const passage = ({ span, from, to }: Pick<PlacedDoor, "span" | "from" | "
 const SIDE_OF: Record<Face["rotation"], Side> = { 0: "front", 90: "right", 180: "back", 270: "left" };
 
 /** Les surfaces à peindre d'une pièce : ses murs, moins les portes et les fenêtres. */
-export function wallPanels(room: Room, shell: Shell, doors: readonly PlacedDoor[], height: number): Panel[] {
-  return facesOf(room, shell).flatMap((face) => {
+export function wallPanels(room: Room, shell: Shell, walls: readonly Wall[], doors: readonly PlacedDoor[], height: number): Panel[] {
+  return facesOf(room, shell, walls).flatMap((face) => {
     const side = SIDE_OF[face.rotation];
     const limit = { front: 0, left: 0, back: shell.depth, right: shell.width }[side];
     const vertical = isTurned(face.rotation);
@@ -142,7 +144,7 @@ export function wallPanels(room: Room, shell: Shell, doors: readonly PlacedDoor[
       Math.abs(face.line - limit) < 0.001
         ? shell.openings.filter((o) => o.side === side).map(holeOf)
         : doors
-            .filter((d) => d.span.vertical === vertical && Math.abs(d.span.line - face.line) < WALL_THICKNESS)
+            .filter((d) => d.span.vertical === vertical && Math.abs(d.span.line - face.line) < thicknessOf(d.wall))
             .map((d) => ({ from: d.from, to: d.to, bottom: 0, top: DOOR_HEIGHT }));
     // Déborde dans l'épaisseur des cloisons, pour couvrir les angles.
     const over = WALL_THICKNESS / 2 - 0.001;

@@ -42,7 +42,20 @@ test("la présentation se déroule comme le guide l'annonce", async ({ page }) =
   await page.getByRole("button", { name: "Étudier le niveau R+1" }).click();
   await expect(page.getByRole("button", { name: "Intérieur des logements" })).toHaveAttribute("aria-pressed", "true");
 
-  // 5. Le prix
+  // 5. Un T2 devient un T3
+  await send(page, "Entre dans un T2");
+  await send(page, "Transforme ce T2 en T3");
+  await page.getByRole("button", { name: "Voir sur le plan" }).first().click();
+  await studio.getByRole("button", { name: "Avant", exact: true }).click();
+  await studio.getByRole("button", { name: "Après", exact: true }).click();
+  await studio.getByRole("button", { name: "Maquette", exact: true }).click();
+  await expect(studio.getByText(/^Chambre 2\s*\d/)).toBeVisible();
+  await page.getByRole("tab", { name: /^Analyse/ }).click();
+  await expect(page.getByRole("tabpanel")).toContainText(/« Chambre 1 » mesure .* moins que les 9\s*m²/);
+  await studio.getByRole("button", { name: "Abandonner" }).click();
+  await studio.getByRole("button", { name: "Bâtiment" }).click();
+
+  // 6. Le prix
   await send(page, "Le prix est de 3 000 € par m²");
   await accept();
   await expect(banner).toContainText("Version 4");
@@ -52,20 +65,20 @@ test("la présentation se déroule comme le guide l'annonce", async ({ page }) =
   await accept();
   await expect(banner).toContainText("Version 5");
 
-  // 6. Les variantes
+  // 7. Les variantes
   await send(page, "Propose-moi trois variantes");
   await page.getByRole("button", { name: "Créer les 3 scénarios" }).click();
   await expect(comparison.getByRole("columnheader")).toHaveCount(4);
   await expect(comparison.getByRole("row", { name: /^Montant estimatif/ })).toBeVisible();
   await comparison.getByRole("button", { name: "Voir la maquette" }).click();
 
-  // 7. Le retour en arrière
+  // 8. Le retour en arrière
   await send(page, "Reviens à la version 1");
   await accept();
   await expect(banner).toContainText("Version 6");
   await expectMix(page, { T2: 10, T3: 20, T4: 10 });
 
-  // 8. Le marché
+  // 9. Le marché
   await send(page, "Quel programme construire ici ?");
   await expect(log).toContainText("j'ai besoin de la commune du projet");
   const market = page.getByRole("region", { name: "Analyse de marché" });

@@ -33,9 +33,26 @@ export type Rotation = (typeof ROTATIONS)[number];
 const id = z.string().min(1).max(16);
 const position = z.number().min(-5).max(500);
 
+/**
+ * D'où vient une information, et donc ce qu'elle vaut.
+ * assumed : hypothèse de l'application · declared : indiquée par l'utilisateur, à confirmer ·
+ * confirmed : relevée sur un plan sûr ou confirmée par un professionnel.
+ */
+export const CERTAINTIES = ["assumed", "declared", "confirmed"] as const;
+export type Certainty = (typeof CERTAINTIES)[number];
+
 /** Cloison, toujours parallèle ou perpendiculaire à la façade. */
 export const wallSchema = z
-  .object({ id, x1: position, y1: position, x2: position, y2: position })
+  .object({
+    id,
+    x1: position,
+    y1: position,
+    x2: position,
+    y2: position,
+    /** Nature du mur. Absente : une cloison légère, supposée par l'application. */
+    role: z.enum(["partition", "bearing"]).optional(),
+    certainty: z.enum(["declared", "confirmed"]).optional(),
+  })
   .refine((w) => (w.x1 === w.x2) !== (w.y1 === w.y2), "Une cloison doit être droite.");
 export type Wall = z.infer<typeof wallSchema>;
 
@@ -80,6 +97,24 @@ export const itemSchema = z.object({
 });
 export type Item = z.infer<typeof itemSchema>;
 
+export const FIXTURE_KINDS = ["column", "shaft"] as const;
+export type FixtureKind = (typeof FIXTURE_KINDS)[number];
+/**
+ * Ce qui traverse le logement de bas en haut et ne se déplace pas comme un meuble : un poteau, ou
+ * une gaine technique (eau, évacuations, ventilation). Toujours renseigné, jamais deviné.
+ */
+export const fixtureSchema = z.object({
+  id,
+  kind: z.enum(FIXTURE_KINDS),
+  /** Centre, et emprise au sol. */
+  x: position,
+  y: position,
+  width: z.number().min(0.1).max(3),
+  depth: z.number().min(0.1).max(3),
+  certainty: z.enum(CERTAINTIES),
+});
+export type Fixture = z.infer<typeof fixtureSchema>;
+
 export const interiorSchema = z.object({
   /** Dimensions du logement pour lequel le plan a été dessiné. Il est adapté si elles changent. */
   width: z.number().positive().max(500),
@@ -90,6 +125,8 @@ export const interiorSchema = z.object({
   doors: z.array(doorSchema).max(60),
   rooms: z.array(roomLabelSchema).max(40),
   items: z.array(itemSchema).max(150),
+  /** Poteaux et gaines. `default([])` : les plans enregistrés avant leur arrivée restent lisibles. */
+  fixtures: z.array(fixtureSchema).max(20).default([]),
 });
 export type Interior = z.infer<typeof interiorSchema>;
 

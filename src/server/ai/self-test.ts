@@ -27,7 +27,7 @@ export function testCases(): { program: ReturnType<typeof programFromBrief>; ope
   const program = programFromBrief(HORIZON_BRIEF);
   const layout = layoutBuilding(program);
   const { shell, plan } = interiorOf(program, layout.units.find((u) => u.typology === "T3")!.unitId, layout)!;
-  const open: OpenUnit = { shell, plan, rooms: roomsOf(plan, shell), roomId: null };
+  const open: OpenUnit = { saved: { shell, plan }, design: program.design, shell, plan, rooms: roomsOf(plan, shell), roomId: null };
 
   /** La réponse telle que l'application l'écrirait. Les commandes n'ont pas de réponse ici. */
   const answerTo = (interpretation: Interpretation): string => {

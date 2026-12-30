@@ -1,10 +1,12 @@
-import { memo } from "react";
+import { memo, useId, type ReactNode } from "react";
 import {
   FLOOR_LABELS,
+  fixtureArea,
   FURNITURE,
   placeDoors,
   solidWalls,
   type Area,
+  type Fixture,
   type FloorFinish,
   type Interior,
   type Item,
@@ -12,6 +14,7 @@ import {
   type Room,
   type Shell,
   type ShellOpening,
+  type Span,
 } from "@/domain/interior";
 import { FurnitureSymbol } from "./furniture-symbol";
 import { ROOM_TINTS } from "./colors";
@@ -166,3 +169,66 @@ export const Walls = memo(function Walls({ plan }: { plan: Pick<Interior, "walls
     </>
   );
 });
+
+/** Un poteau : plein, comme un mur. Une gaine : un rectangle barré d'une croix. */
+export function FixtureSymbol({ fixture }: { fixture: Fixture }) {
+  const a = fixtureArea(fixture);
+  if (fixture.kind === "column") return <rect {...rect(a)} fill={INK} />;
+  return (
+    <g stroke={INK} strokeWidth={0.025}>
+      <rect {...rect(a)} fill="#dfe6ef" />
+      <path d={`M${a.x0} ${a.y0} L${a.x1} ${a.y1} M${a.x1} ${a.y0} L${a.x0} ${a.y1}`} />
+    </g>
+  );
+}
+export const Fixtures = memo(function Fixtures({ fixtures }: { fixtures: readonly Fixture[] }) {
+  return fixtures.map((fixture) => <FixtureSymbol key={fixture.id} fixture={fixture} />);
+});
+
+/** Les cloisons d'avant, en pointillé : on voit ce qui a bougé. */
+export const FormerWalls = memo(function FormerWalls({ spans }: { spans: readonly Span[] }) {
+  return (
+    <g pointerEvents="none" stroke="#c2410c" strokeWidth={0.05} strokeDasharray="0.16 0.1" fill="none">
+      {spans.map(({ vertical, line, from, to }) => (
+        <path key={`${vertical}-${line}-${from}`} d={vertical ? `M${line} ${from} V${to}` : `M${from} ${line} H${to}`} />
+      ))}
+    </g>
+  );
+});
+
+/** Autour du logement : la place du balcon et des cotes. */
+export const marginOf = (shell: Shell) => ({ side: 1, top: shell.outdoor.kind === "railing" ? 1.1 : 2.2, bottom: 1.3 });
+
+/** Le plan en image : pour comparer, et en vignette. `framed` : même cadrage que l'éditeur. */
+export function PlanPicture({ shell, plan, rooms, framed = false, className, label, children }: {
+  shell: Shell;
+  plan: Interior;
+  rooms: readonly Room[];
+  framed?: boolean;
+  className?: string;
+  /** Ce que montre l'image. Absent : elle est décorative. */
+  label?: string;
+  children?: ReactNode;
+}) {
+  const patternId = useId();
+  const pad = OUTER + 0.05;
+  const margin = framed ? marginOf(shell) : { side: pad, top: pad, bottom: pad };
+  return (
+    <svg
+      viewBox={`${-margin.side} ${-margin.top} ${shell.width + 2 * margin.side} ${shell.depth + margin.top + margin.bottom}`}
+      className={className}
+      {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })}
+    >
+      {framed && <FloorPatterns id={patternId} />}
+      {rooms.map((room) => (
+        <RoomFloor key={room.id} room={room} patternId={framed ? patternId : undefined} />
+      ))}
+      <Furniture items={plan.items} />
+      <Envelope shell={shell} />
+      <EntranceLeaf shell={shell} />
+      <Walls plan={plan} />
+      <Fixtures fixtures={plan.fixtures} />
+      {children}
+    </svg>
+  );
+}

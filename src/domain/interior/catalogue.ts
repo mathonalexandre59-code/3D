@@ -1,4 +1,4 @@
-import type { FloorFinish, FurnitureType, Paint, RoomKind } from "./schema";
+import type { FixtureKind, FloorFinish, FurnitureType, Paint, RoomKind } from "./schema";
 
 export interface FurnitureModel {
   label: string;
@@ -69,6 +69,9 @@ export const ROOMS: Record<RoomKind, { label: string; words: string[]; floor: Fl
   storage: { label: "Rangement", words: ["rangement", "cellier", "placard", "debarras"], floor: "oak" },
   other: { label: "Pièce", words: ["piece"], floor: "oak" },
 };
+
+/** Ce qui traverse le logement : un poteau, une gaine. */
+export const FIXTURE_LABELS: Record<FixtureKind, string> = { column: "Poteau", shaft: "Gaine technique" };
 
 export const FLOOR_LABELS: Record<FloorFinish, string> = {
   oak: "Parquet chêne", walnut: "Parquet foncé", tile: "Carrelage clair", stone: "Pierre grise", carpet: "Moquette",

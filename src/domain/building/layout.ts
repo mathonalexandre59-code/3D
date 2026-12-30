@@ -51,6 +51,8 @@ export interface PlacedUnit extends Rect {
   /** Repère lisible, par exemple « A102 » : cage A, niveau 1, logement 02. */
   label: string;
   typology: Typology;
+  /** Le type pour lequel la façade est dessinée : un T2 devenu T3 peut garder ses fenêtres. */
+  envelope: Typology;
   area: number;
   floor: number;
   cage: string;
@@ -280,6 +282,7 @@ export function layoutBuilding(program: Program): BuildingLayout {
             unitId: unit.id,
             label: "",
             typology: unit.typology,
+            envelope: unit.envelope ?? unit.typology,
             area: unit.area,
             floor,
             cage: name,

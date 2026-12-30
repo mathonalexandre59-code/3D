@@ -3,13 +3,16 @@
 Copilote de programmation immobilière : un assistant conversationnel, un programme de
 logements et une maquette 3D, synchronisés.
 
-**État : analyse de marché** — on modifie le programme en écrivant une phrase. La proposition s'affiche dans la
+**État : conception des logements** — on modifie le programme en écrivant une phrase. La proposition s'affiche dans la
 maquette et dans les chiffres avant validation, puis on accepte ou on refuse. Un projet peut contenir
 plusieurs scénarios, proposés par l'assistant ou créés à la main, que l'on compare côte à côte avant de
 choisir le principal. Chacun a son historique. Les demandes courantes sont comprises sans IA. Des plans
 (PDF ou images) s'importent et se consultent à côté des chiffres ; l'application ne les lit pas.
 On entre aussi dans chaque logement : on déplace les cloisons, on place des portes et des meubles, on choisit les sols et
 les couleurs, puis on visite à hauteur d'œil. Ces plans intérieurs sont indicatifs.
+« Transforme ce T2 en T3 » ou « Optimise cet appartement » donne plusieurs plans, avec leurs avantages et leurs
+inconvénients mesurés, à comparer avant et après, en 2D et en 3D. Un moteur de règles réglables signale ce qui bloque et
+ce qui est à vérifier. Il aide à concevoir ; il ne vaut jamais conformité à la réglementation.
 L'analyse de marché met le programme en face des données publiques de la commune : loyers d'annonce, ventes, parc
 social et taille des ménages, chacune avec sa source et sa date. L'application n'estime jamais une donnée absente.
 L'IA d'OpenAI, facultative, traduit les demandes plus libres, pour le programme comme pour les logements. Le bouton

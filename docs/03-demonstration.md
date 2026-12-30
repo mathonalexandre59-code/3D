@@ -1,6 +1,6 @@
 # Présenter l'application
 
-Un déroulé de dix minutes environ, à dire et à montrer. Chaque phrase de ce guide est vérifiée par un test
+Un déroulé de douze minutes environ, à dire et à montrer. Chaque phrase de ce guide est vérifiée par un test
 automatique (`tests/e2e/demonstration.spec.ts`) : écrivez-les telles quelles.
 
 ## La veille
@@ -57,25 +57,37 @@ Remplace cinq T2 par cinq T3, conserve le nombre total de logements et répartis
 > « Du bâtiment à la chambre, c'est le même programme. Les pièces, elles, sont un plan de travail indicatif :
 > l'architecte garde la main. »
 
-### 5. Le prix (1 minute)
+### 5. Un T2 devient un T3 (1 minute 30)
+
+- Écrivez `Entre dans un T2`, puis `Transforme ce T2 en T3`. À droite, l'onglet **Variantes** donne les avantages et les
+  inconvénients de chaque plan.
+- Cliquez sur **Voir sur le plan** : les anciennes cloisons sont en pointillés. Passez de **Avant** à **Après**, sur le
+  plan puis dans **Maquette**.
+- Ouvrez l'onglet **Analyse** : les chambres sont signalées, car elles mesurent moins de 9 m².
+- Cliquez sur **Abandonner**, puis sur **Bâtiment**.
+
+> « Il propose, il mesure, et il montre aussi ce qui ne va pas. Il ne dit jamais que c'est conforme :
+> ça, c'est le travail de l'architecte et du bureau d'études. »
+
+### 6. Le prix (1 minute)
 
 Écrivez `Le prix est de 3 000 € par m²`, puis **Accepter** : le montant estimatif est de 8 040 000 €.
 Écrivez ensuite `Réduis la surface des T2 à 45 m²` : la carte annonce 8 010 000 €. Acceptez.
 
 > « Ce prix est une hypothèse que je donne moi-même. L'application n'en invente jamais. »
 
-### 6. Les variantes (2 minutes)
+### 7. Les variantes (2 minutes)
 
 Écrivez `Propose-moi trois variantes`, puis cliquez sur **Créer les 3 scénarios**. Le tableau compare les
 logements, les surfaces et les montants. Montrez qu'on peut choisir le scénario principal, puis cliquez sur
 **Voir la maquette**.
 
-### 7. Le retour en arrière (30 secondes)
+### 8. Le retour en arrière (30 secondes)
 
 Écrivez `Reviens à la version 1`, puis **Accepter**. Ouvrez l'onglet **Historique** : chaque étape est conservée,
 avec la phrase qui l'a demandée.
 
-### 8. Le marché (1 minute 30)
+### 9. Le marché (1 minute 30)
 
 Écrivez `Quel programme construire ici ?`. L'assistant demande la commune et ouvre l'analyse : tapez `Roubaix`,
 puis choisissez-la dans la liste. Montrez les barres (votre programme face au parc social), puis une ligne « Source »,
@@ -83,7 +95,7 @@ datée et cliquable. Cliquez ensuite sur **Quel programme construire ici ?**.
 
 > « Il ne vous dit pas quoi construire. Il met votre programme en face de données publiques, et il cite chacune. »
 
-### 9. La conclusion (30 secondes)
+### 10. La conclusion (30 secondes)
 
 En bas à droite de la maquette, cliquez sur **Agrandir la maquette**. `Échap` rend les panneaux.
 
@@ -98,7 +110,8 @@ En bas à droite de la maquette, cliquez sur **Agrandir la maquette**. `Échap` 
 | La maquette est-elle le vrai projet ? | Non, c'est une volumétrie indicative, générée à partir du programme. Elle ne remplace pas le travail de l'architecte. |
 | Le plan des logements est-il celui de l'architecte ? | Non. L'application propose un plan de départ pour chaque type, que l'on modifie. Les surfaces des pièces sont indicatives. Les murs extérieurs, les fenêtres et la porte d'entrée viennent de la maquette. |
 | Peut-on mettre nos propres meubles ? | Pas encore : le catalogue contient des meubles courants, sans marque ni prix. |
-| Vérifie-t-elle le PLU, l'accessibilité, l'incendie ? | Non. Les contrôles portent sur la cohérence des données et des plans (une pièce sans porte, un meuble qui bloque un passage). Aucune règle réglementaire n'est codée. |
+| Vérifie-t-elle le PLU, l'accessibilité, l'incendie ? | Pas le PLU ni l'incendie. Dans les logements, quelques repères sont contrôlés (surfaces, largeur des portes et des couloirs, fenêtres), avec un lien vers le texte officiel quand il y en a un. Ils se règlent par projet et aident à concevoir : ils ne valent jamais conformité. |
+| Sait-elle où sont les murs porteurs ? | Non, et elle le dit. Vous les indiquez sur le plan, avec les poteaux et les gaines. Ensuite, elle ne les déplace plus. |
 | Connaît-elle les prix du marché ? | Oui, à l'échelle de la commune : loyers d'annonce, ventes, parc social et taille des ménages, d'après des données publiques citées et datées. Elle ne connaît ni le quartier, ni les programmes concurrents, ni le nombre de demandeurs, et elle le dit. |
 | Où sont nos données ? | Dans une base hébergée en Irlande. Chaque organisation ne voit que ses projets ; cette séparation est testée à chaque modification du code. |
 | Peut-on l'utiliser demain ? | Pour un essai avec un projet fictif, oui. Avant un pilote sur des données réelles, il reste les invitations, le mot de passe oublié, les sauvegardes et le cadrage RGPD. |

@@ -2,17 +2,23 @@
 
 import { clsx } from "clsx";
 import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { removedSpans } from "@/domain/design";
 import {
   addDoor,
+  addFixture,
   addItem,
   clamp,
   drawWall,
+  FIXTURE_LABELS,
+  fixtureArea,
   FURNITURE,
   FURNITURE_TYPES,
   gapsBeside,
+  isBearing,
   itemArea,
   lengthOf,
   moveDoor,
+  moveFixture,
   moveItem,
   moveWall,
   placeDoors,
@@ -24,6 +30,7 @@ import {
   snapSpan,
   spanOf,
   turnItem,
+  wallLock,
   wallOf,
   wallArea,
   type FurnitureType,
@@ -33,7 +40,7 @@ import {
 } from "@/domain/interior";
 import { formatArea, formatNumber } from "@/domain/program";
 import { FurnitureSymbol } from "./furniture-symbol";
-import { DoorLeaf, EntranceLeaf, Envelope, FloorPatterns, itemTransform, rect, RoomFloor, Walls } from "./plan-drawing";
+import { DoorLeaf, EntranceLeaf, Envelope, FixtureSymbol, FloorPatterns, FormerWalls, itemTransform, marginOf, rect, RoomFloor, Walls } from "./plan-drawing";
 import type { OpenStudio, Selection } from "./use-studio";
 
 const BLUE = "#1d5bbf";
@@ -48,7 +55,7 @@ export const DRAG_TYPE = "application/x-archi-meuble";
 type Drag =
   | { kind: "pan"; start: { x: number; y: number }; center: Point }
   | { kind: "draw"; from: Point }
-  | { kind: "item" | "wall" | "door"; id: string; from: Point; plan: Interior; origin: Point; moved: boolean }
+  | { kind: "item" | "wall" | "door" | "fixture"; id: string; from: Point; plan: Interior; origin: Point; moved: boolean }
   | { kind: "end"; id: string; end: "from" | "to"; plan: Interior };
 
 /** Le plan vu de dessus, que l'on modifie à la souris, au doigt ou au clavier. */
@@ -63,7 +70,7 @@ export function PlanEditor({ studio }: { studio: OpenStudio }) {
   const [center, setCenter] = useState<Point | null>(null);
 
   // Cadre : le logement, son balcon et les cotes.
-  const margin = { side: 1, top: shell.outdoor.kind === "railing" ? 1.1 : 2.2, bottom: 1.3 };
+  const margin = marginOf(shell);
   const full = { width: shell.width + 2 * margin.side, height: shell.depth + margin.top + margin.bottom };
   const base = Math.min(size.width / full.width, size.height / full.height);
   /** Pixels par mètre : les textes et les poignées gardent la même taille à l'écran. */
@@ -113,6 +120,13 @@ export function PlanEditor({ studio }: { studio: OpenStudio }) {
   const onBackground = (event: ReactPointerEvent) => {
     const at = toPlan(event);
     if (tool === "wall") return grab(event, { kind: "draw", from: { x: clamp(at.x, 0, shell.width), y: clamp(at.y, 0, shell.depth) } });
+    if (tool === "column" || tool === "shaft") {
+      const added = addFixture(settled, shell, tool, { x: round(at.x), y: round(at.y) });
+      if (!added) return;
+      studio.edit(added.plan);
+      studio.select({ type: "fixture", id: added.fixtureId });
+      return studio.setTool("select");
+    }
     const room = roomAt(rooms, at);
     studio.select(room ? { type: "room", id: room.id } : null);
     grab(event, { kind: "pan", start: { x: event.clientX, y: event.clientY }, center: middle });
@@ -144,6 +158,7 @@ export function PlanEditor({ studio }: { studio: OpenStudio }) {
     current.moved = true;
     const to = { x: current.origin.x + dx, y: current.origin.y + dy };
     if (current.kind === "item") return studio.preview(moveItem(current.plan, shell, current.id, { x: round(to.x), y: round(to.y) }));
+    if (current.kind === "fixture") return studio.preview(moveFixture(current.plan, shell, current.id, { x: round(to.x), y: round(to.y) }));
     if (current.kind === "door") {
       const placed = placeDoors(current.plan).find((d) => d.door.id === current.id)!;
       return studio.preview(moveDoor(current.plan, current.id, round(placed.span.vertical ? to.y : to.x)));
@@ -187,6 +202,9 @@ export function PlanEditor({ studio }: { studio: OpenStudio }) {
     if (selection.type === "item") {
       const item = settled.items.find((i) => i.id === selection.id);
       if (item) studio.edit(moveItem(settled, shell, item.id, { x: item.x + step.x * by, y: item.y + step.y * by }, false));
+    } else if (selection.type === "fixture") {
+      const fixture = settled.fixtures.find((f) => f.id === selection.id);
+      if (fixture) studio.edit(moveFixture(settled, shell, fixture.id, { x: fixture.x + step.x * by, y: fixture.y + step.y * by }, false));
     } else if (selection.type === "wall") {
       const wall = settled.walls.find((w) => w.id === selection.id);
       if (!wall) return;
@@ -227,6 +245,7 @@ export function PlanEditor({ studio }: { studio: OpenStudio }) {
   const selectedSection = selection?.type === "wall" ? (sections.find((s) => s.wall.id === selection.id && selection.along >= s.span.from && selection.along <= s.span.to) ?? sections.find((s) => s.wall.id === selection.id)) : undefined;
   const items = [...plan.items].sort((a, b) => Number(Boolean(FURNITURE[b.type].flat)) - Number(Boolean(FURNITURE[a.type].flat)));
   const sketchWall = sketch && wallOf("trace", sketch);
+  const former = useMemo(() => (studio.dirty ? removedSpans(studio.saved.plan, plan) : []), [studio.dirty, studio.saved.plan, plan]);
 
   return (
     <svg
@@ -241,7 +260,7 @@ export function PlanEditor({ studio }: { studio: OpenStudio }) {
       onKeyDown={onKeyDown}
       onDragOver={(event) => event.dataTransfer.types.includes(DRAG_TYPE) && event.preventDefault()}
       onDrop={onDrop}
-      className={clsx("h-full w-full touch-none select-none", tool === "wall" ? "cursor-crosshair" : "cursor-default")}
+      className={clsx("h-full w-full touch-none select-none", tool === "select" || tool === "door" ? "cursor-default" : "cursor-crosshair")}
     >
       <FloorPatterns id={patternId} />
       <Outdoor studio={studio} px={px} />
@@ -282,6 +301,7 @@ export function PlanEditor({ studio }: { studio: OpenStudio }) {
 
       <Envelope shell={shell} />
       <EntranceLeaf shell={shell} />
+      <FormerWalls spans={former} />
       <Walls plan={plan} />
 
       {/* Zones sensibles des cloisons, plus larges que le trait pour être faciles à attraper. */}
@@ -295,12 +315,12 @@ export function PlanEditor({ studio }: { studio: OpenStudio }) {
           pointerEvents="stroke"
           role="button"
           tabIndex={0}
-          aria-label={`Cloison entre ${label}`}
+          aria-label={`${isBearing(wall) ? "Mur porteur" : "Cloison"} entre ${label}`}
           aria-pressed={selectedSection?.wall.id === wall.id && selectedSection.span.from === span.from}
-          className={clsx("outline-none", tool === "door" ? "cursor-copy" : tool === "select" && (span.vertical ? "cursor-ew-resize" : "cursor-ns-resize"))}
+          className={clsx("outline-none", tool === "door" ? "cursor-copy" : tool === "select" && (wallLock(plan, wall.id) ? "cursor-pointer" : span.vertical ? "cursor-ew-resize" : "cursor-ns-resize"))}
           onFocus={(event) => event.target.matches(":focus-visible") && studio.select({ type: "wall", id: wall.id, along })}
           onPointerDown={(event) => {
-            if (tool === "wall") return;
+            if (tool !== "select" && tool !== "door") return;
             const at = toPlan(event);
             const position = span.vertical ? at.y : at.x;
             if (tool === "door") {
@@ -352,6 +372,39 @@ export function PlanEditor({ studio }: { studio: OpenStudio }) {
         );
       })}
 
+      {plan.fixtures.map((fixture) => {
+        const selected = isSelected("fixture", fixture.id);
+        const area = fixtureArea(fixture);
+        const pad = px(3);
+        return (
+          <g
+            key={fixture.id}
+            role="button"
+            tabIndex={0}
+            aria-label={FIXTURE_LABELS[fixture.kind]}
+            aria-pressed={selected}
+            className={clsx("outline-none", tool === "select" && "cursor-grab")}
+            onFocus={(event) => event.target.matches(":focus-visible") && studio.select({ type: "fixture", id: fixture.id })}
+            onPointerDown={(event) => {
+              if (tool !== "select") return;
+              studio.select({ type: "fixture", id: fixture.id });
+              grab(event, { kind: "fixture", id: fixture.id, from: toPlan(event), origin: fixture, plan: settled, moved: false });
+            }}
+          >
+            <FixtureSymbol fixture={fixture} />
+            {/* Un poteau est petit : sa zone sensible déborde. */}
+            <rect
+              {...rect({ x0: area.x0 - pad, y0: area.y0 - pad, x1: area.x1 + pad, y1: area.y1 + pad })}
+              fill="transparent"
+              stroke={selected ? BLUE : "none"}
+              strokeWidth={px(2)}
+              rx={px(3)}
+            />
+            <title>{FIXTURE_LABELS[fixture.kind]}</title>
+          </g>
+        );
+      })}
+
       <g pointerEvents="none">
         {rooms.map((room) => {
           const width = room.bounds.x1 - room.bounds.x0;
@@ -389,7 +442,7 @@ export function PlanEditor({ studio }: { studio: OpenStudio }) {
       </g>
 
       {selection?.type === "item" && <ItemHandles studio={studio} px={px} />}
-      {selectedWall && tool === "select" && (
+      {selectedWall && tool === "select" && !isBearing(selectedWall) && (
         <g>
           {(["from", "to"] as const).map((end) => {
             const span = spanOf(selectedWall);

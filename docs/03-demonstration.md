@@ -1,6 +1,6 @@
 # Présenter l'application
 
-Un déroulé de douze minutes environ, à dire et à montrer. Chaque phrase de ce guide est vérifiée par un test
+Un déroulé de quinze minutes environ, à dire et à montrer. Chaque phrase de ce guide est vérifiée par un test
 automatique (`tests/e2e/demonstration.spec.ts`) : écrivez-les telles quelles.
 
 ## La veille
@@ -96,7 +96,20 @@ datée et cliquable. Cliquez ensuite sur **Quel programme construire ici ?**.
 
 > « Il ne vous dit pas quoi construire. Il met votre programme en face de données publiques, et il cite chacune. »
 
-### 10. La conclusion (30 secondes)
+### 10. Le terrain (2 minutes 30)
+
+Écrivez `Je dispose d'un terrain de 2 500 m², rue au sud. Propose-moi trois scénarios de construction.` Le tableau compare les
+implantations : logements, places, espaces verts, soleil. Cliquez sur **Voir en 3D**, puis sur **Créer les 3 scénarios**.
+
+- Montrez la note « hypothèses de travail » : les règles non données sont annoncées, jamais attribuées au PLU.
+- Dans le tableau, cliquez sur **Ouvrir** sous le scénario E, puis écrivez `La hauteur maximale est de 13 m` et cliquez sur **Accepter**.
+- Écrivez `Ajoute un étage` : l'assistant refuse et cite la consigne.
+- Cliquez sur **Consignes**, en haut : chaque règle garde sa source et son état.
+
+> « Ce que vous donnez au départ, un brief, un PDF ou une phrase, encadre ensuite toutes les modifications.
+> L'application ne connaît pas votre PLU : elle contrôle les règles que vous avez validées. »
+
+### 11. La conclusion (30 secondes)
 
 En bas à droite de la maquette, cliquez sur **Agrandir la maquette**. `Échap` rend les panneaux.
 
@@ -107,11 +120,12 @@ En bas à droite de la maquette, cliquez sur **Agrandir la maquette**. `Échap` 
 | Question | Réponse honnête |
 |---|---|
 | Est-ce de l'IA ? | Oui, pour comprendre les phrases libres : l'application interroge alors OpenAI, pour bien moins d'un centime par demande. Les demandes courantes sont comprises par des règles, sans IA. (Avant la présentation, cliquez sur « Tester l'IA » dans Paramètres.) Dans tous les cas, l'IA n'interprète que la phrase : le moteur calcule. |
-| Lit-elle nos plans ? | Pas toute seule. Elle les affiche, et vous redessinez un logement par-dessus : vous donnez l'échelle avec deux points, puis vous tracez les murs, les portes et les fenêtres. Toutes les dimensions viennent de vos tracés, aucune n'est devinée. |
-| La maquette est-elle le vrai projet ? | Non, c'est une volumétrie indicative, générée à partir du programme. Elle ne remplace pas le travail de l'architecte. |
+| Lit-elle nos documents ? | Le texte d'un PDF, oui : elle y cherche les consignes chiffrées, montre la phrase et la page, et vous cochez ce que vous gardez. Un PDF scanné n'a pas de texte. Le dessin d'un plan n'est pas mesuré : elle l'affiche, et vous redessinez un logement par-dessus : vous donnez l'échelle avec deux points, puis vous tracez les murs, les portes et les fenêtres. Toutes les dimensions viennent de vos tracés, aucune n'est devinée. |
+| La maquette est-elle le vrai projet ? | Non, c'est une volumétrie indicative, générée à partir du programme et du terrain que vous avez dessiné. Elle ne remplace pas le travail de l'architecte. |
 | Le plan des logements est-il celui de l'architecte ? | Non, sauf si vous l'avez redessiné sur le plan importé. Sinon, l'application propose un plan de départ pour chaque type, que l'on modifie. Les surfaces des pièces sont indicatives. Les murs extérieurs, les fenêtres et la porte d'entrée viennent de la maquette. |
 | Peut-on mettre nos propres meubles ? | Pas encore : le catalogue contient des meubles courants, sans marque ni prix. |
-| Vérifie-t-elle le PLU, l'accessibilité, l'incendie ? | Pas le PLU ni l'incendie. Dans les logements, quelques repères sont contrôlés (surfaces, largeur des portes et des couloirs, fenêtres), avec un lien vers le texte officiel quand il y en a un. Ils se règlent par projet et aident à concevoir : ils ne valent jamais conformité. |
+| D'où viennent les règles d'urbanisme ? | De vous : saisies, ou lues dans un document que vous importez, avec la page et la date. Le cadastre et le PLU ne sont pas encore importés automatiquement. L'étude ne tient pas compte de la pente, du sol ni des voisins. |
+| Vérifie-t-elle le PLU, l'accessibilité, l'incendie ? | Elle contrôle les règles d'urbanisme que vous avez données, pas le PLU lui-même, ni l'incendie. Dans les logements, quelques repères sont contrôlés (surfaces, largeur des portes et des couloirs, fenêtres), avec un lien vers le texte officiel quand il y en a un. Ils se règlent par projet et aident à concevoir : ils ne valent jamais conformité. |
 | Sait-elle où sont les murs porteurs ? | Non, et elle le dit. Vous les indiquez sur le plan, avec les poteaux et les gaines. Ensuite, elle ne les déplace plus. |
 | Connaît-elle les prix du marché ? | Oui, à l'échelle de la commune : loyers d'annonce, ventes, parc social et taille des ménages, d'après des données publiques citées et datées. Elle ne connaît ni le quartier, ni les programmes concurrents, ni le nombre de demandeurs, et elle le dit. |
 | Où sont nos données ? | Dans une base hébergée en Irlande. Chaque organisation ne voit que ses projets ; cette séparation est testée à chaque modification du code. |

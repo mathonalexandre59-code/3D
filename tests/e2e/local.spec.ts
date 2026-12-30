@@ -347,7 +347,7 @@ test.describe("assistant", () => {
     await createHorizonCopy(page);
     const log = page.getByRole("log", { name: "Conversation" });
     await send(page, "Quelle est la surface habitable totale ?");
-    await expect(log).toContainText(/2\s590 m²/);
+    await expect(log).toContainText(/2\s590\sm²/);
     await send(page, "Retire 12 T2");
     await expect(log).toContainText("le programme n'en compte que 10");
     await send(page, "Je veux davantage de logements familiaux");

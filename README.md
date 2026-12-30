@@ -3,13 +3,17 @@
 Copilote de programmation immobilière : un assistant conversationnel, un programme de
 logements et une maquette 3D, synchronisés.
 
-**État : relevé d'un plan importé** — on modifie le programme en écrivant une phrase. La proposition s'affiche dans la
+**État : terrain et consignes** — on part d'un terrain, d'un brief ou d'un programme, puis on modifie le programme en écrivant une phrase. La proposition s'affiche dans la
 maquette et dans les chiffres avant validation, puis on accepte ou on refuse. Un projet peut contenir
 plusieurs scénarios, proposés par l'assistant ou créés à la main, que l'on compare côte à côte avant de
 choisir le principal. Chacun a son historique. Les demandes courantes sont comprises sans IA. Des plans
-(PDF ou images) s'importent et se consultent à côté des chiffres ; l'application ne les lit pas. On peut redessiner un
+(PDF ou images) s'importent et se consultent à côté des chiffres ; leur dessin n'est jamais mesuré. On peut redessiner un
 logement par-dessus un plan, comme sur un calque : les dimensions viennent de l'échelle et des tracés de l'utilisateur.
 Un plan fictif pour s'exercer : [docs/exemples/plan-exemple.pdf](docs/exemples/plan-exemple.pdf).
+Les consignes de départ (hauteur, retraits, espaces verts, stationnement, nombre de logements) se saisissent ou se lisent dans un
+texte ou un PDF. Elles gardent leur source et encadrent toutes les modifications : une demande qui enfreint une consigne
+obligatoire est refusée. L'étude de faisabilité cherche ce qu'un terrain peut accueillir et compare plusieurs implantations en 3D.
+Elle contrôle les règles données par l'utilisateur ; elle ne connaît aucun PLU.
 On entre aussi dans chaque logement : on déplace les cloisons, on place des portes et des meubles, on choisit les sols et
 les couleurs, puis on visite à hauteur d'œil. Ces plans intérieurs sont indicatifs.
 « Transforme ce T2 en T3 » ou « Optimise cet appartement » donne plusieurs plans, avec leurs avantages et leurs

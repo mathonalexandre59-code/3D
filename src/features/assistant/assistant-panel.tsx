@@ -1,6 +1,7 @@
 import { ChevronRight, SendHorizontal, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Notice } from "@/components/ui/notice";
+import { french } from "@/components/ui/french";
 import { MAX_MESSAGE_LENGTH, type DecisionEntry } from "@/domain/assistant";
 import { MAX_SCENARIOS, type Scenario } from "@/domain/projects";
 import { ComparisonRows } from "./comparison-table";
@@ -174,7 +175,7 @@ export function AssistantPanel({
                   </>
                 ) : entry.kind === "message" ? (
                   <>
-                    <p className="break-words whitespace-pre-line">{entry.text}</p>
+                    <p className="break-words whitespace-pre-line">{french(entry.text)}</p>
                     {entry.table && (
                       <div className="mt-3 rounded-xl border border-line">
                         <ComparisonRows caption={`${entry.table.before} et ${entry.table.after}`} showHeader {...entry.table} />

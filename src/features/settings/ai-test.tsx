@@ -37,7 +37,7 @@ export function AiTest() {
           <Sparkles className="size-4" aria-hidden />
           {pending ? "Essai en cours…" : "Tester l'IA"}
         </Button>
-        <p>4 vraies demandes sur un programme d&apos;exemple, pour moins d&apos;un centime.</p>
+        <p>5 vraies demandes sur un programme d&apos;exemple, pour moins d&apos;un centime.</p>
       </div>
       <div role="status">{result && <Report result={result} />}</div>
     </div>

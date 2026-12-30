@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BRIEF_FORMS, interpretLocally, replyToBrief } from "@/domain/assistant";
-import { operationsFrom, readBrief, sentencesOf, type Found } from "@/domain/brief";
+import { describeFound, operationsFrom, readBrief, sentencesOf, type Found } from "@/domain/brief";
 import { applyChange } from "@/domain/changes";
 import { HORIZON_BRIEF, programFromBrief } from "@/domain/projects";
 import { MAX_REQUIREMENTS, mergeRequirements, requirementsSchema, describeRequirement } from "@/domain/requirements";
@@ -57,6 +57,42 @@ describe("lecture des consignes", () => {
     expect(complete).toBe(false);
     expect(unread).toHaveLength(2);
     expect(unread.every((u) => u.looksImportant)).toBe(true);
+  });
+
+  it.each([
+    ["Retrait de 5 m sur rue et de 4 m en limite", ["Retrait par rapport à la rue : au moins 5 m", "Retrait par rapport aux limites : au moins 4 m"]],
+    ["Recul de 5 m sur rue, 4 m en limites séparatives", ["Retrait par rapport à la rue : au moins 5 m", "Retrait par rapport aux limites : au moins 4 m"]],
+    ["Retrait latéral de 3 m", ["Retrait par rapport aux limites : au moins 3 m"]],
+    ["Retrait de 6 m en fond de parcelle", ["Retrait par rapport aux limites : au moins 6 m"]],
+  ])("distingue la rue et les limites : %s", (text, expected) => {
+    const { readings, unread } = read(text);
+    expect(readings.map((r) => describeFound(r.found))).toEqual(expected);
+    expect(unread).toEqual([]);
+  });
+
+  it.each([
+    ["Terrain : 3200 m², façade de 48 m sur la rue", ["Terrain de 3 200 m²"]],
+    ["1 place par logement et 1 place visiteur pour 10 logements", ["Places de stationnement par logement : au moins 1"]],
+    ["Au moins 30 % de la surface du terrain doit être traitée en espaces verts, dont 20 % en pleine terre", ["Espaces verts : au moins 30 %"]],
+    ["Hauteur maximum de 12 m sur rue et 9 m en fond de parcelle", ["Hauteur des bâtiments : 12 m au plus"]],
+    ["Hauteur : 13 m à l'égout, 16 m au faîtage", ["Hauteur des bâtiments : 13 m au plus"]],
+    ["Recul de 10 m par rapport à la voie ferrée", []],
+  ])("ne prend pas un chiffre pour une autre règle, et le dit : %s", (text, expected) => {
+    const { readings, unread, complete } = read(text);
+    expect(readings.map((r) => describeFound(r.found).replace(/[\u00a0\u202f]/g, " "))).toEqual(expected);
+    expect(complete).toBe(false);
+    expect(unread).toMatchObject([{ looksImportant: true, isPartial: expected.length > 0 }]);
+  });
+
+  it("lit une largeur et une profondeur de terrain", () => {
+    expect(read("Largeur du terrain 45 m, profondeur 60 m").readings.map((r) => r.found)).toEqual([{ kind: "site_size", width: 45, depth: 60 }]);
+  });
+
+  it("signale un chiffre resté sans lecture dans une phrase lue", () => {
+    const { readings, unread, complete } = read("La hauteur maximale est de 12 m, avec un étage en attique reculé de 2 m au moins.");
+    expect(readings.length).toBeGreaterThan(0);
+    expect(complete).toBe(false);
+    expect(unread).toMatchObject([{ isPartial: true, looksImportant: true }]);
   });
 
   it("ne coupe pas une phrase après « max. » ni dans un nombre", () => {

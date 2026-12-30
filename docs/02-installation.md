@@ -102,16 +102,16 @@ dépenses doivent pouvoir être comptées.
 
 6. Redéployez comme à l'étape 3. La page **Paramètres** de l'application affiche alors « Connecté à
    OpenAI » et la consommation du mois.
-7. Sur cette page, cliquez sur **Tester l'IA**. Quatre vraies demandes sont envoyées, pour moins d'un centime.
+7. Sur cette page, cliquez sur **Tester l'IA**. Cinq vraies demandes sont envoyées, pour moins d'un centime.
    Vous voyez la réponse, la durée et le coût de chacune, ou la raison du refus (clé, crédit, plafond).
 
 **Ce que cela coûte** : l'achat minimum chez OpenAI est de 5 $, valable un an et non remboursable. Une demande
 coûte environ 0,01 à 0,05 centime ([détail](01-cadrage-technique.md#le-coût-de-lia)). Un abonnement ChatGPT Plus ne
 donne pas de crédit pour l'API ; [les abonnements Pro et Business, si](https://help.openai.com/en/articles/20001626-api-credits-benefit-for-eligible-chatgpt-subscriptions).
 
-**Données envoyées** : votre message, les quatre derniers échanges, les chiffres du programme, les noms
-des scénarios et, si un logement est ouvert, ses pièces et ses meubles (évitez d'y écrire une information
-confidentielle). OpenAI
+**Données envoyées** : votre message, les quatre derniers échanges, les chiffres du programme, la surface
+du terrain, les consignes chiffrées, les noms des scénarios et, si un logement est ouvert, ses pièces et ses meubles (évitez
+d'y écrire une information confidentielle). Les documents importés ne sont jamais envoyés. OpenAI
 indique ne pas utiliser les données de l'API pour entraîner ses modèles par défaut, et garder des journaux
 de sécurité jusqu'à 30 jours. À valider avec vos clients avant un pilote.
 

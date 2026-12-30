@@ -245,6 +245,14 @@ describe("du brief au formulaire de création", () => {
     expect(program.requirements.some((r) => r.subject === "note" && r.text.includes("arbres"))).toBe(true);
   });
 
+  it("sans nombre de logements par type, un terrain lance l'étude, avec les parts demandées", () => {
+    const text = "Terrain de 2 500 m² à Lille. 30 % de T2, 50 % de T3 et 20 % de T4. Retrait de 5 m sur rue et de 4 m en limite.";
+    const read = readBrief(text, { source: { kind: "brief" } });
+    const state = withReading(INITIAL_BRIEF, read, { readings: new Set(read.readings.map((_, i) => i)), notes: new Set() }, { kind: "brief", label: "Brief de départ" });
+    expect(state).toMatchObject({ toStudy: true, shares: { T1: "0", T2: "30", T3: "50", T4: "20", T5: "0" }, rules: { street_setback: "5", boundary_setback: "4" } });
+    expect(filled.toStudy).toBe(false);
+  });
+
   it("une case corrigée à la main n'a plus la source du texte, une case vidée retire la consigne", () => {
     const edited: BriefFormState = { ...filled, rules: { ...filled.rules, height: "15", green_share: "" } };
     const rules = requirementsOf(edited);

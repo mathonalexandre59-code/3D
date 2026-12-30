@@ -31,8 +31,10 @@ export function ReadingList({ reading, kept, usable = () => true, existing = [],
   onChange: (kept: Kept) => void;
 }) {
   const conflicts = conflictsIn(reading.readings);
-  const important = reading.unread.map((u, i) => ({ ...u, i })).filter((u) => u.looksImportant);
-  const others = reading.unread.length - important.length;
+  const unread = reading.unread.map((u, i) => ({ ...u, i }));
+  const partial = unread.filter((u) => u.isPartial);
+  const important = unread.filter((u) => u.looksImportant && !u.isPartial);
+  const others = unread.length - important.length - partial.length;
   const keyOf = (i: number) => {
     const { found } = reading.readings[i];
     return found.kind === "requirement" ? requirementKey(found.requirement) : found.kind;
@@ -71,6 +73,19 @@ export function ReadingList({ reading, kept, usable = () => true, existing = [],
             );
           })}
         </ul>
+      )}
+      {partial.length > 0 && (
+        <section aria-label="Lu en partie" className="rounded-xl border border-line">
+          <h4 className="px-3 pt-2.5 text-sm font-semibold">Un chiffre n&apos;a pas été reconnu dans {plural(partial.length, "phrase")}</h4>
+          <p className="px-3 pt-0.5 pb-2 text-xs text-ink-muted">Ajoutez la règle manquante à la main, ou cochez la phrase pour la garder dans « À vérifier par vous ».</p>
+          <ul className="max-h-60 divide-y divide-line overflow-y-auto border-t border-line">
+            {partial.map(({ text, page, i }) => (
+              <Line key={i} checked={kept.notes.has(i)} onToggle={() => toggleNote(i)} quote={null} page={page}>
+                <span className="font-normal">{text}</span>
+              </Line>
+            ))}
+          </ul>
+        </section>
       )}
       {important.length > 0 && (
         <details open={reading.readings.length === 0} className="rounded-xl border border-line">

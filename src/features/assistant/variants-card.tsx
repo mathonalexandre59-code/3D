@@ -2,6 +2,7 @@ import { clsx } from "clsx";
 import { Check, Columns3, X } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { french } from "@/components/ui/french";
 import { Notice } from "@/components/ui/notice";
 import { ProsAndCons } from "@/components/ui/pros-and-cons";
 import type { VariantsEntry } from "@/domain/assistant";
@@ -95,7 +96,7 @@ export function VariantsCard({
       {open && entry.notes.length > 0 && (
         <div className="space-y-2 border-b border-line p-3">
           {entry.notes.map((note) => (
-            <Notice key={note}>{note}</Notice>
+            <Notice key={note}>{french(note)}</Notice>
           ))}
         </div>
       )}

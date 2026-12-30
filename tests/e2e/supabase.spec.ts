@@ -98,7 +98,7 @@ test("modifier le programme par conversation, puis suivre la consommation de l'I
   // « Tester l'IA » pose cinq vraies demandes, comptées comme les autres.
   await page.getByRole("button", { name: "Tester l'IA" }).click();
   await expect(page.getByRole("status")).toContainText("L'IA fonctionne : 5 sur 5");
-  await expect(page.getByRole("main")).toContainText("Ce mois-ci : 5 demandes à l'IA");
+  await expect(page.getByRole("main")).toContainText("Ce mois-ci : 6 demandes à l'IA");
   await page.goto("/");
   await expect(page.getByRole("row", { name: /Résidence Horizon/ })).toContainText("40");
 });
@@ -212,4 +212,27 @@ test("un plan va directement dans l'espace privé, et disparaît avec le projet"
   await openPlans(page);
   await expect(dataPanel(page)).toContainText("Aucun plan pour l'instant");
   await expect(planView(page)).toBeHidden();
+});
+
+test("étudier un terrain, garder ses scénarios et ses consignes dans la base réelle", async ({ page }) => {
+  await signUp(page, "Bailleur T");
+  await page.goto("/projets/nouveau");
+  await page.getByRole("button", { name: /Partir d'un terrain/ }).click();
+  await page.getByLabel("Nom du projet").fill("Terrain en base");
+  await page.getByLabel("Ville").fill("Lille");
+  await page.getByRole("option", { name: /^Lille/ }).first().click();
+  await page.getByLabel("Surface (m²)").fill("2 500");
+  await page.getByRole("button", { name: "Étudier le terrain et créer le projet" }).click();
+  const comparison = page.getByRole("region", { name: "Comparaison des scénarios" });
+  await expect(comparison.getByRole("columnheader", { name: /^Scénario/ })).toHaveCount(3);
+
+  await send(page, "La hauteur maximale est de 13 m");
+  await page.getByRole("log").getByRole("button", { name: "Accepter" }).click();
+  await expect(page.getByRole("banner")).toContainText("Version 2");
+  await waitForSave(page);
+  await page.reload();
+  await send(page, "Ajoute un étage");
+  await expect(page.getByRole("log")).toContainText("ne respecterait plus votre consigne. Hauteur des bâtiments");
+  await page.getByRole("banner").getByRole("button", { name: "Consignes" }).click();
+  await expect(page.getByRole("region", { name: "Consignes", exact: true })).toContainText("13 m au plus");
 });

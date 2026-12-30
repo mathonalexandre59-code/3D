@@ -51,9 +51,11 @@ src/
     building/             Volumétrie : du programme aux boîtes 3D
     interior/             Intérieur d'un logement : plan de départ ou relevé, pièces, cloisons, meubles, contrôles, visite
     design/               Conception des logements : règles et niveaux, analyse, travaux, variantes, éléments du plan
+    requirements/         Consignes du projet : sujets, niveau, source, contrôle
+    site/                 Terrain : contour, retraits, emplacements libres, places, espaces verts, soleil
     projects/             Projet, brief, Résidence Horizon, scénarios, historique et annulation
-    changes/              Instructions structurées : vérification, calcul, comparaison, recherche de variantes
-    assistant/            Compréhension des phrases sans IA, réponses, conversation
+    changes/              Instructions structurées : vérification, calcul, comparaison, variantes, étude du terrain
+    assistant/            Compréhension des phrases sans IA, lecture d'un brief, réponses, conversation
     documents/            Formats acceptés, reconnaissance d'un fichier à son contenu, noms
   server/                 Exécuté uniquement sur le serveur
     projects/             Enregistrement (Supabase, fichiers locaux ou démonstration), scénarios et versions
@@ -63,7 +65,7 @@ src/
     documents/            Réserver, vérifier, renommer et supprimer un plan
   features/               Les écrans, un dossier par fonction
     dashboard/  project-creation/  workspace/  viewer3d/  interior/  assistant/
-    scenarios/  documents/  survey/  auth/
+    scenarios/  site/  requirements/  documents/  survey/  auth/
   components/             Boutons, champs, graphiques, couleurs
   app/                    Les adresses (pages) de l'application
 supabase/migrations/      Structure de la base de données, versionnée
@@ -135,6 +137,45 @@ La recherche de variantes est arithmétique : elle déplace environ un huitième
 Toutes ces opérations passent par `scenarioService` (`src/domain/projects`), que le serveur, les tests et
 le mode démonstration partagent.
 
+### Terrain et consignes
+
+**Une seule liste de consignes** (`program.requirements`) suit le projet, du départ à la dernière modification : hauteur, niveaux,
+retraits, emprise, espaces verts, stationnement, nombre de logements, parts et surfaces, ou une phrase à vérifier soi-même.
+
+| Chaque consigne porte | Pourquoi |
+|---|---|
+| Un niveau : **obligatoire** ou **souhait** | Une demande qui enfreint une consigne obligatoire est refusée, dans le navigateur puis par le serveur. Un souhait laisse faire et signale l'écart. |
+| Une source : saisie, brief, document et page, conversation, hypothèse | On sait d'où vient chaque règle, avec la phrase d'origine. |
+| Une date, facultative | Un règlement d'urbanisme change : la règle garde la date de son texte. |
+
+Une consigne déjà enfreinte n'empêche pas de travailler, tant que la demande n'aggrave pas l'écart. L'écran « Consignes » compare aussi
+le programme affiché à celui de départ.
+
+**Lire un texte ou un PDF.** Des règles, sans IA, repèrent les consignes chiffrées d'un brief, d'un texte collé ou du *texte* d'un PDF
+importé. Tout se passe dans le navigateur. Chaque ligne est montrée avec sa phrase et sa page ; l'utilisateur coche ce qu'il reprend.
+Un chiffre non reconnu dans une phrase est signalé, jamais ignoré en silence. Un PDF
+scanné n'a pas de texte : l'application le dit. Un dessin n'est jamais mesuré.
+
+**Le terrain** (`program.site`) ne contient que des faits : contour, côtés sur rue, nord, accès, stationnement, bâtiments posés. Si seule la
+surface est connue, la forme est un rectangle, annoncé comme supposé.
+
+**L'étude** pose réellement des bâtiments, au lieu d'appliquer un ratio :
+
+1. elle cherche les emplacements libres, une fois les retraits déduits, pour six partis d'implantation ;
+2. pour chacun, elle garde le plus grand programme qui respecte **toutes** les consignes, avec les places, les voies et les espaces verts dessinés ;
+3. elle propose jusqu'à quatre solutions différentes, avec leurs avantages et leurs inconvénients mesurés, qui deviennent des scénarios.
+
+Les règles que l'utilisateur n'a pas données peuvent être remplacées par des **hypothèses de travail** (R+3, retraits de 3 et 4 m, 30 % d'espaces
+verts, une place par logement…). Elles sont annoncées, enregistrées comme des souhaits, et ne viennent d'aucun PLU.
+
+| Mesuré | Non pris en compte |
+|---|---|
+| Emprise, hauteur, distances, espaces verts, places dessinées, ensoleillement des logements au solstice d'hiver, à l'équinoxe ou en été | Pente, sol, réseaux, arbres existants, servitudes, bâtiments voisins et leurs ombres, règles de gabarit ou d'aspect |
+
+Limites : bâtiments rectangulaires, 6 au plus, tous de la même hauteur ; un sous-sol est estimé
+(28 m² par place, deux niveaux au plus), pas dessiné. L'import du cadastre et du PLU n'existe pas encore :
+les champs « référence cadastrale », « source » et « date » l'attendent.
+
 ### Intérieur des logements
 
 Chaque logement a un plan de départ, déduit de son type, de sa surface et de ses fenêtres. Il n'est pas enregistré :
@@ -191,9 +232,9 @@ l'historique suivent. Les fenêtres sont redessinées pour le nouveau type : c'e
 
 ### Plans importés
 
-PDF, PNG, JPG et WebP, 50 Mo au maximum. L'application les **affiche** ; elle n'en tire d'elle-même aucune dimension,
-aucune surface ni aucun nombre de logements. Pour créer un projet à partir d'un plan, on le consulte à côté du
-formulaire et on saisit soi-même les chiffres.
+PDF, PNG, JPG et WebP, 50 Mo au maximum. L'application les **affiche** ; elle n'en tire aucune dimension ni aucune
+surface dessinée. Le texte écrit dans un PDF peut être lu pour y chercher des consignes, que l'utilisateur valide une
+par une (voir « Terrain et consignes »). Sinon, on consulte le plan à côté du formulaire et on saisit les chiffres.
 
 1. L'application vérifie le droit de modifier le projet, puis réserve une place dans `documents`.
 2. Le navigateur envoie le fichier **directement** à l'espace privé de Supabase, avec une adresse temporaire
@@ -244,8 +285,9 @@ chaque dimension vient de l'échelle et des tracés donnés.
    navigateur. Elles exigent de comprendre la phrase *en entier* : au moindre mot inconnu, elles
    passent la main.
 2. **L'IA en renfort**, si elle est connectée. Elle ne reçoit que le message, les quatre derniers
-   échanges, l'état chiffré du programme, les noms des scénarios et, si un logement est ouvert, ses pièces
-   et ses meubles : ni nom de projet, ni ville, ni conversation complète.
+   échanges, l'état chiffré du programme, la surface du terrain, les consignes chiffrées, les noms des scénarios et,
+   si un logement est ouvert, ses pièces et ses meubles : ni nom de projet, ni ville, ni conversation complète,
+   ni document importé.
 3. **Une instruction structurée**, identique dans les deux cas, par exemple :
 
    ```json
@@ -277,11 +319,11 @@ dit, et l'enregistrement reste un clic de l'utilisateur.
 | L'IA peut mal comprendre ou inventer | Elle ne produit qu'une instruction structurée. Le moteur calcule, l'utilisateur valide. |
 | Un programme ne décrit pas un plan d'architecte | Volumétrie paramétrique annoncée comme indicative. Les largeurs peuvent être ajustées (15 % maximum en élargissement) pour aligner les façades ; la surface affichée reste celle du programme. |
 | Changer le programme renumérote les logements | Les repères (A102…) dépendent de la position. Chaque logement garde un identifiant interne stable, qui sert à montrer ce qui a changé. |
-| Réglementation française (PLU, PMR, incendie, RE2020) | Structure de règles extensible en place, quelques seuils cités à partir de textes officiels, réglables par projet. À faire relire par un professionnel. Le PLU, l'incendie et la RE2020 ne sont pas contrôlés. |
+| Réglementation française (PLU, PMR, incendie, RE2020) | Structure de règles extensible en place, quelques seuils cités à partir de textes officiels, réglables par projet. À faire relire par un professionnel. Les règles d'urbanisme sont celles que l'utilisateur saisit ou valide, avec leur source : l'application ne connaît aucun PLU. L'incendie et la RE2020 ne sont pas contrôlés. |
 | Lire un plan PDF ou un IFC de façon fiable | L'utilisateur redessine le logement sur le plan, à son échelle. Pour une lecture automatique, pas de promesse avant des essais sur de vrais fichiers. L'IFC est le plus prometteur, car il est structuré. |
 | Données de clients envoyées à une IA | À cadrer avant un pilote : contrat, localisation, durée de conservation. |
 
-Limites actuelles : 30 niveaux, 600 logements, un seul bâtiment par projet, RDC occupé par des logements.
+Limites actuelles : 30 niveaux, 600 logements, 6 bâtiments de même hauteur, RDC occupé par des logements.
 
 ## 6. Plan de développement
 
@@ -300,6 +342,7 @@ dépendent surtout de vos retours et de l'ouverture des comptes.
 | **7. Marché local** ✅ | Loyers, ventes, parc social et ménages de la commune, face au programme | Chaque chiffre affiché cite sa source et sa date |
 | **8. Conception des logements** ✅ | Murs porteurs, poteaux et gaines, règles réglables, variantes de plan, avant et après | « Transforme ce T2 en T3 » propose un plan mesuré, et un mur porteur ne bouge plus |
 | **9. Relevé d'un plan** ✅ | Échelle, contour, ouvertures et cloisons tracés par-dessus un plan importé | Le logement redessiné a les dimensions du plan, et profite de la 3D, de la visite, de l'analyse et des variantes |
+| **10. Terrain et consignes** ✅ | Consignes suivies du départ à la dernière modification, lecture d'un texte ou d'un PDF, étude de faisabilité d'un terrain | « Je dispose d'un terrain de 2 500 m² à Lille » donne trois implantations comparées en 3D, et une demande hors consignes est refusée en citant la règle |
 
 Avant un pilote : réinitialisation du mot de passe, invitation de collègues, envoi d'e-mails
 professionnel, sauvegardes de la base **et des fichiers**, politique de confidentialité (RGPD).
@@ -332,7 +375,7 @@ moins cher encore, [est arrêté depuis le 11 décembre 2026](https://developers
   [les garde 30 minutes en mémoire](https://developers.openai.com/api/docs/guides/prompt-caching) et les relit dix
   fois moins cher. **Mesuré le 30 décembre 2026 : 0,045 centime de dollar pour la première demande, 0,015 centime en
   moyenne pour les quatre suivantes**, en 2 secondes. Le maximum possible est d'environ 0,2 centime.
-- Les consignes se sont un peu allongées depuis cette mesure, pour la conception des logements. Le bouton
+- Ces consignes données à l'IA se sont allongées depuis cette mesure (conception des logements, terrain). Le bouton
   **Tester l'IA** de la page Paramètres la refait à tout moment.
 
 Trois protections : un budget mensuel par organisation (5 $ par défaut), 10 appels par minute et par
@@ -342,9 +385,9 @@ personne, et le plafond bloquant à régler chez OpenAI (voir le guide d'install
 
 | Fonctionne et testé | À confirmer à l'usage | Absent |
 |---|---|---|
-| Tableau de bord, création de projet, comptes, isolation entre clients | | Lecture automatique des plans, formats DXF, DWG et IFC |
+| Tableau de bord, création de projet, comptes, isolation entre clients | | Lecture automatique du dessin d'un plan, formats DXF, DWG et IFC |
 | Calculs, répartition par niveau, contrôles, maquette 3D | | Données du quartier, programmes concurrents, demande de logement social |
-| Conversation : demandes courantes et questions, sans IA. Elle est conservée | Demandes libres avec OpenAI : connexion réelle vérifiée, quatre phrases essayées seulement | Invitations, mot de passe oublié |
+| Conversation : demandes courantes et questions, sans IA. Elle est conservée | Demandes libres avec OpenAI : connexion réelle vérifiée, quatre phrases essayées seulement ; les demandes sur le terrain n'ont été essayées qu'avec un faux serveur | Invitations, mot de passe oublié |
 | Prix, budget et parties communes donnés par l'utilisateur, montant estimatif | | |
 | Démonstration remise à zéro en un clic, maquette en grand pour une projection | | |
 | Proposition montrée dans la maquette et les chiffres ; accepter, modifier, refuser | | |
@@ -353,18 +396,20 @@ personne, et le plafond bloquant à régler chez OpenAI (voir le guide d'install
 | Intérieur : cloisons, portes, meubles, sols, couleurs ; maquette du logement, visite, étages meublés | | Meubles ou matériaux de marque, finitions chiffrées |
 | Conception : murs porteurs, poteaux et gaines indiqués par l'utilisateur, règles réglables, variantes de plan, avant et après | Pertinence des variantes et des seuils, à juger avec un architecte | Calcul de structure, réseaux, incendie, thermique, acoustique ; modification de la façade ou des logements voisins |
 | Marché de la commune : loyers d'annonce, ventes, parc social, ménages, comparés au programme, avec sources et dates | Pertinence des comparaisons, à juger avec un professionnel | |
+| Consignes : saisir, lire dans un texte ou un PDF, contrôler à chaque modification, avec source et date | Lecture de vrais règlements et cahiers des charges : seuls des textes d'exemple ont été essayés | Lecture d'un PDF scanné |
+| Terrain : contour, rues, accès, orientation, étude de une à quatre implantations, bâtiments déplaçables, maquette et soleil | Pertinence des implantations, à juger avec un architecte | Cadastre et PLU automatiques, pente, sol, voisinage, bilan financier |
 | Plans PDF et images : importer, consulter, renommer, télécharger, supprimer | | |
 | Relevé : redessiner un logement par-dessus un plan, à l'échelle donnée par l'utilisateur ; surface recalculée par le serveur | Confort et précision sur de vrais plans d'architecte : seuls des plans d'exemple ont été essayés | Murs obliques ou courbes, balcons, escaliers, parties communes, étage entier |
 
-Le champ « Brief » est enregistré, mais il n'est pas encore analysé. Le prix au m², le budget et les parties
+Le prix au m², le budget et les parties
 communes sont toujours donnés par l'utilisateur, à la création ou dans la conversation (« Le prix est de
 3 000 € par m² ») : l'application n'en propose jamais. Sans eux, les scénarios ne se comparent pas sur les montants.
 
 Dans un logement, les surfaces des pièces, les épaisseurs et les meubles sont indicatifs : ce n'est pas un plan
 d'exécution. Dans un logement redessiné, les surfaces ont la précision de l'échelle et du tracé. La lumière de la visite est une ambiance, pas une étude d'ensoleillement.
 
-Dans la maquette, seul le bâtiment vient du programme. La rue, les arbres, les haies et les passants sont un décor,
-toujours le même pour un même programme : ils ne représentent aucun terrain réel.
+Dans la maquette, les bâtiments viennent du programme. Avec un terrain, la parcelle, la rue, les places et les voies suivent
+ce qui a été saisi ou posé par l'étude ; sans terrain, elles sont un décor. Les arbres, les voitures et les passants le sont toujours.
 
 L'application est en ligne sur Vercel et reliée à un projet Supabase hébergé, tous deux en Irlande. La base y
 est installée, identique à celle des tests ; la page de connexion le contrôle. Les tests utilisent PostgreSQL et les services d'authentification,

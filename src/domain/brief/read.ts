@@ -40,6 +40,8 @@ export interface UnreadSentence {
   page: number | null;
   /** Vrai si la phrase ressemble à une consigne : on propose alors de la garder telle quelle. */
   looksImportant: boolean;
+  /** Vrai si la phrase a donné des consignes, mais contient encore un chiffre non reconnu. */
+  isPartial: boolean;
 }
 export interface BriefReading {
   readings: Reading[];
@@ -61,13 +63,15 @@ const value = (unit: string) => `(?<n>${N})(?: ?${unit})?(?: ?(?:a|et|-) ?(?<m>$
 
 const GREEN = "(?:espaces? (?:verts?|libres?(?: plantes?)?|paysagers?|plantes?|de pleine terre)|(?:de )?pleine terre|surfaces? (?:vegetalisees?|plantees?)|jardins?)";
 const PLOT = "(?:terrain|parcelle|foncier|unite fonciere|assiette fonciere|tenement)";
-const RETREAT = "(?:retraits?|reculs?|marges? de recul|marges? d isolement|distances?|implantee?s?|implantation|prospects?)";
+const RETREAT = "\\b(?:retraits?|reculs?|marges? de recul|marges? d isolement|distances?|implantee?s?|implantation|prospects?)(?![a-z])";
 
 const PRE = /(?:(?:au |un |de |a )?(?:maximum|minimum|max|min)(?: de| :)?|au (?:moins|plus)|pas (?:plus|moins) (?:de|d)|jusqu a|moins de|plus de|environ|exactement|precisement|limitee?s? a|[<>≤≥]=?) ?$/;
 const POST = /^ ?(?:(?:au |en )?(?:maximum|minimum|maxi?|mini?|maximale?s?|minimale?s?)(?![a-z])|au (?:moins|plus)(?![a-z])|environ|exactement|imperativement)/;
 const SOFT = /\b(?:environ|idealement|souhait\w*|si possible|de preference|objectif|vise\w*|autour de|a peu pres)\b/;
 const IMPORTANT =
   /\b(?:doi(?:t|vent)|devr(?:a|ont|ait)|oblig\w+|interdit\w*|imperati\w+|maximum|minimum|maximale?s?|minimale?s?|au moins|au plus|respect\w+|exig\w+|prevoir|prevu\w*|accessib\w+|pmr|imposee?s?|souhait\w+|sans|conserv\w+|contrainte\w*)\b/;
+/** Une valeur restée dans une phrase lue : elle est signalée, jamais oubliée en silence. */
+const LEFT_VALUE = /\d+(?:\.\d+)? ?(?:metres?|m2?|ha|hectares?|%|pour ?cents?|niveaux|etages?|places?|logements?|€|euros?)(?![a-z0-9])/;
 
 function senseOf(text: string): "min" | "max" | null {
   if (/(?:\bne\b|\bpas\b|\bjamais\b|\bsans\b)[^0-9]{0,40}(?:superieur|exced|depass|\bplus\b)/.test(text)) return "max";
@@ -116,8 +120,11 @@ interface Context {
   createId: () => string;
 }
 
-function readSentence(quote: string, { source, createId }: Context): { found: Found[]; rest: string } {
-  let text = ` ${normalize(quote).replace(/\b(max|min|env)\. ?/g, "$1 ")} `;
+function readSentence(quote: string, { source, createId }: Context): { found: Found[]; rest: string; missed: boolean } {
+  const sentence = ` ${normalize(quote).replace(/\b(max|min|env)\. ?/g, "$1 ")} `;
+  let text = sentence;
+  /** Vrai si une valeur est reconnue comme n'étant PAS l'une de nos consignes : mieux vaut le dire que se tromper de règle. */
+  let missed = false;
   const found: Found[] = [];
   const place = PLACE.exec(quote)?.[1].replace(/(?:[ -]\p{Ll}[\p{Ll}'’]*)+$/u, "");
   if (place && !NOT_PLACES.has(place)) {
@@ -165,15 +172,24 @@ function readSentence(quote: string, { source, createId }: Context): { found: Fo
     return requirement(subject, sense === "min" ? n : null, sense === "max" ? n : null, { typology });
   };
 
+  const setAside = (source: string, unless: (g: Record<string, string | undefined>) => boolean = () => false) =>
+    each(source, (g) => {
+      if (unless(g)) return null;
+      missed = true;
+      return [];
+    });
+
   each(`(?:retire|supprime|enleve|efface|oublie|annule)[rz]? (?:toutes )?(?:la |les |ma |mes )?consignes? (?:de |d |du |des |sur )?(?:la |le |l |les )?(?<what>${DROPPED.map(([words]) => words).join("|")})`, ({ what }) => [
     { kind: "drop", subjects: DROPPED.find(([words]) => new RegExp(`^(?:${words})$`).test(what!))![1] },
   ]);
 
   // ───────────── Terrain ─────────────
-  each(`${PLOT}${gap(40)}(?<a>${N}) ?(?:${M})? ?(?:x|par|sur) ?(?<b>${N}) ?${M}`, ({ a, b }) => {
+  const size = ({ a, b }: Record<string, string | undefined>): Found[] | null => {
     const [width, depth] = [Number(a), Number(b)];
     return width >= 5 && depth >= 5 && width <= 1000 && depth <= 1000 ? [{ kind: "site_size", width, depth }] : null;
-  });
+  };
+  each(`${PLOT}${gap(40)}(?<a>${N}) ?(?:${M})? ?(?:x|par|sur) ?(?<b>${N}) ?${M}`, size);
+  if (new RegExp(PLOT).test(sentence)) each(`(?:largeur|facade)${gap(30)}(?<a>${N}) ?${M}[^0-9.;]{0,30}?profondeur${gap(30)}(?<b>${N}) ?${M}`, size);
   const area = ({ a, u }: Record<string, string | undefined>): Found[] | null => {
     const value = Number(a) * (u === M2 ? 1 : 10_000);
     return value >= 50 && value <= 200_000 ? [{ kind: "site_area", area: value }] : null;
@@ -191,8 +207,10 @@ function readSentence(quote: string, { source, createId }: Context): { found: Fo
   each(`emprise(?: au sol)?(?! fonciere)${gap(90)}${value(M2)}`, (g, whole) => bounded("footprint_area", g, whole, "max"));
   each(`${value(PERCENT)} (?:d |de l )emprise(?: au sol)?`, (g, whole) => bounded("footprint_share", g, whole, "max"));
   each(`${value(M2)} d emprise(?: au sol)?`, (g, whole) => bounded("footprint_area", g, whole, "max"));
+  // « 30 % d'espaces verts, dont 20 % de pleine terre » : la part de pleine terre n'est pas mesurée à part.
+  setAside(`(?<=${PERCENT}.*)dont (?:au moins |au minimum )?${value(PERCENT)}[^0-9.;,]{0,30}?${GREEN}`);
   each(`${GREEN}${gap(60)}${value(PERCENT)}(?: (?:de|du) (?:la )?(?:superficie|surface)?(?: totale)?(?: (?:du|de la|de l) ?${PLOT})?)?`, (g, whole) => bounded("green_share", g, whole, "min"));
-  each(`${value(PERCENT)}[^0-9.;,]{0,45}?${GREEN}`, (g, whole) => bounded("green_share", g, whole, "min"));
+  each(`${value(PERCENT)}[^0-9.;,]{0,70}?${GREEN}`, (g, whole) => bounded("green_share", g, whole, "min"));
 
   // « La moitié de la hauteur, avec un minimum de 3 mètres »
   each(`(?:${RETREAT}${gap(70)})?(?:h ?/ ?2|(?:la )?moitie de (?:la |sa |leur )?hauteur(?: du batiment| de la construction)?|(?:la )?demi[ -]hauteur)(?:[^0-9;]{0,60}?(?<n>${N}) ?${M})?(?: (?:des|aux|par rapport aux) limites(?: separatives)?)?`, ({ n }) => [
@@ -203,28 +221,38 @@ function readSentence(quote: string, { source, createId }: Context): { found: Fo
   each(`hauteur${gap(90)}${value(M)}(?: (?:au|a l|a la|sous) (?:faitage|egout|acrotere|sabliere|total\\w*))?`, (g, whole) => bounded("height", g, whole, "max"));
   each(`${value(M)} de (?:haut|hauteur)(?: totale)?`, (g, whole) => bounded("height", g, whole, "max"));
 
+  const FROM = "(?:par rapport )?(?:a|aux|au|des|de|de la|du|a la|a l|avec|en|depuis|cote|sur|/|vis a vis d(?:e|es))";
+  const EDGE = "(?:la |les |l |le )?(?:rue|voies?(?! (?:ferree|d eau|navigable))|voirie|alignement|domaine public|limites?(?: separatives?| laterales?| de propriete| de fond| du terrain| de (?:la )?parcelle)*|voisins?|fond de (?:parcelle|terrain)|batiments?|constructions?|immeubles?)";
+  // « 48 m de façade sur la rue » est une longueur, « 10 m par rapport à la voie ferrée » un recul particulier.
+  setAside(`(?:facades?|lineaires?|largeurs?|longueurs?|fronts?)${gap(30)}${value(M)}(?: ${FROM} ${EDGE})?`);
+  setAside(`${value(M)} (?:de |d )?(?:facades?|lineaires?|largeur|longueur)(?: ${FROM} ${EDGE})?`);
+  setAside(`${RETREAT}${gap(80)}${value(M)}[^0-9.;,]{0,20}? (?:par rapport (?:aux?|a)|depuis|vis a vis d(?:es?|u)) (?!${EDGE})`);
   const setback = (g: Record<string, string | undefined>, whole: string): Found[] | null => {
-    const isStreet = /\b(?:rue|voies?|voirie|alignement|domaine public|chaussee|trottoir)\b/.test(whole);
-    const isBoundary = /\b(?:limites?|voisins?|separatives?|laterales?|fond|mitoyen\w*)\b/.test(whole);
+    const STREET = /\b(?:rue|voies?|voirie|alignement|domaine public|chaussee|trottoir)\b/;
+    const BOUNDARY = /\b(?:limites?|voisins?|separatives?|lateral(?:es?)?|lateraux|fond|mitoyen\w*)\b/;
+    // Sans précision à côté du chiffre, le reste de la phrase dit souvent de quoi l'on parle.
+    const near = STREET.test(whole) || BOUNDARY.test(whole) ? whole : sentence;
+    const [isStreet, isBoundary] = [STREET.test(near), BOUNDARY.test(near)];
     if (!isStreet && !isBoundary && /\bentre\b|\bbatiments?\b|\bimmeubles?\b|\bconstructions?\b/.test(whole)) return bounded("building_gap", g, whole, "min");
     // « Un retrait de 4 m », sans dire de quoi : il vaut pour la rue et pour les limites.
     const subjects: Subject[] = isStreet === isBoundary ? ["street_setback", "boundary_setback"] : isStreet ? ["street_setback"] : ["boundary_setback"];
     const result = subjects.flatMap((s) => bounded(s, g, whole, "min") ?? []);
     return result.length > 0 ? result : null;
   };
-  const FROM = "(?:par rapport )?(?:a|aux|au|des|de|de la|du|a la|a l|avec|depuis|cote|sur|vis a vis d(?:e|es))";
-  const EDGE = "(?:la |les |l |le )?(?:rue|voies?|voirie|alignement|domaine public|limites?(?: separatives?| laterales?| de propriete| de fond| du terrain| de (?:la )?parcelle)*|voisins?|fond de (?:parcelle|terrain)|batiments?|constructions?|immeubles?)";
   each(`(?:entre (?:les |deux |2 |chaque )*(?:batiments?|immeubles?|constructions?)${gap(40)}${value(M)}|${value(M).replaceAll("?<n>", "?<n2>").replaceAll("?<m>", "?<m2>")}(?: de distance| d ecart)?(?: (?:minimum|au moins|maximum))? entre (?:les |deux |2 |chaque )*(?:batiments?|immeubles?|constructions?))`, (g, whole) =>
     bounded("building_gap", { n: g.n ?? g.n2, m: g.m ?? g.m2 }, whole, "min"),
   );
   each(`${RETREAT}${gap(80)}${value(M)}(?:(?: (?:minimum|au moins|au minimum|mini?))? ${FROM} ${EDGE}(?: et ${FROM} ${EDGE})?)?`, setback);
   each(`${value(M)}(?: (?:minimum|au moins|au minimum))?(?: de (?:retrait|recul|distance))(?:(?: (?:minimum|au moins|au minimum))? ${FROM} ${EDGE}(?: et ${FROM} ${EDGE})?)?`, setback);
   // « … et de 4 m par rapport aux limites » : le mot « retrait » n'est pas répété.
-  each(`${value(M)}(?: (?:minimum|au moins))? ${FROM} ${EDGE}`, setback);
+  // « 12 m sur rue et 9 m en fond de parcelle », dans une phrase sur la hauteur : ce ne sont pas des retraits.
+  if (!/\bhauteurs?\b/.test(sentence) || new RegExp(RETREAT).test(sentence)) each(`${value(M)}(?: (?:minimum|au moins))? ${FROM} ${EDGE}`, setback);
 
   // ───────────── Stationnement ─────────────
   const COUNT = `(?<n>${N}|une?)`;
   const SPACE = "(?:places?|emplacements?|aires?)(?: de (?:stationnement|parking))?";
+  // « 1 place visiteur pour 10 logements » : ni un nombre de places, ni un nombre de logements.
+  setAside(`${COUNT} ${SPACE}[^0-9.;,]{0,30}? (?:pour|par)(?: tranche de)? (?:[2-9]|\\d\\d+) logements`, ({ n }) => toNumber(n!) > 3);
   each(`(?:(?:stationnements?|parkings?)${gap(40)})?${COUNT} ${SPACE} ?(?:par|/|pour(?: chaque| un| 1)?) ?logements(?: social| sociaux)?`, (g, whole) => bounded("parking_per_unit", g, whole, "min"));
   each(`(?:(?:stationnements?|parkings?)${gap(40)})?(?<n>\\d+) (?:places|emplacements|aires)(?: de (?:stationnement|parking))?`, (g, whole) => bounded("parking_spaces", g, whole, "min"));
   each("(?:(?:places?|stationnements?|parkings?|garages?) )?(?:(?:en|au) )?(?:sous[ -]sol|souterrains?|enterres?)", () => [{ kind: "parking_mode", mode: "underground" }]);
@@ -285,7 +313,7 @@ function readSentence(quote: string, { source, createId }: Context): { found: Fo
     ({ n }) => [{ kind: "study", count: /^(?:des|les|plusieurs)$/.test(n!) ? 3 : Math.max(1, Math.min(4, toNumber(n!))) }],
   );
 
-  return { found, rest: text };
+  return { found, rest: text, missed: missed || LEFT_VALUE.test(text) };
 }
 
 // ─────────────────────────── Texte entier ───────────────────────────
@@ -318,13 +346,14 @@ export function readBrief(text: string | { page: number; text: string }[], { sou
   for (const { page, text } of pages) {
     const origin: Source = { kind: "brief", label: "", quote: "", date: null, ...source, page };
     for (const quote of sentencesOf(text)) {
-      const { found, rest } = readSentence(quote, { source: origin, createId });
+      const { found, rest, missed } = readSentence(quote, { source: origin, createId });
       const left = rest.replace(new RegExp(SOFT.source, "g"), " ").replace(/¤/g, " ").split(/[^a-z0-9%€+]+/).filter((word) => word !== "" && !FILLER.has(word));
-      if (left.length > 0) complete = false;
+      if (left.length > 0 || missed) complete = false;
       if (found.length === 0) {
-        if (left.length > 0) unread.push({ text: quote.slice(0, 400), page, looksImportant: IMPORTANT.test(rest) });
+        if (left.length > 0 || missed) unread.push({ text: quote.slice(0, 400), page, looksImportant: missed || IMPORTANT.test(rest), isPartial: false });
         continue;
       }
+      if (missed) unread.push({ text: quote.slice(0, 400), page, looksImportant: true, isPartial: true });
       for (const item of found) {
         // La même règle répétée d'une page à l'autre n'est proposée qu'une fois.
         const key = JSON.stringify(item.kind === "requirement" ? [item.requirement.subject, item.requirement.typology, item.requirement.min, item.requirement.max] : item);

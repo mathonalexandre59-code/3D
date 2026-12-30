@@ -211,6 +211,10 @@ export function withReading(state: BriefFormState, reading: BriefReading, kept: 
     const rule = ruleOf(requirement);
     if (rule) next.rules[rule.subject] = formatNumber(requirement[rule.bound]!);
   }
+  const shares = added.filter((r) => r.subject === "typology_share" && r.typology && r.min !== null);
+  if (shares.length > 0) next.shares = byTypology((t) => formatNumber(shares.find((r) => r.typology === t)?.min ?? 0));
+  // Un terrain sans nombre de logements par type : c'est à l'étude de trouver le programme.
+  if (outlineOf(next) && TYPOLOGIES.every((t) => !(parseFrenchNumber(next.mix[t]) > 0))) next.toStudy = true;
   return next;
 }
 function fill(state: BriefFormState, found: Found) {

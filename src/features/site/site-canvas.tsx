@@ -272,7 +272,7 @@ export function SiteCanvas({ site, layout, measure, stale, retreat, selection, o
         {north === null ? "Nord ?" : "Nord"}
       </div>
       <ScaleBar scale={scale} />
-      <p className="pointer-events-none absolute bottom-3 left-3 flex gap-3 rounded-lg bg-surface/90 px-2.5 py-1.5 text-[11px] text-ink-soft shadow-float">
+      <p className="pointer-events-none absolute bottom-3 left-3 hidden gap-3 rounded-lg bg-surface/90 px-2.5 py-1.5 text-[11px] text-ink-soft shadow-float sm:flex">
         <Key color="#42526a" text="V" label="Véhicules" />
         <Key color="#8a6a1f" text="P" label="Piétons" />
         {(retreat.street > 0 || retreat.boundary > 0) && (

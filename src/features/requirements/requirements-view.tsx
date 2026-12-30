@@ -266,14 +266,17 @@ function Row({ check, onLevel, onEdit, onDelete, onOpenSite }: {
           {source.quote && !isNote && <span className="line-clamp-2">« {source.quote} »</span>}
         </p>
       </div>
-      <div className="col-span-2 col-start-2 sm:col-span-1 sm:col-start-auto sm:text-right">
+      <div className="col-span-2 col-start-2 flex flex-wrap items-baseline gap-x-2 sm:col-span-1 sm:col-start-auto sm:block sm:text-right">
         {needsSite ? (
           <button type="button" onClick={onOpenSite} className="font-semibold text-navy underline-offset-4 hover:underline">
             Renseigner le terrain
           </button>
         ) : (
           <>
-            <p className={clsx("tabular-nums", state === "broken" ? "font-semibold" : "text-ink-soft")}>{isNote && !isOwn ? "" : actual}</p>
+            <p className={clsx("tabular-nums", state === "broken" ? "font-semibold" : "text-ink-soft")}>
+              {!(isNote && !isOwn) && <span className="sm:hidden">Projet : </span>}
+              {isNote && !isOwn ? "" : actual}
+            </p>
             <p className={clsx("text-xs", stateOf(check).className)} aria-hidden>
               {stateOf(check).label}
             </p>

@@ -40,7 +40,7 @@ export function replyToBrief({ lines, note }: BriefLines, { program, scenarioNam
     }
   }
   if (note) notes.unshift(note);
-  notes.push(...unread.map((u) => `Non pris en compte : « ${u.text.slice(0, 200)} ».`));
+  notes.push(...unread.map((u) => `${u.isPartial ? "Lu en partie, un chiffre n'a pas été reconnu" : "Non pris en compte"} : « ${u.text.slice(0, 200)} ».`));
   const place = found.findLast((f) => f.kind === "place")?.name;
   if (place && !(commune && namesCommune(place, commune))) {
     notes.push(`${place} : choisissez la commune du projet dans « Marché » pour disposer de ses données et de la course du soleil à cet endroit.`);

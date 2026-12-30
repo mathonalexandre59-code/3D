@@ -45,6 +45,7 @@ test("part d'un terrain : trois implantations calculées, créées et comparées
   await comparison(page).getByRole("button", { name: /^Ouvrir/ }).first().click();
   await expect(page.getByText("Implantation et volumétrie indicatives", { exact: false })).toBeVisible();
   await expect(dataPanel(page).getByText("6 consignes", { exact: false }).or(dataPanel(page).getByText("7 consignes", { exact: false }))).toBeVisible();
+  await expect(page).toHaveURL(/scenario=/);
   await page.reload();
   await expect(page.getByRole("banner")).toContainText("Scénario B");
 });

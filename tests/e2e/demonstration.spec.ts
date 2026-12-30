@@ -3,7 +3,7 @@ import { DEMO_REQUEST, createHorizonCopy, dataPanel, expectMix, proposalBar, sen
 
 /** Le déroulé de docs/03-demonstration.md, phrase par phrase. Si l'un change, l'autre aussi. */
 test("la présentation se déroule comme le guide l'annonce", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await createHorizonCopy(page);
@@ -89,6 +89,24 @@ test("la présentation se déroule comme le guide l'annonce", async ({ page }) =
   await market.getByRole("button", { name: "Quel programme construire ici ?" }).click();
   await expect(log).toContainText("Aucune donnée publique ne dit quel programme construire à Roubaix");
   await expect(log).toContainText("Un écart n'est pas une erreur");
+
+  // 10. Le terrain
+  await send(page, "Je dispose d'un terrain de 2 500 m², rue au sud. Propose-moi trois scénarios de construction.");
+  await expect(log).toContainText("hypothèses de travail");
+  await comparison.getByRole("button", { name: "Voir en 3D" }).first().click();
+  await expect(proposalBar(page)).toBeVisible();
+  await log.getByRole("button", { name: "Créer les 3 scénarios" }).click();
+  await expect(comparison.getByRole("columnheader")).toHaveCount(7);
+  await expect(comparison.getByRole("row", { name: /^Espaces verts/ })).toBeVisible();
+  await comparison.getByRole("button", { name: "Ouvrir Scénario E" }).click();
+  await expect(banner).toContainText("Scénario E");
+  await send(page, "La hauteur maximale est de 13 m");
+  await accept();
+  await expect(banner).toContainText("Version 2");
+  await send(page, "Ajoute un étage");
+  await expect(log).toContainText("Cette modification ne respecterait plus votre consigne. Hauteur des bâtiments");
+  await banner.getByRole("button", { name: "Consignes" }).click();
+  await expect(page.getByRole("region", { name: "Consignes", exact: true })).toContainText("13 m au plus");
 
   await expect(log).not.toContainText("interprétée par l'IA");
   expect(errors).toEqual([]);

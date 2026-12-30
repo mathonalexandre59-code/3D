@@ -11,6 +11,7 @@ import { projectRepository } from "../projects";
 
 const messageSchema = z.object({
   projectId: z.uuid(),
+  scenarioId: z.uuid(),
   text: z.string().trim().min(1).max(MAX_MESSAGE_LENGTH),
   /** Les derniers échanges seulement : de quoi comprendre « plutôt 3 ». */
   history: z
@@ -32,12 +33,21 @@ export async function interpretMessage(input: z.input<typeof messageSchema>): Pr
   if (!parsed.success) return { ok: false, reason: "unusable_answer" };
   const config = aiConfig();
   if (!config) return { ok: false, reason: "not_configured" };
-  const { projectId, text, history } = parsed.data;
+  const { projectId, scenarioId, text, history } = parsed.data;
   try {
-    const project = await (await projectRepository()).get(projectId);
-    if (!project) return { ok: false, reason: "forbidden" };
-    const { program } = project.mainScenario.revision;
-    return await interpretWithAi({ config, usage: await usageStore() }, { projectId, program, text, history });
+    const scenarios = await (await projectRepository()).scenarios(projectId);
+    const active = scenarios.find((s) => s.id === scenarioId);
+    if (!active) return { ok: false, reason: "forbidden" };
+    return await interpretWithAi(
+      { config, usage: await usageStore() },
+      {
+        projectId,
+        program: active.revision.program,
+        scenarios: scenarios.map(({ id, name, isMain }) => ({ name, isMain, isActive: id === scenarioId })),
+        text,
+        history,
+      },
+    );
   } catch (error) {
     console.error("[ia] interprétation impossible :", error);
     return { ok: false, reason: "unavailable" };

@@ -1,10 +1,20 @@
 import "server-only";
-import { toInfo, type Project } from "@/domain/projects";
-import { ReadOnlyStorageError, type ProjectRepository, type SaveResult } from "./repository";
+import { MemoryScenarioStore, type Project, type ScenarioRecord } from "@/domain/projects";
+import { ReadOnlyStorageError, type ProjectRepository } from "./repository";
+
+const readOnly = async (): Promise<never> => {
+  throw new ReadOnlyStorageError();
+};
 
 /** Application publiée sans base de données : un seul projet, en lecture seule. */
 export class DemoProjectRepository implements ProjectRepository {
-  constructor(private readonly demo: Project) {}
+  private readonly store: MemoryScenarioStore;
+  constructor(
+    private readonly demo: Project,
+    scenarios: ScenarioRecord[],
+  ) {
+    this.store = new MemoryScenarioStore(scenarios);
+  }
 
   async list() {
     return [this.demo];
@@ -12,24 +22,23 @@ export class DemoProjectRepository implements ProjectRepository {
   async get(id: string) {
     return id === this.demo.id ? this.demo : null;
   }
-  async create(): Promise<string> {
-    throw new ReadOnlyStorageError();
+  async scenarios() {
+    return this.store.scenarios();
   }
-  async delete(): Promise<boolean> {
-    throw new ReadOnlyStorageError();
+  async history(projectId: string, scenarioId: string) {
+    return this.store.history(projectId, scenarioId);
   }
-  async addRevision(): Promise<SaveResult> {
-    throw new ReadOnlyStorageError();
+  async getRevision(projectId: string, scenarioId: string, revisionId: string) {
+    return this.store.getRevision(projectId, scenarioId, revisionId);
   }
-  async moveTo(): Promise<SaveResult> {
-    throw new ReadOnlyStorageError();
-  }
-  async history() {
-    return [toInfo(this.demo.mainScenario.revision)];
-  }
-  async getRevision() {
-    return this.demo.mainScenario.revision;
-  }
+  create = readOnly;
+  delete = readOnly;
+  addRevision = readOnly;
+  moveTo = readOnly;
+  createScenarios = readOnly;
+  renameScenario = readOnly;
+  deleteScenario = readOnly;
+  setMainScenario = readOnly;
   async getConversation() {
     return [];
   }

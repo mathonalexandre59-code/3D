@@ -1,8 +1,11 @@
 import { ChevronRight, SendHorizontal, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { MAX_MESSAGE_LENGTH } from "@/domain/assistant";
+import { Notice } from "@/components/ui/notice";
+import { MAX_MESSAGE_LENGTH, type DecisionEntry } from "@/domain/assistant";
+import { MAX_SCENARIOS, type Scenario } from "@/domain/projects";
 import { ComparisonRows } from "./comparison-table";
 import { ProposalCard } from "./proposal-card";
+import { VariantsCard } from "./variants-card";
 import { EXAMPLES, type Conversation } from "./use-conversation";
 
 function Suggestions({ items, disabled, onChoose }: { items: string[]; disabled: boolean; onChoose: (text: string) => void }) {
@@ -29,24 +32,41 @@ function Suggestions({ items, disabled, onChoose }: { items: string[]; disabled:
 export function AssistantPanel({
   brief,
   conversation,
+  scenarios,
+  activeScenarioId,
   activeRevisionIds,
   canSave,
-  onShowModel,
+  shownVariantId,
+  onShowProposal,
+  onShowVariant,
+  onCompare,
 }: {
   brief: string;
   conversation: Conversation;
-  /** Les versions qui n'ont pas été annulées. */
+  scenarios: readonly Scenario[];
+  activeScenarioId: string;
+  /** Les versions du scénario affiché qui n'ont pas été annulées. */
   activeRevisionIds: ReadonlySet<string>;
   canSave: boolean;
-  onShowModel: () => void;
+  /** La variante proposée visible dans la maquette. */
+  shownVariantId: string | null;
+  onShowProposal: () => void;
+  onShowVariant: (id: string) => void;
+  onCompare: () => void;
 }) {
-  const { entries, pending, thinking, busy, error, isSaved, saveFailed, send, accept, refuse, clear } = conversation;
+  const { entries, pending, thinking, busy, error, isSaved, saveFailed, send, accept, acceptApart, createVariants, refuse, clear } =
+    conversation;
   const [clearing, setClearing] = useState(false);
   const [text, setText] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const last = entries.at(-1);
-  const lastStatus = last?.kind === "proposal" ? last.status : null;
+  /** Le nom du scénario concerné par une décision, s'il n'est pas affiché. Vide s'il a été supprimé. */
+  const otherScenario = ({ scenarioId }: DecisionEntry) =>
+    scenarioId === null || scenarioId === activeScenarioId
+      ? null
+      : (scenarios.find((s) => s.id === scenarioId)?.name ?? "");
+  const lastStatus = last?.kind === "proposal" || last?.kind === "variants" ? last.status : null;
 
   useEffect(() => {
     // « nearest » montre le début d'une réponse trop haute pour tenir à l'écran.
@@ -121,9 +141,32 @@ export function AssistantPanel({
                 </p>
               );
             }
+            const isPending = entry === pending;
+            const saving = isPending && busy && !thinking;
             return (
               <div key={entry.id}>
-                {entry.kind === "message" ? (
+                {entry.kind === "variants" ? (
+                  <>
+                    <VariantsCard
+                      entry={entry}
+                      open={isPending}
+                      saving={saving}
+                      disabled={busy}
+                      canSave={canSave}
+                      shownId={shownVariantId}
+                      otherScenario={otherScenario(entry)}
+                      onShow={onShowVariant}
+                      onCompare={onCompare}
+                      onCreate={(ids) => void createVariants(entry, ids)}
+                      onRefuse={() => refuse(entry)}
+                    />
+                    {error?.entryId === entry.id && (
+                      <Notice tone="error" className="mt-2">
+                        {error.message}
+                      </Notice>
+                    )}
+                  </>
+                ) : entry.kind === "message" ? (
                   <>
                     <p className="break-words whitespace-pre-line">{entry.text}</p>
                     {entry.table && (
@@ -138,14 +181,24 @@ export function AssistantPanel({
                 ) : (
                   <ProposalCard
                     entry={entry}
-                    open={entry === pending}
-                    saving={entry === pending && busy && !thinking}
-                    undone={entry.saved !== null && !activeRevisionIds.has(entry.saved.id)}
+                    open={isPending}
+                    saving={saving}
+                    undone={
+                      entry.saved !== null &&
+                      (entry.scenarioId ?? activeScenarioId) === activeScenarioId &&
+                      !activeRevisionIds.has(entry.saved.id)
+                    }
+                    otherScenario={otherScenario(entry)}
                     canSave={canSave}
                     disabled={busy}
                     error={error?.entryId === entry.id ? error.message : undefined}
-                    onShowModel={onShowModel}
+                    onShowModel={onShowProposal}
                     onAccept={() => void accept(entry)}
+                    onAcceptApart={
+                      entry.proposal.action.type === "change" && scenarios.length < MAX_SCENARIOS
+                        ? () => void acceptApart(entry)
+                        : undefined
+                    }
                     onRefuse={() => refuse(entry)}
                     onEdit={() => {
                       setText(entry.prompt);

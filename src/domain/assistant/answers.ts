@@ -87,7 +87,6 @@ export function answerQuery(query: Query, program: Program): string {
 }
 
 export const UNSUPPORTED_ANSWERS: Record<UnsupportedTopic, string> = {
-  variants: "Je ne sais pas encore préparer plusieurs variantes : ce sera l'objet des scénarios. Vous pouvez déjà me demander une modification précise.",
   single_unit: "Je modifie le programme par typologie, pas encore un appartement précis.",
   regulation: "Je ne vérifie pas la réglementation. Cette question relève d'un architecte ou d'un bureau de contrôle.",
   market: "Je n'ai pas de données de marché. Je préfère ne pas donner de chiffres que je ne peux pas justifier.",

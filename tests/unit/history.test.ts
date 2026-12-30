@@ -147,7 +147,7 @@ describe("réponses sur l'historique", () => {
 
   it("propose l'annulation avec ses effets, sans rien appliquer", async () => {
     const reply = await ask("Annule la dernière modification", v2);
-    if (reply.kind !== "proposal") throw new Error(reply.text);
+    if (reply.kind !== "proposal") throw new Error(reply.kind);
     expect(reply.proposal).toMatchObject({
       action: { type: "move", revisionId: v1.id },
       summary: "Retour à la version 1",
@@ -200,7 +200,7 @@ describe("conversation enregistrée", () => {
   const reply = replyTo(interpretation, horizon);
   if (reply.kind !== "proposal") throw new Error();
   const entry = (id: number): Entry => ({
-    id, ...reply, prompt: DEMO, baseRevisionId: v1.id, status: "pending", saved: null, byAi: false,
+    id, ...reply, prompt: DEMO, scenarioId: null, baseRevisionId: v1.id, status: "pending", saved: null, savedAs: null, byAi: false,
   });
 
   it("se relit à l'identique et ignore ce qui est illisible", () => {

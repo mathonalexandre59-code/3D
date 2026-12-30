@@ -47,23 +47,23 @@ src/
   domain/                 Le métier, sans dépendance technique
     program/              Typologies, logements, répartition, calculs, contrôles (rules/)
     building/             Volumétrie : du programme aux boîtes 3D
-    projects/             Projet, brief, Résidence Horizon, historique et annulation
-    changes/              Instructions structurées : vérification, calcul, avant/après, logements modifiés
+    projects/             Projet, brief, Résidence Horizon, scénarios, historique et annulation
+    changes/              Instructions structurées : vérification, calcul, comparaison, recherche de variantes
     assistant/            Compréhension des phrases sans IA, réponses, conversation
   server/                 Exécuté uniquement sur le serveur
-    projects/             Enregistrement (Supabase, fichiers locaux ou démonstration) et changement de version
+    projects/             Enregistrement (Supabase, fichiers locaux ou démonstration), scénarios et versions
     auth/                 Connexion, inscription, session
     ai/                   Appel à OpenAI, consignes, prix, plafonds, suivi des coûts
     assistant/            Interpréter un message, conserver la conversation
   features/               Les écrans, un dossier par fonction
-    dashboard/  project-creation/  workspace/  viewer3d/  assistant/  auth/
+    dashboard/  project-creation/  workspace/  viewer3d/  assistant/  scenarios/  auth/
   components/             Boutons, champs, graphiques, couleurs
   app/                    Les adresses (pages) de l'application
 supabase/migrations/      Structure de la base de données, versionnée
 tests/                    unit/ · integration/ · e2e/ · stack/ (base de test)
 ```
 
-À venir : `src/features/scenarios/` (phase 4), `src/features/documents/`, puis `src/domain/market/` pour l'analyse de marché.
+À venir : `src/features/documents/`, puis `src/domain/market/` pour l'analyse de marché.
 
 ## 4. Modèle de données
 
@@ -80,7 +80,7 @@ organizations ─┬─ memberships (owner · editor · viewer) ─── auth.u
 | `organizations` | Le client (bailleur, promoteur). Frontière d'isolation des données. |
 | `memberships` | Qui appartient à quelle organisation, avec quel droit. |
 | `projects` | Nom, ville, brief. |
-| `scenarios` | Variantes d'un projet ; une seule est la principale. |
+| `scenarios` | Variantes d'un projet, 8 au maximum. La base garantit qu'une seule est la principale. |
 | `program_revisions` | **Historique inaltérable** : chaque modification ajoute une version complète du programme. |
 | `conversations` | Les 60 derniers messages, **propres à chaque utilisateur** : un collègue ne les voit pas. |
 | `project_opens` | Derniers projets ouverts, par utilisateur. |
@@ -106,13 +106,32 @@ v1 ── v2 ── v3     On annule v3 : la version actuelle redevient v2.
 Un clic sur un bouton vaut validation. Une demande écrite (« annule », « reviens à la version 2 »)
 donne d'abord une proposition, comme toute modification.
 
+### Scénarios
+
+Un scénario a son propre programme et son propre historique : modifier ou annuler dans l'un ne touche
+jamais les autres. Une demande écrite porte toujours sur le scénario affiché.
+
+| Geste | Effet |
+|---|---|
+| « Propose-moi trois variantes » | Le moteur cherche des répartitions différentes, à nombre de logements égal. Elles sont chiffrées et visibles en 3D. **Rien n'est créé avant validation.** |
+| « Garder dans un nouveau scénario » | La modification proposée part dans un scénario à part. L'actuel ne change pas. |
+| Comparer | Chaque colonne est recalculée. Les écarts sont donnés par rapport au scénario principal. |
+| Définir comme principal | C'est lui qui s'ouvre en premier et qui figure dans la liste des projets. |
+
+La recherche de variantes est arithmétique : elle déplace environ un huitième des logements d'une typologie
+à l'autre. Elle ne sait pas laquelle convient le mieux au site, au marché ou au financement.
+
+Toutes ces opérations passent par `scenarioService` (`src/domain/projects`), que le serveur, les tests et
+le mode démonstration partagent.
+
 ### Le chemin d'une demande
 
 1. **Comprendre, gratuitement d'abord.** Des règles reconnaissent les phrases courantes dans le
    navigateur. Elles exigent de comprendre la phrase *en entier* : au moindre mot inconnu, elles
    passent la main.
 2. **L'IA en renfort**, si elle est connectée. Elle ne reçoit que le message, les quatre derniers
-   échanges et l'état chiffré du programme : ni nom de projet, ni ville, ni conversation complète.
+   échanges, l'état chiffré du programme et les noms des scénarios : ni nom de projet, ni ville, ni
+   conversation complète.
 3. **Une instruction structurée**, identique dans les deux cas, par exemple :
 
    ```json
@@ -155,7 +174,7 @@ dépendent surtout de vos retours et de l'ouverture des comptes.
 | **1. Socle** ✅ | Projet, design, moteur, base, maquette 3D | Un projet se crée, s'enregistre et s'affiche en 3D |
 | **2. IA** ✅ sauf essai réel d'OpenAI | OpenAI, conversation, instructions structurées, suivi des coûts | Les exemples du cahier des charges donnent la bonne instruction |
 | **3. Synchronisation** ✅ | Aperçu 3D avant validation, logements modifiés mis en évidence, historique, annulation, conversation conservée | « Remplace cinq T2 par cinq T3 » donne 5 / 25 / 10, et s'annule |
-| **4. Scénarios** | Variantes, comparaison, scénario principal | Trois variantes se comparent côte à côte |
+| **4. Scénarios** ✅ | Variantes, comparaison, scénario principal | Trois variantes se comparent côte à côte |
 | **4 bis. Documents** | Import et consultation de PDF et d'images | Un plan importé se relit depuis le projet |
 | **5. Démonstration** | Finitions, essais complets, parcours commercial | La présentation se déroule sans accroc |
 
@@ -179,7 +198,7 @@ les pages officielles avant tout abonnement.
 L'application utilise `gpt-6-luna`, le plus petit modèle récent d'OpenAI : 0,10 $ par million de jetons
 envoyés et 0,50 $ par million de jetons reçus (un jeton vaut environ trois quarts de mot).
 
-- Une demande envoie environ 2 500 jetons. **Estimation : 0,05 centime de dollar par demande**, et
+- Une demande envoie environ 3 500 jetons. **Estimation : 0,06 centime de dollar par demande**, et
   0,15 centime au maximum. C'est un calcul, pas une mesure : aucun appel réel n'a été fait.
 - Tourner, zoomer, sélectionner, poser une question simple ou faire une demande courante : **0 $**.
 
@@ -190,13 +209,16 @@ personne, et le plafond bloquant à régler chez OpenAI (voir le guide d'install
 
 | Fonctionne et testé | Écrit, testé avec un faux serveur seulement | Absent |
 |---|---|---|
-| Tableau de bord, création de projet, comptes, isolation entre clients | Interprétation par OpenAI : aucun appel réel n'a été fait | Scénarios et variantes |
-| Calculs, répartition par niveau, contrôles, maquette 3D | | Import de plans, analyse de marché |
+| Tableau de bord, création de projet, comptes, isolation entre clients | Interprétation par OpenAI : aucun appel réel n'a été fait | Import de plans |
+| Calculs, répartition par niveau, contrôles, maquette 3D | | Analyse de marché |
 | Conversation : demandes courantes et questions, sans IA. Elle est conservée | | Invitations, mot de passe oublié |
 | Proposition montrée dans la maquette et les chiffres ; accepter, modifier, refuser | | |
 | Historique : annuler, rétablir, consulter, comparer, revenir | | |
+| Scénarios : proposer des variantes, créer, comparer, choisir le principal, renommer, supprimer | | |
 
-Le champ « Brief » est enregistré, mais il n'est pas encore analysé.
+Le champ « Brief » est enregistré, mais il n'est pas encore analysé. Le prix au m² et le budget se
+renseignent à la création du projet et ne se modifient pas ensuite : sans eux, les scénarios ne se
+comparent pas sur les montants.
 
 La connexion à un projet Supabase hébergé et le déploiement sur Vercel n'ont pas été essayés :
 ils demandent vos comptes. Les tests utilisent PostgreSQL et les services d'authentification et

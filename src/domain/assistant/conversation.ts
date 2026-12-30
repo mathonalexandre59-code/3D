@@ -1,10 +1,21 @@
 import { z } from "zod";
-import type { RevisionInfo } from "../projects";
+import type { RevisionInfo, Scenario } from "../projects";
 import { MAX_MESSAGE_LENGTH } from "./interpretation";
 import { proposalSchema } from "./proposal";
-import { comparisonTableSchema } from "./reply";
+import { comparisonTableSchema, variantItemSchema } from "./reply";
 
 const id = z.number().int().min(0);
+
+/** Commun à tout ce qui attend une validation. */
+const decision = {
+  id,
+  /** La demande d'origine, le scénario et la version sur lesquels elle a été calculée. */
+  prompt: z.string().max(MAX_MESSAGE_LENGTH),
+  scenarioId: z.uuid().nullable().default(null),
+  baseRevisionId: z.uuid(),
+  status: z.enum(["pending", "accepted", "refused", "replaced"]),
+  byAi: z.boolean(),
+};
 
 /** Un élément de la conversation, tel qu'il est affiché et enregistré. */
 const entrySchema = z.discriminatedUnion("kind", [
@@ -18,20 +29,29 @@ const entrySchema = z.discriminatedUnion("kind", [
     byAi: z.boolean(),
   }),
   z.object({
-    id,
+    ...decision,
     kind: z.literal("proposal"),
     proposal: proposalSchema,
-    /** La demande d'origine, et la version du programme sur laquelle elle a été calculée. */
-    prompt: z.string().max(MAX_MESSAGE_LENGTH),
-    baseRevisionId: z.uuid(),
-    status: z.enum(["pending", "accepted", "refused", "replaced"]),
     /** La version devenue courante, si la proposition a été acceptée. */
     saved: z.object({ id: z.uuid(), number: z.number().int() }).nullable(),
-    byAi: z.boolean(),
+    /** Le scénario créé, si la proposition a été gardée à part. */
+    savedAs: z.string().max(60).nullable().default(null),
+  }),
+  z.object({
+    ...decision,
+    kind: z.literal("variants"),
+    items: z.array(variantItemSchema).min(1).max(4),
+    notes: z.array(z.string().max(500)).max(10),
+    /** Les scénarios réellement créés, d'après leur identifiant. */
+    created: z.array(z.uuid()).max(4),
   }),
 ]);
 export type Entry = z.infer<typeof entrySchema>;
 export type ProposalEntry = Extract<Entry, { kind: "proposal" }>;
+export type VariantsEntry = Extract<Entry, { kind: "variants" }>;
+/** Ce que l'utilisateur doit encore accepter ou refuser. */
+export type DecisionEntry = ProposalEntry | VariantsEntry;
+export const isDecision = (entry: Entry): entry is DecisionEntry => entry.kind === "proposal" || entry.kind === "variants";
 
 /** Relit une conversation. Un élément illisible est ignoré : il ne doit pas bloquer le projet. */
 export function parseEntries(value: unknown): Entry[] {
@@ -53,11 +73,19 @@ export function recentEntries(entries: Entry[]): Entry[] {
 
 /**
  * À la réouverture : une proposition acceptée juste avant la fermeture de la page peut
- * avoir été enregistrée sans que la conversation l'ait noté. L'historique fait foi.
+ * avoir été enregistrée sans que la conversation l'ait noté. Ce qui est enregistré fait foi.
  */
-export function reconcileEntries(entries: Entry[], history: readonly RevisionInfo[]): Entry[] {
+export function reconcileEntries(
+  entries: Entry[],
+  history: readonly RevisionInfo[],
+  scenarios: readonly Pick<Scenario, "id">[] = [],
+): Entry[] {
   return entries.map((entry) => {
-    if (entry.kind !== "proposal" || entry.status !== "pending") return entry;
+    if (!isDecision(entry) || entry.status !== "pending") return entry;
+    if (entry.kind === "variants") {
+      const created = entry.items.map((item) => item.id).filter((id) => scenarios.some((s) => s.id === id));
+      return created.length > 0 ? { ...entry, status: "accepted", created } : entry;
+    }
     const saved = history.find((r) => r.parentId === entry.baseRevisionId && r.prompt === entry.prompt);
     return saved ? { ...entry, status: "accepted", saved: { id: saved.id, number: saved.number } } : entry;
   });

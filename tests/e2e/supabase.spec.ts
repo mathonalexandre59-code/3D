@@ -79,3 +79,30 @@ test("modifier le programme par conversation, puis suivre la consommation de l'I
   await page.goto("/");
   await expect(page.getByRole("row", { name: /Résidence Horizon/ })).toContainText("40");
 });
+
+test("créer des scénarios et choisir le principal, dans la base réelle", async ({ page }) => {
+  await signUp(page, "Bailleur A");
+  await page.getByRole("link", { name: "Résidence Horizon" }).first().click();
+  await send(page, "Propose-moi trois variantes de programmation.");
+  await page.getByRole("button", { name: "Créer les 3 scénarios" }).click();
+  const comparison = page.getByRole("region", { name: "Comparaison des scénarios" });
+  await expect(comparison.getByRole("button", { name: /^Ouvrir / })).toHaveCount(3);
+  await comparison.getByRole("button", { name: "Définir comme principal : Scénario D" }).click();
+  await expect(comparison).toContainText("Écarts par rapport à « Scénario D »");
+  await comparison.getByRole("button", { name: "Supprimer Scénario C" }).click();
+  await comparison.getByRole("button", { name: "Supprimer", exact: true }).click();
+  await expect(comparison.getByRole("columnheader")).toHaveCount(3);
+  await comparison.getByRole("button", { name: "Ouvrir Scénario B" }).click();
+  await send(page, "Ajoute 3 T4");
+  await page.getByRole("button", { name: "Accepter" }).click();
+  await expect(page.getByRole("banner")).toContainText("Scénario BVersion 2");
+  await waitForSave(page);
+  await page.reload();
+  await expectMix(page, { T2: 5, T3: 25, T4: 13 });
+
+  await page.goto("/");
+  await expect(page.getByRole("row", { name: /Résidence Horizon/ })).toContainText("3 scénarios");
+  await page.getByRole("link", { name: "Résidence Horizon" }).first().click();
+  await expect(page.getByRole("banner")).toContainText("Scénario DVersion 1");
+  await expectMix(page, { T2: 15, T3: 15, T4: 10 });
+});

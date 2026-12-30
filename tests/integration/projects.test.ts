@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Entry } from "@/domain/assistant";
 import { applyChange } from "@/domain/changes";
 import type { Program } from "@/domain/program";
-import { HORIZON_BRIEF, programFromBrief } from "@/domain/projects";
+import { HORIZON_BRIEF, programFromBrief, scenarioService, type NewScenario } from "@/domain/projects";
 import { LocalUsageStore, SupabaseUsageStore } from "@/server/ai/usage";
 import { LocalProjectRepository } from "@/server/projects/local-repository";
 import type { NewProject, ProjectRepository } from "@/server/projects/repository";
@@ -17,6 +17,9 @@ const key = process.env.SUPABASE_PUBLISHABLE_KEY;
 
 const horizon = (): NewProject => ({ ...HORIZON_BRIEF, program: programFromBrief(HORIZON_BRIEF) });
 const call = { model: "test", inputTokens: 1000, cachedInputTokens: 200, outputTokens: 50, costUsd: 0.0005 };
+const draft = (name: string): NewScenario => ({
+  id: crypto.randomUUID(), name, summary: `Création de ${name}`, prompt: "Propose-moi trois variantes", program: horizon().program,
+});
 const talk = (text: string): Entry[] => [{ id: 0, kind: "user", text }];
 const anonymous = () => createClient(url!, key!, { auth: { persistSession: false } });
 
@@ -48,7 +51,8 @@ function repositoryContract(open: () => Promise<ProjectRepository>) {
       city: "Ville fictive",
       isDemo: false,
       lastOpenedAt: null,
-      mainScenario: { name: "Programme initial", isMain: true, revision: { number: 1 } },
+      mainScenario: { name: "Scénario A", isMain: true, revision: { number: 1 } },
+      scenarioCount: 1,
     });
     expect(saved!.mainScenario.revision.program).toEqual(project.program);
     expect((await repository.list()).map((p) => p.id)).toContain(id);
@@ -173,6 +177,117 @@ function repositoryContract(open: () => Promise<ProjectRepository>) {
     });
   });
 
+  describe("scénarios", () => {
+    const open = async () => (await repository.get(await repository.create(horizon())))!;
+    const names = async (id: string) => (await repository.scenarios(id)).map((s) => s.name + (s.isMain ? " *" : ""));
+
+    it("crée plusieurs scénarios, dans l'ordre, sans toucher au principal", async () => {
+      const project = await open();
+      expect(await repository.scenarios(project.id)).toEqual([project.mainScenario]);
+      const [b, c, d] = [draft("Scénario B"), draft("Scénario C"), draft("Scénario D")];
+      expect(await repository.createScenarios(project.id, [b, c, d])).toBe("saved");
+      // La même demande reçue deux fois ne crée pas de doublon.
+      expect(await repository.createScenarios(project.id, [b, c, d])).toBe("saved");
+      expect(await names(project.id)).toEqual(["Scénario A *", "Scénario B", "Scénario C", "Scénario D"]);
+      const [main, second] = await repository.scenarios(project.id);
+      expect(main).toEqual(project.mainScenario);
+      expect(second).toMatchObject({
+        id: b.id,
+        revision: { number: 1, parentId: null, summary: b.summary, prompt: b.prompt, program: b.program },
+      });
+      expect(await repository.get(project.id)).toMatchObject({ mainScenario: { name: "Scénario A" }, scenarioCount: 4 });
+    });
+
+    it("donne à chaque scénario son propre historique", async () => {
+      const project = await open();
+      const b = draft("Scénario B");
+      await repository.createScenarios(project.id, [b]);
+      const [, { revision }] = await repository.scenarios(project.id);
+      const saved = await repository.addRevision(project.id, b.id, {
+        baseRevisionId: revision.id, summary: "Deuxième", prompt: null, program: horizon().program,
+      });
+      expect(saved).toMatchObject({ status: "saved", revision: { number: 2, parentId: revision.id } });
+      expect((await repository.history(project.id, b.id)).map((r) => r.number)).toEqual([2, 1]);
+      expect((await repository.history(project.id, project.mainScenario.id)).map((r) => r.number)).toEqual([1]);
+      expect(await repository.getRevision(project.id, project.mainScenario.id, revision.id)).toBeNull();
+    });
+
+    it("change de scénario principal, et la liste des projets suit", async () => {
+      const project = await open();
+      const b = draft("Scénario B");
+      await repository.createScenarios(project.id, [b]);
+      expect(await repository.setMainScenario(project.id, b.id)).toBe(true);
+      expect(await names(project.id)).toEqual(["Scénario A", "Scénario B *"]);
+      expect((await repository.list()).find((p) => p.id === project.id)!.mainScenario.id).toBe(b.id);
+      // Deux choix simultanés : il reste toujours un seul principal.
+      await Promise.all([
+        repository.setMainScenario(project.id, project.mainScenario.id),
+        repository.setMainScenario(project.id, b.id),
+      ]);
+      expect((await repository.scenarios(project.id)).filter((s) => s.isMain)).toHaveLength(1);
+      expect(await repository.setMainScenario(project.id, crypto.randomUUID())).toBe(false);
+      expect((await repository.scenarios(project.id)).filter((s) => s.isMain)).toHaveLength(1);
+    });
+
+    it("renomme et supprime une variante, jamais le scénario principal", async () => {
+      const project = await open();
+      const b = draft("Scénario B");
+      await repository.createScenarios(project.id, [b]);
+      expect(await repository.renameScenario(project.id, b.id, "Option familiale")).toBe(true);
+      expect(await names(project.id)).toEqual(["Scénario A *", "Option familiale"]);
+      expect(await repository.deleteScenario(project.id, project.mainScenario.id)).toBe(false);
+      expect(await repository.deleteScenario(project.id, b.id)).toBe(true);
+      expect(await repository.deleteScenario(project.id, b.id)).toBe(false);
+      expect(await names(project.id)).toEqual(["Scénario A *"]);
+    });
+
+    it("limite le nombre de scénarios, en refusant toute la demande", async () => {
+      const project = await open();
+      await repository.createScenarios(project.id, Array.from({ length: 6 }, (_, i) => draft(`Variante ${i}`)));
+      expect(await repository.createScenarios(project.id, [draft("Huitième"), draft("Neuvième")])).toBe("limit");
+      expect(await repository.scenarios(project.id)).toHaveLength(7);
+      const results = await Promise.all([draft("Huitième"), draft("Neuvième")].map((d) => repository.createScenarios(project.id, [d])));
+      expect(results.sort()).toEqual(["limit", "saved"]);
+    });
+
+    it("ne touche pas aux scénarios d'un autre projet", async () => {
+      const [p1, p2] = await Promise.all([open(), open()]);
+      const b = draft("Scénario B");
+      await repository.createScenarios(p1.id, [b]);
+      expect(await repository.renameScenario(p2.id, b.id, "Volé")).toBe(false);
+      expect(await repository.deleteScenario(p2.id, b.id)).toBe(false);
+      expect(await repository.setMainScenario(p2.id, b.id)).toBe(false);
+      expect(await repository.createScenarios(crypto.randomUUID(), [draft("X")])).toBe("forbidden");
+      expect(await names(p1.id)).toEqual(["Scénario A *", "Scénario B"]);
+      expect(await names(p2.id)).toEqual(["Scénario A *"]);
+    });
+
+    it("recalcule un scénario créé, à partir de la version demandée", async () => {
+      const project = await open();
+      const service = scenarioService(repository, project.id);
+      const { id: scenarioId, revision: v1 } = project.mainScenario;
+      const lessT2 = {
+        operations: [{ action: "set_typology_area" as const, typology: "T2" as const, area: 45 }],
+        preserveTotalUnits: true,
+      };
+      await service.commit({ scenarioId, baseRevisionId: v1.id, action: { type: "change", request: lessT2 }, prompt: null });
+      const id = crypto.randomUUID();
+      const created = await service.create({
+        scenarioId, revisionId: v1.id, prompt: null,
+        drafts: [{ id, name: "Scénario A", request: lessT2 }, { id: crypto.randomUUID(), name: "Copie", request: null }],
+      });
+      if (created.status !== "saved") throw new Error(created.message);
+      // « Scénario A » est déjà pris : le suivant est utilisé.
+      expect(created.scenarios.map((s) => s.name)).toEqual(["Scénario A", "Scénario B", "Copie"]);
+      const [a, b, copy] = created.scenarios;
+      expect(a.revision.number).toBe(2);
+      expect(b.revision).toMatchObject({ number: 1, summary: "À partir de « Scénario A » : T2 de 47 m² à 45 m²" });
+      expect(copy.revision.program).toEqual(v1.program);
+      expect(await service.rename(b.id, " scénario a ")).toMatchObject({ status: "error" });
+      expect(await service.remove(a.id)).toMatchObject({ status: "error" });
+    });
+  });
+
   it("conserve la conversation, sans modifier la date du projet", async () => {
     const id = await repository.create(horizon());
     const before = (await repository.get(id))!;
@@ -224,23 +339,26 @@ describe("stockage local (fichiers)", () => {
         .filter((f) => f.endsWith(".json"))
         .map(async (f) => JSON.parse(await readFile(path.join(directory, f), "utf8"))),
     );
-    const numbers = records.map(({ mainScenario, history }) =>
-      [mainScenario.revision, ...history].map((r) => r.number as number).sort((a, b) => a - b),
-    );
+    const numbers = records.flatMap(({ scenarios }) =>
+      scenarios.map((s: { revisions: { number: number }[] }) => s.revisions.map((r) => r.number).sort((a, b) => a - b)),
+    ) as number[][];
     expect(numbers.some((n) => n.length === 4)).toBe(true);
     for (const n of numbers) expect(n).toEqual(n.map((_, i) => i + 1));
   });
-  it("relit un fichier créé avant l'historique", async () => {
+  it("relit les fichiers créés avant l'historique ou avant les scénarios", async () => {
     const repository = new LocalProjectRepository(directory);
     const id = await repository.create(horizon());
     const file = path.join(directory, `${id}.json`);
-    const { conversation: _, ...record } = JSON.parse(await readFile(file, "utf8"));
-    const { parentId: __, ...v1 } = record.mainScenario.revision;
+    const { conversation: _, scenarios: [scenario], ...project } = JSON.parse(await readFile(file, "utf8"));
+    const { parentId: __, prompt: ___, ...v1 } = scenario.revisions[0];
     const v2 = { ...v1, id: crypto.randomUUID(), number: 2, summary: "Deuxième" };
-    await writeFile(file, JSON.stringify({ ...record, mainScenario: { ...record.mainScenario, revision: v2 }, history: [v1] }));
-    const history = await repository.history(id, record.mainScenario.id);
-    expect(history.map((r) => r.parentId)).toEqual([v1.id, null]);
+    const mainScenario = { id: scenario.id, name: "Programme initial", isMain: true, revision: v2 };
+    await writeFile(file, JSON.stringify({ ...project, mainScenario, history: [v1] }));
+    expect((await repository.get(id))!.mainScenario).toMatchObject({ name: "Programme initial", revision: { id: v2.id } });
+    expect((await repository.history(id, scenario.id)).map((r) => r.parentId)).toEqual([v1.id, null]);
     expect(await repository.getConversation(id)).toEqual([]);
+    expect(await repository.createScenarios(id, [draft("Scénario B")])).toBe("saved");
+    expect((await repository.scenarios(id)).map((s) => s.revision.number)).toEqual([2, 1]);
   });
   it("compte les appels à l'IA du mois et de la dernière minute", async () => {
     const store = new LocalUsageStore(path.join(directory, "usage", "ai-usage.jsonl"));
@@ -326,6 +444,32 @@ describe.skipIf(!url || !key)("stockage Supabase", () => {
       expect((await a.get(id))!.mainScenario.revision.number).toBe(2);
     });
 
+    it("empêche Bob de voir, créer, renommer, choisir ou supprimer un scénario d'Alice", async () => {
+      const [a, b] = [new SupabaseProjectRepository(alice), new SupabaseProjectRepository(bob)];
+      const id = await a.create(horizon());
+      const variant = draft("Scénario B");
+      await a.createScenarios(id, [variant]);
+      expect(await b.scenarios(id)).toEqual([]);
+      expect(await b.createScenarios(id, [draft("Intrus")])).toBe("forbidden");
+      expect(await b.renameScenario(id, variant.id, "Volé")).toBe(false);
+      expect(await b.setMainScenario(id, variant.id)).toBe(false);
+      expect(await b.deleteScenario(id, variant.id)).toBe(false);
+      // Réutiliser l'identifiant d'un scénario d'Alice dans son propre projet ne donne accès à rien.
+      const own = await b.create(horizon());
+      await expect(b.createScenarios(own, [{ ...draft("Piège"), id: variant.id }])).rejects.toMatchObject({ code: "23505" });
+      expect((await a.scenarios(id)).map((s) => [s.name, s.isMain])).toEqual([["Scénario A", true], ["Scénario B", false]]);
+    });
+
+    it("garde toujours un scénario principal, même en passant directement par l'API", async () => {
+      const a = new SupabaseProjectRepository(alice);
+      const id = await a.create(horizon());
+      const { id: main } = (await a.get(id))!.mainScenario;
+      expect((await alice.from("scenarios").update({ is_main: false }).eq("id", main)).error?.code).toBe("23514");
+      expect((await alice.from("scenarios").delete().eq("id", main).select()).data).toEqual([]);
+      expect(await a.get(id)).not.toBeNull();
+      expect(await a.delete(id)).toBe(true);
+    });
+
     it("garde chaque conversation privée, même entre collègues", async () => {
       const colleague = await newUser("Bailleur D");
       const { data: org } = await alice.from("organizations").select("id").single();
@@ -360,6 +504,10 @@ describe.skipIf(!url || !key)("stockage Supabase", () => {
       const input = { baseRevisionId: revisionId, summary: "X", prompt: null, program: horizon().program };
       expect(await repository.addRevision(projectId, scenarioId, input)).toEqual({ status: "forbidden" });
       expect(await repository.moveTo(projectId, scenarioId, revisionId, revisionId)).toEqual({ status: "forbidden" });
+      expect(await repository.scenarios(projectId)).toHaveLength(1);
+      expect(await repository.createScenarios(projectId, [draft("X")])).toBe("forbidden");
+      expect(await repository.renameScenario(projectId, scenarioId, "X")).toBe(false);
+      expect(await repository.setMainScenario(projectId, scenarioId)).toBe(false);
       expect((await repository.history(projectId, scenarioId)).map((r) => r.number)).toEqual([1]);
       await repository.saveConversation(projectId, talk("Combien de T2 ?"));
       expect(await repository.getConversation(projectId)).toEqual(talk("Combien de T2 ?"));
@@ -436,6 +584,8 @@ describe.skipIf(!url || !key)("stockage Supabase", () => {
       });
       expect(error?.code).toBe("42501");
       expect((await visitor.rpc("ai_usage_status")).error?.code).toBe("42501");
+      expect((await visitor.rpc("create_scenarios", { p_project_id: projectId, p_scenarios: [] })).error?.code).toBe("42501");
+      expect((await visitor.rpc("set_main_scenario", { p_project_id: projectId, p_scenario_id: scenarioId })).error?.code).toBe("42501");
     });
 
     it("refuse de rattacher à un scénario la version d'un autre", async () => {

@@ -56,7 +56,8 @@ export default async function SettingsPage() {
             </p>
             <p>
               Les demandes simples sont comprises sans IA, gratuitement. Pour les autres, seuls votre message, les
-              derniers échanges et les chiffres du programme sont envoyés : ni le nom du projet, ni la ville.
+              derniers échanges, les chiffres du programme et les noms des scénarios sont envoyés : ni le nom du
+              projet, ni la ville.
             </p>
           </>
         ) : (

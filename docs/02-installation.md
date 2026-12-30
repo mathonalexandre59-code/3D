@@ -33,8 +33,10 @@ enregistré à ce stade : c'est normal.
 5. Sur GitHub, ouvrez `supabase/migrations/20261230000001_initial_schema.sql`, cliquez sur l'icône
    **Copy raw file**, puis collez le contenu dans l'éditeur.
 6. Cliquez sur **Run**. Le message attendu est **Success. No rows returned**.
-7. Videz l'éditeur et recommencez avec `supabase/migrations/20261230100000_assistant.sql`, puis avec
-   `supabase/migrations/20261230120000_history_and_conversation.sql`.
+7. Videz l'éditeur et recommencez avec les trois autres fichiers du même dossier, dans cet ordre :
+   1. `20261230100000_assistant.sql`
+   2. `20261230120000_history_and_conversation.sql`
+   3. `20261230160000_scenarios.sql`
 
 Respectez cet ordre et n'exécutez chaque fichier qu'une seule fois. En cas d'erreur, envoyez-moi le
 message exact.
@@ -91,7 +93,8 @@ dépenses doivent pouvoir être comptées.
 6. Redéployez comme à l'étape 3. La page **Paramètres** de l'application affiche alors « Connecté à
    OpenAI » et la consommation du mois.
 
-**Données envoyées** : votre message, les quatre derniers échanges et les chiffres du programme. OpenAI
+**Données envoyées** : votre message, les quatre derniers échanges, les chiffres du programme et les noms
+des scénarios (évitez d'y écrire une information confidentielle). OpenAI
 indique ne pas utiliser les données de l'API pour entraîner ses modèles par défaut, et garder des journaux
 de sécurité jusqu'à 30 jours. À valider avec vos clients avant un pilote.
 

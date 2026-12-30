@@ -47,6 +47,7 @@ export function ProjectTable({ projects, canDelete }: { projects: Project[]; can
                     <span className="block truncate text-ink-muted">
                       {project.city}
                       {project.isDemo && " · Projet fictif"}
+                      {project.scenarioCount > 1 && ` · ${project.scenarioCount} scénarios`}
                       <span className="sm:hidden"> · {metrics.totalUnits} logements</span>
                     </span>
                   </td>

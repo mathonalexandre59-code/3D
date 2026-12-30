@@ -1,24 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   interpretLocally,
+  isDecision,
   reconcileEntries,
   recentEntries,
   replyTo,
   replyToHistory,
+  replyToScenario,
+  replyToVariants,
+  type DecisionEntry,
   type Entry,
   type Interpretation,
   type ProposalEntry,
   type Reply,
+  type VariantsEntry,
 } from "@/domain/assistant";
+import { nextScenarioNames } from "@/domain/projects";
 import { interpretMessage, saveConversation, type InterpretResult } from "@/server/assistant/actions";
-import type { ProgramHistory } from "../workspace/use-program-history";
+import type { Scenarios } from "../workspace/use-scenarios";
 
 type NewEntry = Entry extends infer E ? (E extends Entry ? Omit<E, "id"> : never) : never;
 
 export const EXAMPLES = [
   "Remplace 5 T2 par 5 T3",
   "Réduis la surface des T2 à 45\u00a0m²",
-  "Ajoute 3 T4",
+  "Propose-moi trois variantes",
   "Quels sont les points de vigilance ?",
 ];
 
@@ -37,32 +43,40 @@ const STATUS_FOR_AI = { pending: "en attente", accepted: "acceptée", refused: "
 
 /** Résumé d'un échange pour l'IA : jamais plus que les quatre derniers messages. */
 function recentHistory(entries: Entry[]) {
+  const describe = (entry: Entry) => {
+    if (entry.kind === "proposal") return `Proposition ${STATUS_FOR_AI[entry.status]} : ${entry.proposal.summary}`;
+    if (entry.kind !== "variants") return entry.text;
+    return `Variantes, décision ${STATUS_FOR_AI[entry.status]} : ${entry.items.map((i) => `${i.name}, ${i.summary}`).join(" ; ")}`;
+  };
   return entries.slice(-4).map((entry) => ({
     role: entry.kind === "user" ? ("user" as const) : ("assistant" as const),
-    content: (entry.kind === "proposal"
-      ? `Proposition ${STATUS_FOR_AI[entry.status]} : ${entry.proposal.summary}`
-      : entry.text
-    ).slice(0, 1000),
+    content: describe(entry).slice(0, 1000),
   }));
 }
 
 export function useConversation({
   projectId,
   initialEntries,
-  program: { revision, history, load, commit, committing },
+  scenarios: state,
   aiEnabled,
   canSave,
-  onProposal,
+  onDecision,
+  onScenarioOpened,
+  onCompare,
 }: {
   projectId: string;
   initialEntries: Entry[];
-  program: ProgramHistory;
+  scenarios: Scenarios;
   aiEnabled: boolean;
   canSave: boolean;
-  /** Une proposition vient d'arriver : l'écran peut la montrer dans la maquette. */
-  onProposal: () => void;
+  /** Une proposition vient d'arriver : l'écran peut la montrer. */
+  onDecision: (kind: DecisionEntry["kind"], isSingle: boolean) => void;
+  /** Un autre scénario est maintenant affiché. */
+  onScenarioOpened: () => void;
+  onCompare: () => void;
 }) {
-  const [entries, setEntries] = useState<Entry[]>(() => reconcileEntries(initialEntries, history));
+  const { scenarios, active, revision, history, load, commit, committing } = state;
+  const [entries, setEntries] = useState<Entry[]>(() => reconcileEntries(initialEntries, history, scenarios));
   const [thinking, setThinking] = useState(false);
   const [error, setError] = useState<{ entryId: number; message: string } | null>(null);
   /** La dernière conversation dont l'enregistrement est confirmé. */
@@ -70,17 +84,16 @@ export function useConversation({
   const [saveFailed, setSaveFailed] = useState(false);
   const busy = thinking || committing;
 
-  /** La seule proposition que l'on peut encore accepter : elle porte sur la version affichée. */
+  /** La seule décision que l'on peut encore prendre : elle porte sur la version affichée. */
   const pending =
-    entries.findLast(
-      (e): e is ProposalEntry => e.kind === "proposal" && e.status === "pending" && e.baseRevisionId === revision.id,
-    ) ?? null;
+    entries.findLast((e): e is DecisionEntry => isDecision(e) && e.status === "pending" && e.baseRevisionId === revision.id) ??
+    null;
 
   const add = useCallback((entry: NewEntry) => {
     setEntries((all) => {
       const previous: Entry[] =
-        entry.kind === "proposal"
-          ? all.map((e) => (e.kind === "proposal" && e.status === "pending" ? { ...e, status: "replaced" } : e))
+        entry.kind === "proposal" || entry.kind === "variants"
+          ? all.map((e) => (isDecision(e) && e.status === "pending" ? { ...e, status: "replaced" } : e))
           : all;
       return recentEntries([...previous, { ...entry, id: (all.at(-1)?.id ?? -1) + 1 }]);
     });
@@ -89,8 +102,10 @@ export function useConversation({
     (text: string, suggestions: string[] = []) => add({ kind: "message", text, suggestions, table: null, byAi: false }),
     [add],
   );
-  const update = (id: number, change: Partial<ProposalEntry>) =>
-    setEntries((all) => all.map((e) => (e.id === id && e.kind === "proposal" ? { ...e, ...change } : e)));
+  const update = <K extends DecisionEntry["kind"]>(
+    { id, kind }: Extract<DecisionEntry, { kind: K }>,
+    change: Partial<Extract<DecisionEntry, { kind: K }>>,
+  ) => setEntries((all) => all.map((e) => (e.id === id && e.kind === kind ? ({ ...e, ...change } as Entry) : e)));
 
   // Enregistre la conversation après chaque échange terminé, jamais au milieu.
   const sent = useRef(entries);
@@ -105,10 +120,18 @@ export function useConversation({
       });
   }, [projectId, entries, busy, canSave]);
 
-  const reply = async (interpretation: Interpretation): Promise<Reply> =>
-    interpretation.kind === "history"
-      ? replyToHistory(interpretation, { current: revision, history, load })
-      : replyTo(interpretation, revision.program);
+  const reply = async (interpretation: Interpretation): Promise<Reply> => {
+    switch (interpretation.kind) {
+      case "history":
+        return replyToHistory(interpretation, { current: revision, history, load });
+      case "variants":
+        return replyToVariants(interpretation, { scenarios, active });
+      case "scenario":
+        return replyToScenario(interpretation, { scenarios, active });
+      default:
+        return replyTo(interpretation, revision.program);
+    }
+  };
 
   const send = async (text: string) => {
     add({ kind: "user", text });
@@ -116,11 +139,12 @@ export function useConversation({
     setThinking(true);
     try {
       // D'abord les règles gratuites, dans le navigateur. L'IA n'est appelée qu'ensuite.
-      const local = interpretLocally(text, revision.program);
+      const known = scenarios.map(({ id, name, isMain }) => ({ name, isMain, isActive: id === active.id }));
+      const local = interpretLocally(text, revision.program, known);
       const result: InterpretResult = local
         ? { ok: true, interpretation: local }
         : aiEnabled
-          ? await interpretMessage({ projectId, text, history: recentHistory(entries) })
+          ? await interpretMessage({ projectId, scenarioId: active.id, text, history: recentHistory(entries) })
           : { ok: false, reason: "not_configured" };
       if (!result.ok) {
         const failure = FAILURES[result.reason];
@@ -129,13 +153,25 @@ export function useConversation({
       const { interpretation } = result;
       if (pending && interpretation.kind === "history" && interpretation.action === "undo") {
         // « Annule » alors qu'une proposition attend : c'est elle que l'on écarte.
-        update(pending.id, { status: "refused" });
+        refuse(pending);
         return note("La proposition en attente est écartée, rien n'a changé.");
       }
       const answer = await reply(interpretation);
-      if (answer.kind === "message") return add({ ...answer, byAi: !local });
-      add({ ...answer, prompt: text, baseRevisionId: revision.id, status: "pending", saved: null, byAi: !local });
-      onProposal();
+      const byAi = !local;
+      if (answer.kind === "message") return add({ ...answer, byAi });
+      if (answer.kind === "navigate") {
+        if (answer.to.type === "comparison") onCompare();
+        else {
+          const opened = await state.open(answer.to.id);
+          if (opened.status === "error") return note(opened.message);
+          onScenarioOpened();
+        }
+        return add({ kind: "message", text: answer.text, suggestions: [], table: null, byAi });
+      }
+      const decision = { prompt: text, scenarioId: active.id, baseRevisionId: revision.id, status: "pending" as const, byAi };
+      if (answer.kind === "proposal") add({ ...answer, ...decision, saved: null, savedAs: null });
+      else add({ ...answer, ...decision, created: [] });
+      onDecision(answer.kind, answer.kind === "proposal" || answer.items.length === 1);
     } catch {
       note("La connexion a échoué. Vérifiez votre réseau, puis réessayez.", [text]);
     } finally {
@@ -152,20 +188,56 @@ export function useConversation({
 
   const accept = async (entry: ProposalEntry) => {
     setError(null);
-    const result = await commit(entry.proposal.action, entry.prompt);
+    const { action } = entry.proposal;
+    if (action.type === "main") {
+      const result = await state.setMain(action.scenarioId);
+      if (result.status === "error") return setError({ entryId: entry.id, message: result.message });
+      return update(entry, { status: "accepted" });
+    }
+    const result = await commit(action, entry.prompt);
     if (result.status === "error") return setError({ entryId: entry.id, message: result.message });
     if (result.status === "saved") {
       const { id, number } = result.revision;
-      return update(entry.id, { status: "accepted", saved: { id, number } });
+      return update(entry, { status: "accepted", saved: { id, number } });
     }
-    update(entry.id, { status: "replaced" });
+    update(entry, { status: "replaced" });
     reportConflict(result.revision, [entry.prompt]);
   };
 
-  const refuse = (entry: ProposalEntry) => update(entry.id, { status: "refused" });
+  /** Garde la proposition dans un nouveau scénario, qui s'affiche. L'actuel ne change pas. */
+  const acceptApart = async (entry: ProposalEntry) => {
+    const { action } = entry.proposal;
+    if (action.type !== "change") return;
+    setError(null);
+    const [name] = nextScenarioNames(scenarios.map((s) => s.name), 1);
+    const id = crypto.randomUUID();
+    const result = await state.create({ drafts: [{ id, name, request: action.request }], prompt: entry.prompt }, id);
+    if (result.status === "error") return setError({ entryId: entry.id, message: result.message });
+    update(entry, { status: "accepted", savedAs: result.scenarios.find((s) => s.id === id)?.name ?? name });
+    onScenarioOpened();
+  };
+
+  /** Crée les variantes choisies. Un scénario seul s'affiche ; plusieurs se comparent. */
+  const createVariants = async (entry: VariantsEntry, ids: string[]) => {
+    setError(null);
+    const drafts = entry.items
+      .filter((item) => ids.includes(item.id))
+      .map(({ id, name, request }) => ({ id, name, request }));
+    const openId = entry.items.length === 1 ? entry.items[0].id : undefined;
+    const result = await state.create({ drafts, prompt: entry.prompt }, openId);
+    if (result.status === "error") return setError({ entryId: entry.id, message: result.message });
+    update(entry, { status: "accepted", created: ids });
+    if (openId) onScenarioOpened();
+    else onCompare();
+  };
+
+  const refuse = (entry: DecisionEntry) => update(entry, { status: "refused" });
   const clear = () => setEntries([]);
 
   const isSaved = savedEntries === entries;
-  return { entries, pending, thinking, busy, error, isSaved, saveFailed, send, accept, refuse, clear, note, reportConflict };
+  return {
+    entries, pending, thinking, busy, error, isSaved, saveFailed,
+    send, accept, acceptApart, createVariants, refuse, clear, note, reportConflict,
+  };
 }
 export type Conversation = ReturnType<typeof useConversation>;

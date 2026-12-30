@@ -1,8 +1,9 @@
 import { z } from "zod";
-import { applyChange, comparisonRowSchema, describeChange } from "../changes";
+import { applyChange, changeRequestSchema, comparisonRowSchema, describeChange } from "../changes";
 import type { Program } from "../program";
+import { scenarioNameSchema } from "../projects";
 import { UNSUPPORTED_ANSWERS, answerQuery } from "./answers";
-import type { HistoryCommand, Interpretation } from "./interpretation";
+import type { HistoryCommand, Interpretation, ScenarioCommand, VariantsRequest } from "./interpretation";
 import { buildProposal, type Proposal } from "./proposal";
 
 /** Un tableau à deux colonnes, par exemple « Version 1 » face à « Version 2 ». */
@@ -13,9 +14,25 @@ export const comparisonTableSchema = z.object({
 });
 export type ComparisonTable = z.infer<typeof comparisonTableSchema>;
 
-/** Ce que l'assistant répond : une proposition à valider, ou un simple message. */
+/** Un scénario proposé : de quoi le recalculer, et ses chiffres clés pour la conversation. */
+export const variantItemSchema = z.object({
+  /** Identifiant du scénario à créer. */
+  id: z.uuid(),
+  name: scenarioNameSchema,
+  title: z.string().max(60).nullable(),
+  request: changeRequestSchema.nullable(),
+  summary: z.string().max(500),
+  totalUnits: z.number(),
+  habitableArea: z.number(),
+});
+export type VariantItem = z.infer<typeof variantItemSchema>;
+
+/** Ce que l'assistant répond. Les deux premières réponses attendent une validation. */
 export type Reply =
   | { kind: "proposal"; proposal: Proposal }
+  | { kind: "variants"; items: VariantItem[]; notes: string[] }
+  /** Change ce qui est affiché, sans rien modifier : inutile de demander une validation. */
+  | { kind: "navigate"; to: { type: "scenario"; id: string } | { type: "comparison" }; text: string }
   | { kind: "message"; text: string; suggestions: string[]; table: ComparisonTable | null };
 
 export const message = (text: string, suggestions: string[] = [], table: ComparisonTable | null = null): Reply => ({
@@ -26,7 +43,10 @@ export const message = (text: string, suggestions: string[] = [], table: Compari
 });
 
 /** Transforme ce qui a été compris en réponse. Tous les chiffres viennent du moteur. */
-export function replyTo(interpretation: Exclude<Interpretation, HistoryCommand>, program: Program): Reply {
+export function replyTo(
+  interpretation: Exclude<Interpretation, HistoryCommand | ScenarioCommand | VariantsRequest>,
+  program: Program,
+): Reply {
   switch (interpretation.kind) {
     case "question":
       return message(interpretation.queries.map((query) => answerQuery(query, program)).join("\n\n"));

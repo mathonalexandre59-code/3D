@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { interpretationSchema } from "@/domain/assistant";
+import { interpretationSchema, type KnownScenario } from "@/domain/assistant";
 import { HORIZON_BRIEF, programFromBrief } from "@/domain/projects";
 import { aiConfig } from "@/server/ai/config";
 import { interpretWithAi } from "@/server/ai/interpret";
@@ -22,7 +22,7 @@ afterEach(() => {
   openAi.requests.length = 0;
 });
 
-async function ask(text: string, status: Partial<UsageStatus> = {}, baseUrl = openAi.baseUrl) {
+async function ask(text: string, status: Partial<UsageStatus> = {}, baseUrl = openAi.baseUrl, scenarios: KnownScenario[] = []) {
   const recorded: Usage[] = [];
   const usage = {
     status: async () => ({ monthCalls: 0, monthCostUsd: 0, recentCalls: 0, allowed: true, ...status }),
@@ -30,7 +30,7 @@ async function ask(text: string, status: Partial<UsageStatus> = {}, baseUrl = op
   };
   const config = { apiKey: "clé-de-test", baseUrl, monthlyBudgetUsd: 5 };
   const history = [{ role: "user" as const, content: "Combien de T2 ?" }];
-  const result = await interpretWithAi({ config, usage }, { projectId: "p", program, text, history });
+  const result = await interpretWithAi({ config, usage }, { projectId: "p", program, scenarios, text, history });
   return { result, recorded };
 }
 
@@ -44,6 +44,13 @@ describe("appel à OpenAI (faux serveur)", () => {
     // 1 000 jetons à 0,10 $ + 1 000 en cache à 0,01 $ + 300 en sortie à 0,50 $, par million.
     expect(recorded).toHaveLength(1);
     expect(recorded[0].costUsd).toBeCloseTo(0.00026, 10);
+  });
+
+  it("décrit des variantes orientées, et connaît les scénarios du projet", async () => {
+    const scenarios = [{ name: "Scénario A", isMain: true, isActive: true }];
+    const { result } = await ask("Propose deux variantes plus familiales", {}, undefined, scenarios);
+    expect(result).toMatchObject({ ok: true, interpretation: { kind: "variants", items: [{ title: "Grands logements" }, {}] } });
+    expect(openAi.requests[0].body.input[1].content).toContain('"scenarios":[{"name":"Scénario A","main":true,"displayed":true}]');
   });
 
   it("n'envoie que l'état chiffré du programme, sans conservation chez OpenAI", async () => {

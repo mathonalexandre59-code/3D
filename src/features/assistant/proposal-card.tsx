@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import { Box, Check, X } from "lucide-react";
+import { Box, Check, CopyPlus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 import type { ProposalEntry } from "@/domain/assistant";
@@ -12,10 +12,12 @@ export function ProposalCard({
   open,
   saving,
   undone,
+  otherScenario,
   canSave,
   disabled,
   error,
   onAccept,
+  onAcceptApart,
   onRefuse,
   onEdit,
   onShowModel,
@@ -26,10 +28,14 @@ export function ProposalCard({
   saving: boolean;
   /** Acceptée, puis annulée depuis. */
   undone: boolean;
+  /** Le scénario concerné, s'il n'est pas celui qui est affiché. Vide s'il a été supprimé. */
+  otherScenario: string | null;
   canSave: boolean;
   disabled: boolean;
   error?: string;
   onAccept: () => void;
+  /** Absent si la proposition ne peut pas devenir un scénario à part. */
+  onAcceptApart?: () => void;
   onRefuse: () => void;
   onEdit: () => void;
   onShowModel: () => void;
@@ -41,6 +47,11 @@ export function ProposalCard({
       className={clsx("rounded-xl border bg-surface", open ? "border-line-strong shadow-float" : "border-line")}
     >
       <div className="px-4 pt-3.5 pb-3">
+        {otherScenario !== null && (
+          <p className="mb-0.5 text-xs text-ink-muted">
+            {otherScenario ? `Dans « ${otherScenario} »` : "Dans un scénario supprimé depuis"}
+          </p>
+        )}
         <h3 className="font-semibold">{proposal.summary}</h3>
         {proposal.keptTotal !== null && (
           <p className="mt-0.5 text-xs text-ink-muted">Toujours {plural(proposal.keptTotal, "logement")}</p>
@@ -81,6 +92,18 @@ export function ProposalCard({
               <Check className="size-4" aria-hidden />
               {saving ? "Enregistrement…" : "Accepter"}
             </Button>
+            {onAcceptApart && (
+              <Button
+                variant="secondary"
+                className="col-span-2"
+                disabled={disabled}
+                title="Le scénario affiché reste tel quel"
+                onClick={onAcceptApart}
+              >
+                <CopyPlus className="size-4" aria-hidden />
+                Garder dans un nouveau scénario
+              </Button>
+            )}
             <Button variant="secondary" disabled={disabled} onClick={onEdit}>
               Modifier
             </Button>
@@ -90,7 +113,7 @@ export function ProposalCard({
           </div>
         ) : (
           <p className="flex items-center gap-2 px-1 text-sm text-ink-soft">
-            <Outcome entry={entry} undone={undone} canSave={canSave} />
+            <Outcome entry={entry} undone={undone} otherScenario={otherScenario} canSave={canSave} />
           </p>
         )}
       </div>
@@ -98,7 +121,17 @@ export function ProposalCard({
   );
 }
 
-function Outcome({ entry, undone, canSave }: { entry: ProposalEntry; undone: boolean; canSave: boolean }) {
+function Outcome({
+  entry,
+  undone,
+  otherScenario,
+  canSave,
+}: {
+  entry: ProposalEntry;
+  undone: boolean;
+  otherScenario: string | null;
+  canSave: boolean;
+}) {
   if (entry.status === "refused") {
     return (
       <>
@@ -107,17 +140,23 @@ function Outcome({ entry, undone, canSave }: { entry: ProposalEntry; undone: boo
       </>
     );
   }
+  if (entry.status === "pending" && otherScenario) return `En attente. Ouvrez « ${otherScenario} » pour décider`;
   if (entry.status !== "accepted") return "Non appliquée, le programme ou la demande a changé depuis";
   const version = entry.saved ? `version ${entry.saved.number}` : "nouvelle version";
   if (undone) return `Acceptée (${version}), puis annulée`;
+  const { type } = entry.proposal.action;
   return (
     <>
       <Check className="size-4 text-good" aria-hidden />
-      {entry.proposal.action.type === "move"
-        ? `Acceptée, ${version} rétablie`
-        : canSave
-          ? `Acceptée, ${version} enregistrée`
-          : "Appliquée à l'écran, sans enregistrement"}
+      {entry.savedAs
+        ? `Gardée à part, dans « ${entry.savedAs} »`
+        : type === "main"
+          ? "Acceptée, scénario principal changé"
+          : type === "move"
+            ? `Acceptée, ${version} rétablie`
+            : canSave
+              ? `Acceptée, ${version} enregistrée`
+              : "Appliquée à l'écran, sans enregistrement"}
     </>
   );
 }

@@ -1,29 +1,33 @@
 "use client";
 
 import { clsx } from "clsx";
-import { ArrowLeft, Box, ChartColumn, MessageSquare, Redo2, Undo2 } from "lucide-react";
-import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import type { Entry, ProposalEntry } from "@/domain/assistant";
+import { Box, ChartColumn, MessageSquare } from "lucide-react";
+import { useCallback, useMemo, useState } from "react";
+import type { Entry } from "@/domain/assistant";
 import { layoutBuilding } from "@/domain/building";
-import { applyChange, describeUnitChanges, unitChanges } from "@/domain/changes";
-import { checkProgram, computeMetrics, type Program } from "@/domain/program";
+import { describeUnitChanges, unitChanges } from "@/domain/changes";
+import { checkProgram, computeMetrics } from "@/domain/program";
 import {
   actionTo,
   activeRevisionIds,
+  nextScenarioNames,
   redoTarget,
   undoTarget,
-  type LoadRevision,
+  type Failure,
   type ProgramRevision,
   type Project,
   type RevisionInfo,
+  type Scenario,
 } from "@/domain/projects";
 import { AssistantPanel } from "../assistant/assistant-panel";
 import { useConversation } from "../assistant/use-conversation";
+import { ScenarioComparison, type ComparedScenario } from "../scenarios/scenario-comparison";
 import { ViewerPanel } from "../viewer3d/viewer-panel";
 import { DataPanel } from "./data-panel";
 import { ProposalBar, VersionBar } from "./preview-bar";
-import { useProgramHistory } from "./use-program-history";
+import { PROPOSAL, usePreviews } from "./use-previews";
+import { useScenarios } from "./use-scenarios";
+import { WorkspaceHeader } from "./workspace-header";
 
 const TABS = [
   { id: "assistant", label: "Assistant", icon: MessageSquare },
@@ -33,66 +37,89 @@ const TABS = [
 type Tab = (typeof TABS)[number]["id"];
 
 /** Ce que l'utilisateur a choisi de regarder. */
-type View = { type: "current" } | { type: "proposal" } | { type: "version"; revision: ProgramRevision };
-
-/** Le programme tel qu'il serait si la proposition en attente était acceptée. */
-function useProposedProgram(entry: ProposalEntry | null, current: Program, load: LoadRevision): Program | null {
-  const action = entry?.proposal.action;
-  const computed = useMemo(() => {
-    if (action?.type !== "change") return null;
-    const result = applyChange(current, action.request);
-    return result.ok ? result.program : null;
-  }, [action, current]);
-
-  const [target, setTarget] = useState<ProgramRevision | null>(null);
-  const targetId = action && action.type !== "change" ? action.revisionId : null;
-  useEffect(() => {
-    if (targetId) void load(targetId).then(setTarget, () => setTarget(null));
-  }, [targetId, load]);
-  return computed ?? (targetId !== null && target?.id === targetId ? target.program : null);
-}
+type View = { type: "current" } | { type: "preview"; id: string } | { type: "version"; revision: ProgramRevision };
+const CURRENT: View = { type: "current" };
 
 /**
  * Écran principal : conversation, maquette et données.
  *
- * Un seul programme est affiché à la fois : l'actuel, la proposition en attente ou une
- * ancienne version. Les chiffres (`computeMetrics`) et les volumes 3D (`layoutBuilding`)
- * en sont recalculés : les panneaux ne peuvent donc pas se contredire.
+ * Un seul programme est affiché à la fois : celui du scénario ouvert, une proposition en
+ * attente ou une ancienne version. Les chiffres (`computeMetrics`) et les volumes 3D
+ * (`layoutBuilding`) en sont recalculés : les panneaux ne peuvent donc pas se contredire.
  */
 export function Workspace({
   project,
+  scenarios: initialScenarios,
+  scenarioId,
   history: initialHistory,
   conversation: initialEntries,
   aiEnabled,
   canSave,
 }: {
-  project: Project;
+  project: Pick<Project, "id" | "name" | "city" | "brief" | "isDemo">;
+  scenarios: Scenario[];
+  /** Le scénario à afficher en premier, et son historique. */
+  scenarioId: string;
   history: RevisionInfo[];
   conversation: Entry[];
   aiEnabled: boolean;
   /** Faux en mode démonstration : les modifications restent à l'écran. */
   canSave: boolean;
 }) {
-  const versions = useProgramHistory(project, initialHistory, canSave);
-  const { revision, history, load, commit } = versions;
-  const [view, setView] = useState<View>({ type: "current" });
+  const state = useScenarios({
+    projectId: project.id,
+    initialScenarios,
+    initialScenarioId: scenarioId,
+    initialHistory,
+    canSave,
+  });
+  const { scenarios, active, revision, history, load, commit } = state;
+  const [tab, setTab] = useState<Tab>("model");
+  const [view, setView] = useState<View>(CURRENT);
+  const [comparing, setComparing] = useState(false);
+  const [scenarioError, setScenarioError] = useState<string | null>(null);
+
+  /** Montre un programme dans la maquette, à la place de la comparaison. */
+  const showModel = useCallback((next: View = CURRENT) => {
+    setView(next);
+    setComparing(false);
+    setTab("model");
+  }, []);
+  const showComparison = useCallback(() => {
+    setView(CURRENT);
+    setScenarioError(null);
+    setComparing(true);
+    setTab("model");
+  }, []);
+
   const conversation = useConversation({
     projectId: project.id,
     initialEntries,
-    program: versions,
+    scenarios: state,
     aiEnabled,
     canSave,
-    onProposal: () => setView({ type: "proposal" }),
+    // Sur téléphone, la conversation reste à l'écran : la carte propose d'aller voir.
+    onDecision: (kind, isSingle) => {
+      setView(kind === "proposal" ? { type: "preview", id: PROPOSAL } : CURRENT);
+      setComparing(!isSingle);
+    },
+    onScenarioOpened: () => {
+      setView(CURRENT);
+      setComparing(false);
+    },
+    onCompare: showComparison,
   });
   const { pending, busy } = conversation;
 
   // Le programme affiché, et ce qui le distingue du programme actuel.
-  const proposed = useProposedProgram(pending, revision.program, load);
+  const previews = usePreviews(pending, state);
   const viewed = view.type === "version" && view.revision.id !== revision.id ? view.revision : null;
-  const other = viewed?.program ?? proposed;
-  const showsOther = viewed !== null || (view.type === "proposal" && proposed !== null);
-  const program = showsOther && other ? other : revision.program;
-  const changes = useMemo(() => other && unitChanges(revision.program, other), [revision.program, other]);
+  const preview = view.type === "preview" ? previews.find((p) => p.id === view.id) : undefined;
+  const program = (viewed ?? preview ?? revision).program;
+  const showsOther = program !== revision.program;
+  // Une seule proposition : ses effets sont visibles aussi sur le programme actuel.
+  const compared = showsOther ? program : previews.length === 1 ? previews[0].program : null;
+  const changes = useMemo(() => compared && unitChanges(revision.program, compared), [revision.program, compared]);
   const highlightedUnitIds = useMemo(() => {
     if (!changes) return null;
     const ids = [...changes.changed, ...changes.moved, ...(showsOther ? changes.added : changes.removed)];
@@ -104,7 +131,6 @@ export function Workspace({
   const layout = useMemo(() => layoutBuilding(program), [program]);
   const activeIds = useMemo(() => activeRevisionIds(history, revision), [history, revision]);
 
-  const [tab, setTab] = useState<Tab>("model");
   const [chosenFloor, setChosenFloor] = useState<number | null>(null);
   // L'étage étudié peut ne pas exister dans tous les programmes que l'on compare.
   const activeFloor = chosenFloor !== null && chosenFloor < program.floorCount ? chosenFloor : null;
@@ -145,18 +171,46 @@ export function Workspace({
   /** Annuler, rétablir ou revenir à une version, par un bouton : le clic vaut validation. */
   const goTo = async (target: RevisionInfo, message: string) => {
     const result = await commit(actionTo(target, revision), null);
-    setView({ type: "current" });
+    setView(CURRENT);
     if (result.status === "saved") conversation.note(message);
     else if (result.status === "conflict") conversation.reportConflict(result.revision, []);
     else conversation.note(result.message);
   };
   const viewVersion = async (id: string) => {
-    if (id === revision.id) return setView({ type: "current" });
+    if (id === revision.id) return showModel();
     const loaded = await load(id).catch(() => null);
     if (!loaded) return conversation.note("Cette version n'a pas pu être chargée. Réessayez dans un instant.");
-    setView({ type: "version", revision: loaded });
-    setTab("model");
+    showModel({ type: "version", revision: loaded });
   };
+
+  /** Signale un échec à l'endroit que l'on regarde. Renvoie vrai si tout s'est bien passé. */
+  const succeeded = (result: { status: string } | Failure) => {
+    const message = "message" in result ? result.message : null;
+    setScenarioError(message);
+    if (message && !comparing) conversation.note(message);
+    return message === null;
+  };
+  const openScenario = async (id: string) => {
+    if (id === active.id || succeeded(await state.open(id))) showModel();
+  };
+  const duplicate = async () => {
+    const [name] = nextScenarioNames(scenarios.map((s) => s.name), 1);
+    const id = crypto.randomUUID();
+    if (!succeeded(await state.create({ drafts: [{ id, name, request: null }], prompt: null }, id))) return;
+    showModel();
+    conversation.note(`« ${name} » est créé, à l'identique de « ${active.name} ». Vos demandes portent maintenant sur lui.`);
+  };
+  const columns = useMemo((): ComparedScenario[] => {
+    const proposed = pending?.kind === "variants" ? previews : [];
+    return [
+      ...scenarios.map(({ id, name, isMain, revision: { program } }) => ({
+        id, name, program, isMain, isActive: id === active.id, isProposal: false, note: null,
+      })),
+      ...proposed.map(({ id, name, program, summary }) => ({
+        id, name, program, isMain: false, isActive: false, isProposal: true, note: summary,
+      })),
+    ];
+  }, [scenarios, active.id, pending, previews]);
 
   const undo = undoTarget(history, revision);
   const redo = redoTarget(history, revision);
@@ -164,62 +218,47 @@ export function Workspace({
 
   return (
     <div className="flex h-dvh flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-surface px-3 sm:px-4">
-        <Link
-          href="/"
-          aria-label="Retour aux projets"
-          className="grid size-9 shrink-0 place-items-center rounded-lg text-ink-soft transition-colors hover:bg-canvas"
-        >
-          <ArrowLeft className="size-5" aria-hidden />
-        </Link>
-        <div className="min-w-0">
-          <h1 className="font-display truncate text-[15px] leading-tight font-bold">{project.name}</h1>
-          <p className="truncate text-xs text-ink-muted">
-            {project.city}
-            {project.isDemo && " · Projet fictif"}
-          </p>
-        </div>
-        <div className="ml-auto flex shrink-0 items-center gap-1">
-          <p className="mr-2 text-right text-xs text-ink-muted">
-            <span className="hidden font-medium text-ink sm:inline">{project.mainScenario.name}</span>
-            <br className="hidden sm:inline" />
-            Version {revision.number}
-          </p>
-          <HistoryButton
-            label="Annuler la dernière modification"
-            hint={undo ? `Annuler : ${revision.summary}` : "Rien à annuler"}
-            icon={Undo2}
-            disabled={!undo || busy}
-            onClick={() =>
-              undo &&
-              goTo(undo, `Modification annulée : « ${revision.summary} ». Le programme est revenu à la version ${undo.number}.`)
-            }
-          />
-          <HistoryButton
-            label="Rétablir la modification annulée"
-            hint={redo ? `Rétablir : ${redo.summary}` : "Rien à rétablir"}
-            icon={Redo2}
-            disabled={!redo || busy}
-            onClick={() => redo && goTo(redo, `Modification rétablie : « ${redo.summary} » (version ${redo.number}).`)}
-          />
-        </div>
-      </header>
+      <WorkspaceHeader
+        project={project}
+        scenarios={scenarios}
+        active={active}
+        busy={busy}
+        canCompare={columns.length > 1}
+        comparing={comparing}
+        undo={undo}
+        redo={redo}
+        onOpenScenario={(id) => void openScenario(id)}
+        onDuplicate={() => void duplicate()}
+        onToggleComparison={(show) => (show ? showComparison() : showModel())}
+        onUndo={(target) =>
+          void goTo(target, `Modification annulée : « ${revision.summary} ». Le programme est revenu à la version ${target.number}.`)
+        }
+        onRedo={(target) => void goTo(target, `Modification rétablie : « ${target.summary} » (version ${target.number}).`)}
+      />
 
-      <div className="grid min-h-0 flex-1 lg:grid-cols-[20.5rem_1fr_21.5rem]">
+      <div
+        className={clsx(
+          "grid min-h-0 flex-1",
+          // La comparaison prend aussi la place des données, qu'elle contient déjà.
+          comparing ? "lg:grid-cols-[20.5rem_1fr]" : "lg:grid-cols-[20.5rem_1fr_21.5rem]",
+        )}
+      >
         <aside aria-label="Assistant" className={clsx("min-h-0 border-line bg-surface lg:block lg:border-r", tab !== "assistant" && "hidden")}>
           <AssistantPanel
             brief={project.brief}
             conversation={conversation}
+            scenarios={scenarios}
+            activeScenarioId={active.id}
             activeRevisionIds={activeIds}
             canSave={canSave}
-            onShowModel={() => {
-              setView({ type: "proposal" });
-              setTab("model");
-            }}
+            shownVariantId={comparing ? null : (preview?.id ?? null)}
+            onShowProposal={() => showModel({ type: "preview", id: PROPOSAL })}
+            onShowVariant={(id) => showModel({ type: "preview", id })}
+            onCompare={showComparison}
           />
         </aside>
         <main className={clsx("min-h-0 min-w-0 flex-col lg:flex", tab === "model" ? "flex" : "hidden")}>
-          {viewed ? (
+          {viewed && !comparing ? (
             <VersionBar
               number={viewed.number}
               changes={changeText}
@@ -227,34 +266,56 @@ export function Workspace({
               onRestore={() =>
                 void goTo(viewed, `Le programme est revenu au contenu de la version ${viewed.number}. Rien n'est effacé de l'historique.`)
               }
-              onClose={() => setView({ type: "current" })}
+              onClose={() => setView(CURRENT)}
             />
           ) : (
-            pending && (
+            pending &&
+            !comparing && (
               <ProposalBar
-                showing={showsOther ? "proposal" : "current"}
-                ready={proposed !== null}
+                previews={previews}
+                shownId={preview?.id ?? null}
                 changes={changeText}
-                onShow={(type) => setView({ type })}
+                onShow={(id) => setView(id === null ? CURRENT : { type: "preview", id })}
               />
             )
           )}
-          <div className="min-h-0 flex-1">
-            <ViewerPanel
-              program={program}
-              layout={layout}
-              metrics={metrics}
-              activeFloor={activeFloor}
-              hiddenFloors={hiddenFloors}
-              highlightedUnitIds={highlightedUnitIds}
-              selectedUnitId={selectedUnitId}
-              onSelectFloor={selectFloor}
-              onToggleFloor={toggleFloor}
-              onSelectUnit={setSelectedUnitId}
-            />
+          <div className="relative min-h-0 flex-1">
+            {comparing && (
+              // Par-dessus la maquette, qui reste chargée : on y revient aussitôt.
+              <div className="absolute inset-0 z-10">
+                <ScenarioComparison
+                  scenarios={columns}
+                  busy={busy}
+                  error={scenarioError}
+                  onOpen={(id) => void openScenario(id)}
+                  onPreview={(id) => showModel({ type: "preview", id })}
+                  onSetMain={(id) => void state.setMain(id).then(succeeded)}
+                  onRename={(id, name) => state.rename(id, name).then(succeeded)}
+                  onDelete={(id) => state.remove(id).then(succeeded)}
+                  onClose={() => showModel()}
+                />
+              </div>
+            )}
+            <div className="isolate h-full" inert={comparing}>
+              <ViewerPanel
+                program={program}
+                layout={layout}
+                metrics={metrics}
+                activeFloor={activeFloor}
+                hiddenFloors={hiddenFloors}
+                highlightedUnitIds={highlightedUnitIds}
+                selectedUnitId={selectedUnitId}
+                onSelectFloor={selectFloor}
+                onToggleFloor={toggleFloor}
+                onSelectUnit={setSelectedUnitId}
+              />
+            </div>
           </div>
         </main>
-        <aside aria-label="Données du projet" className={clsx("min-h-0 border-line bg-surface lg:block lg:border-l", tab !== "data" && "hidden")}>
+        <aside
+          aria-label="Données du projet"
+          className={clsx("min-h-0 border-line bg-surface lg:border-l", comparing ? "lg:hidden" : "lg:block", tab !== "data" && "hidden")}
+        >
           <DataPanel
             layout={layout}
             metrics={metrics}
@@ -263,9 +324,7 @@ export function Workspace({
             previewNotice={
               viewed
                 ? `Chiffres de la version ${viewed.number}. La version actuelle est la ${revision.number}.`
-                : showsOther
-                  ? "Chiffres de la proposition. Rien n'est encore enregistré."
-                  : null
+                : (preview?.notice ?? null)
             }
             history={{
               history,
@@ -297,32 +356,5 @@ export function Workspace({
         ))}
       </nav>
     </div>
-  );
-}
-
-function HistoryButton({
-  label,
-  hint,
-  icon: Icon,
-  disabled,
-  onClick,
-}: {
-  label: string;
-  hint: string;
-  icon: typeof Undo2;
-  disabled: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={hint}
-      disabled={disabled}
-      onClick={onClick}
-      className="grid size-9 place-items-center rounded-lg text-navy transition-colors not-disabled:hover:bg-tint disabled:text-line-strong"
-    >
-      <Icon className="size-[18px]" aria-hidden />
-    </button>
   );
 }

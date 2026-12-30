@@ -24,7 +24,6 @@ export type Query = z.infer<typeof querySchema>;
 
 /** Sujets que l'application ne traite pas encore. Elle le dit au lieu d'improviser. */
 export const UNSUPPORTED_TOPICS = [
-  "variants",
   "single_unit",
   "regulation",
   "market",
@@ -55,7 +54,24 @@ export const interpretationSchema = z.union([
     /** restore : la version voulue. compare : une version (face à l'actuelle) ou deux ; vide = la dernière modification. */
     versions: z.array(z.number().int().min(1).max(99_999)).max(2),
   }),
+  /** Créer un ou plusieurs scénarios à partir du programme affiché. */
+  z.object({
+    kind: z.literal("variants"),
+    /** Nombre de pistes à chercher par le moteur, si `items` est vide. */
+    count: z.number().int().min(1).max(4),
+    /** Les variantes décrites par la demande. `request` vaut `null` pour une simple copie. */
+    items: z.array(z.object({ title: z.string().max(60).nullable(), request: changeRequestSchema.nullable() })).max(4),
+  }),
+  z.object({
+    kind: z.literal("scenario"),
+    /** open : afficher · compare : côte à côte · set_main : choisir le principal · manage : renommer ou supprimer. */
+    action: z.enum(["open", "compare", "set_main", "manage"]),
+    /** Les scénarios cités. Vide : tous pour une comparaison, sinon celui qui est affiché. */
+    names: z.array(z.string().min(1).max(60)).max(8),
+  }),
   z.object({ kind: z.literal("unsupported"), topic: z.enum(UNSUPPORTED_TOPICS) }),
 ]);
 export type Interpretation = z.infer<typeof interpretationSchema>;
+export type VariantsRequest = Extract<Interpretation, { kind: "variants" }>;
+export type ScenarioCommand = Extract<Interpretation, { kind: "scenario" }>;
 export type HistoryCommand = Extract<Interpretation, { kind: "history" }>;

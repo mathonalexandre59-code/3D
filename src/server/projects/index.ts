@@ -1,10 +1,10 @@
 import "server-only";
 import path from "node:path";
-import { HORIZON_BRIEF, programFromBrief, type Project } from "@/domain/projects";
+import { HORIZON_BRIEF, programFromBrief } from "@/domain/projects";
 import { localDataDirectory, storageMode } from "../config";
 import { createSupabaseClient } from "../supabase";
 import { DemoProjectRepository } from "./demo-repository";
-import { LocalProjectRepository, newProjectRecord } from "./local-repository";
+import { LocalProjectRepository, newProjectRecord, toProject } from "./local-repository";
 import type { NewProject, ProjectRepository } from "./repository";
 import { SupabaseProjectRepository } from "./supabase-repository";
 
@@ -19,11 +19,12 @@ export const newDemoProject = (): NewProject => ({
 });
 
 /** Identifiants fixes : l'adresse du projet de démonstration ne change pas d'une visite à l'autre. */
-function readOnlyDemo(): Project {
+function readOnlyDemo(): ProjectRepository {
   let n = 0;
   const id = () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
   const program = programFromBrief(HORIZON_BRIEF, id);
-  return newProjectRecord({ ...newDemoProject(), program }, id, "2026-12-30T00:00:00.000Z");
+  const record = newProjectRecord({ ...newDemoProject(), program }, id, "2026-12-30T00:00:00.000Z");
+  return new DemoProjectRepository(toProject(record), record.scenarios);
 }
 
 export async function projectRepository(): Promise<ProjectRepository> {
@@ -36,6 +37,6 @@ export async function projectRepository(): Promise<ProjectRepository> {
       return repository;
     }
     case "demo":
-      return new DemoProjectRepository(readOnlyDemo());
+      return readOnlyDemo();
   }
 }

@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { interpretationSchema, type Interpretation } from "@/domain/assistant";
+import { interpretationSchema, type Interpretation, type KnownScenario } from "@/domain/assistant";
 import type { Program } from "@/domain/program";
 import { MAX_CALLS_PER_MINUTE, type AiConfig } from "./config";
 import { OpenAiError, askOpenAi, type Message } from "./openai";
@@ -19,7 +19,14 @@ const answerSchema = z.object({ interpretation: interpretationSchema });
  */
 export async function interpretWithAi(
   { config, usage }: { config: AiConfig; usage: UsageStore },
-  { projectId, program, text, history }: { projectId: string; program: Program; text: string; history: Message[] },
+  { projectId, program, scenarios, text, history }: {
+    projectId: string;
+    /** Le programme du scénario affiché. */
+    program: Program;
+    scenarios?: readonly KnownScenario[];
+    text: string;
+    history: Message[];
+  },
 ): Promise<AiResult> {
   const status = await usage.status(projectId);
   if (!status.allowed) return { ok: false, reason: "forbidden" };
@@ -33,7 +40,7 @@ export async function interpretWithAi(
       instructions: INSTRUCTIONS,
       messages: [
         ...history,
-        { role: "user", content: `État actuel du programme : ${describeProgram(program)}\n\nMessage de l'utilisateur :\n${text}` },
+        { role: "user", content: `État actuel du programme : ${describeProgram(program, scenarios)}\n\nMessage de l'utilisateur :\n${text}` },
       ],
     });
     await usage.record(projectId, answer.usage);

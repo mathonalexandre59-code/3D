@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { DEMO_REQUEST, dataPanel, expectMix, proposalBar, send, waitForSave } from "./assistant";
+import { DEMO_REQUEST, createHorizonCopy, dataPanel, expectMix, proposalBar, send, waitForSave } from "./assistant";
 
 async function openHorizon(page: Page) {
   await page.goto("/");
@@ -111,21 +111,6 @@ test("les saisies incorrectes sont expliquées et rien n'est enregistré", async
 });
 
 test.describe("assistant", () => {
-  /** Même programme que la Résidence Horizon, dans un projet propre à chaque test. */
-  async function createHorizonCopy(page: Page) {
-    await page.goto("/projets/nouveau");
-    await page.getByLabel("Nom du projet").fill(`Copie ${crypto.randomUUID()}`);
-    await page.getByLabel("Ville").fill("Ville de test");
-    await page.getByLabel("Nombre de niveaux").fill("3");
-    for (const [type, count, area] of [["T2", "10", "47"], ["T3", "20", "65"], ["T4", "10", "82"]]) {
-      await page.getByLabel(`Nombre de ${type}`).fill(count);
-      await page.getByLabel(`Surface d'un ${type} en m²`).fill(area);
-    }
-    await page.getByRole("button", { name: "Créer le projet" }).click();
-    await expect(page).toHaveURL(/\/projets\/[0-9a-f-]{36}$/);
-    await expectMix(page, { T2: 10, T3: 20, T4: 10 });
-  }
-
   test("test de démonstration : proposer, accepter, tout mettre à jour, conserver", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));

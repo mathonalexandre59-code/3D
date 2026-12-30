@@ -1,14 +1,21 @@
 import { z } from "zod";
 import { changedRows, comparisonRowSchema } from "../changes";
 import { checkProgram, computeMetrics, type Program } from "../program";
-import { programActionSchema, type ProgramAction } from "../projects";
+import { programActionSchema } from "../projects";
+
+/** Ce qu'une proposition peut faire : changer le programme, ou choisir le scénario principal. */
+const proposalActionSchema = z.union([
+  programActionSchema,
+  z.object({ type: z.literal("main"), scenarioId: z.uuid() }),
+]);
+export type ProposalAction = z.infer<typeof proposalActionSchema>;
 
 /**
  * Une modification proposée, telle qu'elle est montrée et conservée dans la
  * conversation : l'action et ses effets chiffrés, mais pas le programme entier.
  */
 export const proposalSchema = z.object({
-  action: programActionSchema,
+  action: proposalActionSchema,
   summary: z.string().max(500),
   rows: z.array(comparisonRowSchema).max(80),
   /** Nombre de logements, s'il ne change pas. */
@@ -22,7 +29,7 @@ export type Proposal = z.infer<typeof proposalSchema>;
 const warningsOf = (program: Program) => checkProgram(computeMetrics(program)).map((w) => w.message);
 
 export function buildProposal(
-  action: ProgramAction,
+  action: ProposalAction,
   summary: string,
   before: Program,
   after: Program,

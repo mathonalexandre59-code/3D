@@ -3,7 +3,6 @@ import type { Interpretation, Query, UnsupportedTopic } from "./interpretation";
 
 /** Sujets reconnus mais pas encore traités : l'application le dit, sans appeler l'IA. */
 const UNSUPPORTED: [RegExp, UnsupportedTopic][] = [
-  [/\b(?:variantes?|scenarios?)\b/, "variants"],
   [/\b(?:reglement[a-z]*|normes?|pmr|plu|re ?2020|incendie|accessibilite)\b/, "regulation"],
   [/\b(?:loyers?|prix du marche|marche (?:immobilier|locatif)|concurren[a-z]*)\b/, "market"],
   [/\b(?:pdf|ifc|dxf|dwg)\b/, "documents"],

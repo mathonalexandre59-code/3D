@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { after } from "next/server";
 import { cache } from "react";
+import { mainScenarioOf } from "@/domain/projects";
 import { Workspace } from "@/features/workspace/workspace";
 import { aiConfig } from "@/server/ai/config";
 import { requireSession } from "@/server/auth/session";
@@ -17,8 +18,8 @@ export async function generateMetadata({ params }: PageProps<"/projets/[id]">): 
   return { title: project?.name ?? "Projet introuvable" };
 }
 
-export default async function ProjectPage({ params }: PageProps<"/projets/[id]">) {
-  const { id } = await params;
+export default async function ProjectPage({ params, searchParams }: PageProps<"/projets/[id]">) {
+  const [{ id }, { scenario: wanted }] = await Promise.all([params, searchParams]);
   const project = await loadProject(id);
   if (!project) notFound();
 
@@ -27,15 +28,20 @@ export default async function ProjectPage({ params }: PageProps<"/projets/[id]">
   after(() =>
     repository.markOpened(id).catch((e) => console.error("[projets] ouverture non enregistrée :", e)),
   );
-  const [{ mode }, history, conversation] = await Promise.all([
+  const [{ mode }, scenarios, conversation] = await Promise.all([
     requireSession(),
-    repository.history(id, project.mainScenario.id),
+    repository.scenarios(id),
     repository.getConversation(id),
   ]);
+  // « ?scenario=… » : le scénario affiché avant un rechargement. Sinon, le principal.
+  const active = scenarios.find((s) => s.id === wanted) ?? mainScenarioOf(scenarios);
+  const { name, city, brief, isDemo } = project;
   return (
     <Workspace
-      project={project}
-      history={history}
+      project={{ id, name, city, brief, isDemo }}
+      scenarios={scenarios}
+      scenarioId={active.id}
+      history={await repository.history(id, active.id)}
       conversation={conversation}
       aiEnabled={aiConfig() !== null}
       canSave={mode !== "demo"}

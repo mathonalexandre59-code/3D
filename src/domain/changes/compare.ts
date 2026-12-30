@@ -6,6 +6,7 @@ import {
   formatArea,
   plural,
   type Program,
+  type ProgramMetrics,
 } from "../program";
 
 export const comparisonRowSchema = z.object({
@@ -17,39 +18,45 @@ export const comparisonRowSchema = z.object({
 });
 export type ComparisonRow = z.infer<typeof comparisonRowSchema>;
 
-/** Tableau « avant / après » entre deux programmes. Servira aussi à comparer des scénarios. */
-export function comparePrograms(before: Program, after: Program): ComparisonRow[] {
-  const [a, b] = [computeMetrics(before), computeMetrics(after)];
-  const floors = Math.max(a.floorCount, b.floorCount);
+/** Une donnée, et sa valeur dans chacun des programmes comparés. */
+export interface ComparedValue {
+  key: string;
+  label: string;
+  unit: ComparisonRow["unit"];
+  values: (number | null)[];
+}
+
+/** Compare autant de programmes que l'on veut. Tous les chiffres viennent de `computeMetrics`. */
+export function compareAll(programs: readonly Program[]): ComparedValue[] {
+  const all = programs.map(computeMetrics);
+  const row = (
+    key: string,
+    label: string,
+    unit: ComparedValue["unit"],
+    valueOf: (metrics: ProgramMetrics) => number | null,
+  ): ComparedValue => ({ key, label, unit, values: all.map(valueOf) });
+  const floors = Math.max(...all.map((m) => m.floorCount));
   return [
-    ...TYPOLOGIES.map((t): ComparisonRow => ({
-      key: t,
-      label: t,
-      unit: "count",
-      before: a.byTypology[t].count,
-      after: b.byTypology[t].count,
-    })),
-    { key: "total", label: "Logements", unit: "count", before: a.totalUnits, after: b.totalUnits },
-    { key: "area", label: "Surface habitable", unit: "area", before: a.habitableArea, after: b.habitableArea },
-    { key: "average", label: "Surface moyenne", unit: "area", before: a.averageUnitArea, after: b.averageUnitArea },
-    ...TYPOLOGIES.map((t): ComparisonRow => ({
-      key: `area-${t}`,
-      label: `Surface moyenne des ${t}`,
-      unit: "area",
-      before: a.byTypology[t].averageArea,
-      after: b.byTypology[t].averageArea,
-    })),
-    { key: "floors", label: "Niveaux", unit: "count", before: a.floorCount, after: b.floorCount },
-    ...Array.from({ length: floors }, (_, i): ComparisonRow => ({
-      key: `floor-${i}`,
-      label: `Logements ${floorLabel(i)}`,
-      unit: "count",
-      before: a.byFloor[i]?.unitCount ?? null,
-      after: b.byFloor[i]?.unitCount ?? null,
-    })),
-    { key: "amount", label: "Montant estimatif", unit: "euro", before: a.estimatedAmount, after: b.estimatedAmount },
+    ...TYPOLOGIES.map((t) => row(t, t, "count", (m) => m.byTypology[t].count)),
+    row("total", "Logements", "count", (m) => m.totalUnits),
+    row("area", "Surface habitable", "area", (m) => m.habitableArea),
+    row("average", "Surface moyenne", "area", (m) => m.averageUnitArea),
+    ...TYPOLOGIES.map((t) => row(`area-${t}`, `Surface moyenne des ${t}`, "area", (m) => m.byTypology[t].averageArea)),
+    row("floors", "Niveaux", "count", (m) => m.floorCount),
+    ...Array.from({ length: floors }, (_, i) =>
+      row(`floor-${i}`, `Logements ${floorLabel(i)}`, "count", (m) => m.byFloor[i]?.unitCount ?? null),
+    ),
+    row("common", "Parties communes", "area", (m) => m.commonArea),
+    row("amount", "Montant estimatif", "euro", (m) => m.estimatedAmount),
+    row("budget", "Budget prévisionnel", "euro", (m) => m.budget),
   ];
 }
+
+export const isDifferent = ({ values }: ComparedValue) => values.some((v) => v !== values[0]);
+
+/** Tableau « avant / après » entre deux programmes. */
+export const comparePrograms = (before: Program, after: Program): ComparisonRow[] =>
+  compareAll([before, after]).map(({ values, ...row }) => ({ ...row, before: values[0], after: values[1] }));
 
 /** Les seules lignes qui diffèrent. */
 export const changedRows = (before: Program, after: Program) =>

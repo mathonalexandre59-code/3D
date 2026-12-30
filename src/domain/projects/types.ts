@@ -17,11 +17,15 @@ export interface ProgramRevision {
 /** Une ligne de l'historique : la version, sans son programme (chargé à la demande). */
 export type RevisionInfo = Omit<ProgramRevision, "program">;
 
-/** Une variante du projet. Pour l'instant, chaque projet a un seul scénario, le principal. */
+/**
+ * Une hypothèse de programme. Chaque scénario a ses propres versions : modifier l'un ne
+ * touche jamais les autres. Le scénario principal représente le projet dans les listes.
+ */
 export interface Scenario {
   id: string;
   name: string;
   isMain: boolean;
+  /** La version courante. */
   revision: ProgramRevision;
 }
 
@@ -35,4 +39,5 @@ export interface Project {
   updatedAt: string;
   lastOpenedAt: string | null;
   mainScenario: Scenario;
+  scenarioCount: number;
 }

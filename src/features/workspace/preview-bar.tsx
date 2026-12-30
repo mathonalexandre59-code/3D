@@ -1,46 +1,45 @@
 import { clsx } from "clsx";
 import { X } from "lucide-react";
+import type { Preview } from "./use-previews";
 
-const bar = "flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line bg-surface px-3 py-1.5 text-sm";
+const bar = "flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line bg-surface px-3 py-1.5 text-sm";
 
-/** Au-dessus de la maquette : passer du programme actuel à la proposition. */
+/** Au-dessus de la maquette : passer du programme actuel à ce qui est proposé. */
 export function ProposalBar({
-  showing,
-  ready,
+  previews,
+  shownId,
   changes,
   onShow,
 }: {
-  showing: "current" | "proposal";
-  /** Faux pendant le chargement d'une ancienne version. */
-  ready: boolean;
+  /** Vide pendant le chargement d'une ancienne version. */
+  previews: Preview[];
+  /** `null` : le programme actuel est affiché. */
+  shownId: string | null;
   changes: string | null;
-  onShow: (view: "current" | "proposal") => void;
+  onShow: (id: string | null) => void;
 }) {
   return (
     <section aria-label="Aperçu de la proposition" className={bar}>
       <div role="group" aria-label="Programme affiché" className="flex rounded-lg bg-canvas p-0.5">
-        {(
-          [
-            ["current", "Actuel"],
-            ["proposal", "Proposition"],
-          ] as const
-        ).map(([view, label]) => (
+        {[{ id: null, label: "Actuel", name: "Actuel" }, ...previews].map(({ id, label, name }) => (
           <button
-            key={view}
+            key={id ?? "current"}
             type="button"
-            disabled={!ready}
-            aria-pressed={showing === view}
-            onClick={() => onShow(view)}
+            aria-label={name}
+            aria-pressed={shownId === id}
+            onClick={() => onShow(id)}
             className={clsx(
-              "h-8 rounded-md px-3 font-semibold transition-colors",
-              showing === view ? "bg-navy text-white" : "text-ink-soft hover:text-navy",
+              "h-8 min-w-9 rounded-md px-3 font-semibold transition-colors",
+              shownId === id ? "bg-navy text-white" : "text-ink-soft hover:text-navy",
             )}
           >
             {label}
           </button>
         ))}
       </div>
-      <p className="text-ink-soft">{changes ? `Logements : ${changes}` : "Aucun logement ne change"}</p>
+      {(shownId !== null || previews.length === 1) && (
+        <p className="text-ink-soft">{changes ? `Logements : ${changes}` : "Aucun logement ne change"}</p>
+      )}
     </section>
   );
 }

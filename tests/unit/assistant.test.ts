@@ -21,12 +21,14 @@ const mix = (changes: Partial<ByTypology<number>>) => ({
 });
 const respond = (text: string) => {
   const result = understand(text);
-  if (!result || result.kind === "history") throw new Error(`Réponse inattendue à « ${text} »`);
+  if (!result || result.kind === "history" || result.kind === "variants" || result.kind === "scenario") {
+    throw new Error(`Réponse inattendue à « ${text} »`);
+  }
   return replyTo(result, horizon);
 };
 const answer = (text: string) => {
   const reply = respond(text);
-  return reply.kind === "message" ? reply.text : reply;
+  return reply.kind === "message" ? reply.text : reply.kind;
 };
 
 describe("exemples du cahier des charges, compris sans IA", () => {
@@ -39,7 +41,7 @@ describe("exemples du cahier des charges, compris sans IA", () => {
       request: { operations: [mix({ T2: -5, T3: 5 }), { action: "redistribute_floors" }], preserveTotalUnits: true },
     });
     const reply = respond(text);
-    if (reply.kind !== "proposal") throw new Error(reply.text);
+    if (reply.kind !== "proposal") throw new Error(reply.kind);
     const { action, summary, keptTotal } = reply.proposal;
     const result = action.type === "change" ? applyChange(horizon, action.request) : null;
     if (!result?.ok) throw new Error("Proposition inapplicable");
@@ -79,7 +81,7 @@ describe("exemples du cahier des charges, compris sans IA", () => {
   });
 
   it("annonce ce qui n'est pas encore disponible", () => {
-    expect(understand("Propose-moi trois variantes de programmation.")).toEqual({ kind: "unsupported", topic: "variants" });
+    expect(understand("Propose-moi trois variantes de programmation.")).toEqual({ kind: "variants", count: 3, items: [] });
   });
 });
 

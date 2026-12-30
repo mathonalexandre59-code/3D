@@ -3,16 +3,26 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { parseEntries, type Entry } from "@/domain/assistant";
 import { programSchema } from "@/domain/program";
-import type { ProgramRevision, Project, RevisionInfo } from "@/domain/projects";
-import type { NewProject, NewRevision, ProjectRepository, SaveResult } from "./repository";
+import type {
+  NewRevision,
+  NewScenario,
+  ProgramRevision,
+  Project,
+  RevisionInfo,
+  SaveResult,
+  Scenario,
+} from "@/domain/projects";
+import type { NewProject, ProjectRepository } from "./repository";
 
+const SCENARIO_COLUMNS = `
+  id, name, is_main,
+  revision:program_revisions!scenarios_current_revision_fkey ( id, number, parent_id, summary, prompt, created_at, program )
+`;
 const COLUMNS = `
   id, name, city, brief, is_demo, created_at, updated_at,
   project_opens ( opened_at ),
-  scenarios!inner (
-    id, name, is_main,
-    revision:program_revisions!scenarios_current_revision_fkey ( id, number, parent_id, summary, prompt, created_at, program )
-  )
+  all_scenarios:scenarios ( id ),
+  main_scenario:scenarios!inner ( ${SCENARIO_COLUMNS} )
 `;
 
 const infoSchema = z.object({
@@ -46,6 +56,19 @@ function toSaveResult({ data, error }: { data: unknown; error: { code: string } 
   return { status: "saved", revision: toRevision(revisionSchema.parse(data)) };
 }
 
+const scenarioSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  is_main: z.boolean(),
+  revision: revisionSchema,
+});
+const toScenario = (row: z.infer<typeof scenarioSchema>): Scenario => ({
+  id: row.id,
+  name: row.name,
+  isMain: row.is_main,
+  revision: toRevision(row.revision),
+});
+
 /** On vérifie aussi ce qui SORT de la base : une donnée abîmée est détectée tout de suite. */
 const rowSchema = z.object({
   id: z.uuid(),
@@ -56,21 +79,12 @@ const rowSchema = z.object({
   created_at: z.string(),
   updated_at: z.string(),
   project_opens: z.array(z.object({ opened_at: z.string() })),
-  scenarios: z
-    .array(
-      z.object({
-        id: z.uuid(),
-        name: z.string(),
-        is_main: z.boolean(),
-        revision: revisionSchema,
-      }),
-    )
-    .length(1),
+  all_scenarios: z.array(z.object({ id: z.uuid() })),
+  main_scenario: z.array(scenarioSchema).length(1),
 });
 
 function toProject(row: unknown): Project {
   const r = rowSchema.parse(row);
-  const [scenario] = r.scenarios;
   return {
     id: r.id,
     name: r.name,
@@ -80,12 +94,8 @@ function toProject(row: unknown): Project {
     createdAt: r.created_at,
     updatedAt: r.updated_at,
     lastOpenedAt: r.project_opens[0]?.opened_at ?? null,
-    mainScenario: {
-      id: scenario.id,
-      name: scenario.name,
-      isMain: scenario.is_main,
-      revision: toRevision(scenario.revision),
-    },
+    mainScenario: toScenario(r.main_scenario[0]),
+    scenarioCount: r.all_scenarios.length,
   };
 }
 
@@ -100,7 +110,7 @@ export class SupabaseProjectRepository implements ProjectRepository {
   constructor(private readonly client: SupabaseClient) {}
 
   private select() {
-    return this.client.from("projects").select(COLUMNS).eq("scenarios.is_main", true);
+    return this.client.from("projects").select(COLUMNS).eq("main_scenario.is_main", true);
   }
 
   async list() {
@@ -135,6 +145,56 @@ export class SupabaseProjectRepository implements ProjectRepository {
     const { data, error } = await this.client.from("projects").delete().eq("id", id).select("id");
     if (error) throw error;
     return data.length === 1;
+  }
+
+  async scenarios(projectId: string) {
+    const { data, error } = await this.client
+      .from("scenarios")
+      .select(SCENARIO_COLUMNS)
+      .eq("project_id", projectId)
+      .not("current_revision_id", "is", null)
+      .order("created_at")
+      .order("id");
+    if (error) throw error;
+    return z.array(scenarioSchema).parse(data).map(toScenario);
+  }
+
+  async createScenarios(projectId: string, scenarios: NewScenario[]) {
+    const { error } = await this.client.rpc("create_scenarios", { p_project_id: projectId, p_scenarios: scenarios });
+    if (error?.code === "42501") return "forbidden";
+    if (error?.code === "PT422") return "limit";
+    if (error) throw error;
+    return "saved";
+  }
+
+  async renameScenario(projectId: string, scenarioId: string, name: string) {
+    const { data, error } = await this.client
+      .from("scenarios")
+      .update({ name })
+      .eq("id", scenarioId)
+      .eq("project_id", projectId)
+      .select("id");
+    if (error) throw error;
+    return data.length === 1;
+  }
+
+  async deleteScenario(projectId: string, scenarioId: string) {
+    const { data, error } = await this.client
+      .from("scenarios")
+      .delete()
+      .eq("id", scenarioId)
+      .eq("project_id", projectId)
+      .eq("is_main", false)
+      .select("id");
+    if (error) throw error;
+    return data.length === 1;
+  }
+
+  async setMainScenario(projectId: string, scenarioId: string) {
+    const { error } = await this.client.rpc("set_main_scenario", { p_project_id: projectId, p_scenario_id: scenarioId });
+    if (error?.code === "42501") return false;
+    if (error) throw error;
+    return true;
   }
 
   async addRevision(_projectId: string, scenarioId: string, input: NewRevision): Promise<SaveResult> {

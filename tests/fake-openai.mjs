@@ -28,6 +28,15 @@ const REPLIES = [
         preserveTotalUnits: true,
       },
     })],
+  [/plus familiales/, () =>
+    answer({
+      kind: "variants",
+      count: 2,
+      items: [
+        { title: "Grands logements", request: { operations: [{ action: "update_typology_distribution", changes: { ...zero, T2: -6, T4: 6 } }], preserveTotalUnits: true } },
+        { title: "Quelques T5", request: { operations: [{ action: "update_typology_distribution", changes: { ...zero, T2: -4, T5: 4 } }], preserveTotalUnits: true } },
+      ],
+    })],
   [/hors schéma/, () => answer({ kind: "change", request: { operations: [{ action: "tout_effacer" }] } })],
   [/crédit épuisé/, () => failure(429, "credit_balance_exhausted")],
   [/plafond atteint/, () => failure(429, "project_spend_limit_exceeded")],

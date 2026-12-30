@@ -11,6 +11,7 @@ import {
 import type { Interpretation } from "./interpretation";
 import { interpretHistory } from "./local-history";
 import { interpretQuestion } from "./local-questions";
+import { interpretScenario, mentionsScenario, type KnownScenario } from "./local-scenarios";
 import { normalize } from "./normalize";
 
 /**
@@ -20,14 +21,21 @@ import { normalize } from "./normalize";
  * S'il reste un seul mot inconnu, on renvoie `null` et l'IA prend le relais si elle
  * est connectée. On n'exécute jamais une demande à moitié comprise.
  */
-export function interpretLocally(text: string, program: Program): Interpretation | null {
-  const sentence = normalize(text);
+export function interpretLocally(
+  text: string,
+  program: Program,
+  scenarios: readonly KnownScenario[] = [],
+): Interpretation | null {
   const metrics = computeMetrics(program);
-  return (
+  const understand = (sentence: string) =>
     interpretChange(sentence, metrics) ??
     interpretHistory(sentence.replace(OPENING, "")) ??
-    interpretQuestion(sentence, metrics)
-  );
+    interpretQuestion(sentence, metrics);
+
+  const sentence = normalize(text);
+  return mentionsScenario(sentence)
+    ? interpretScenario(sentence.replace(OPENING, ""), metrics, scenarios, understand)
+    : understand(sentence);
 }
 
 // ─────────────────── Vocabulaire (texte déjà normalisé) ───────────────────

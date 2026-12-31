@@ -2,13 +2,14 @@
 
 import { useThree, type ThreeEvent } from "@react-three/fiber";
 import { memo, useLayoutEffect, useMemo } from "react";
-import type { BufferGeometry } from "three";
+import { FrontSide, type BufferGeometry, type Texture } from "three";
 import {
   fixtureArea,
   FURNITURE,
   outdoorDepth,
   placeDoors,
   spanOf,
+  thicknessOf,
   type Area,
   type Fixture,
   type Interior,
@@ -17,34 +18,36 @@ import {
   type Point,
   type Room,
   type Shell,
-  type Wall,
 } from "@/domain/interior";
 import { PAINT_COLORS } from "../colors";
 import type { Selection } from "../use-studio";
 import { FurnitureModel, type FurnitureModelProps } from "./furniture-model";
-import { boxesGeometry, edgeShadeGeometry, flatGeometry, panelsGeometry } from "./geometries";
+import { boxesGeometry, flatGeometry, panelsGeometry, withLight } from "./geometries";
+import { doorFrame, entranceParts, handleGeometry, windowParts } from "./joinery";
+import type { LitPlan, RoomLight } from "./light/use-light";
+import type { LightLayout, RoomCharts } from "./light/scene-of";
+import { LIT, LIT_BY_MAP } from "./lit";
 import {
   boxOn,
   CEILING,
   CUT,
-  DOOR_HEIGHT,
-  frameOf,
   innerWalls,
+  leafOf,
   OUTER,
-  outerArea,
   outerWalls,
-  passage,
   slabOf,
   stripOn,
-  wallPanels,
+  WALL_COLOR as WALL,
   type Box,
+  type Panel,
 } from "./structure";
-import { edgeShade, floorTexture, wallMap } from "./textures";
+import { floorLook, wallLook } from "./surfaces";
 
-const WALL = "#f4f3ef";
-const POCHE = "#25344b";
+/** Le dessus des murs coupés. */
+const POCHE = "#4b4e53";
 const SELECTED = "#1d5bbf";
-const FRAME = "#3a434e";
+const JOINERY = "#f3f2ee";
+const STEEL = { color: "#b9bbbd", roughness: 0.28, metalness: 0.95 };
 
 /** Un objet fabriqué à partir du plan, libéré dès qu'il est remplacé. */
 function useGeometry(make: () => BufferGeometry): BufferGeometry {
@@ -73,12 +76,13 @@ function Boxes({ boxes, color, roughness = 0.9, metalness = 0, ...rest }: {
   const geometry = useGeometry(useMemo(() => () => boxesGeometry(boxes), [boxes]));
   return (
     <mesh geometry={geometry} receiveShadow {...rest}>
-      <meshStandardMaterial color={color} roughness={roughness} metalness={metalness} />
+      {/* L'ombre part de la face éclairée : le soleil ne filtre pas dans les angles des murs. */}
+      <meshStandardMaterial color={color} roughness={roughness} metalness={metalness} shadowSide={FrontSide} {...LIT} />
     </mesh>
   );
 }
 
-/** Le dessus des murs coupés, foncé comme sur un plan d'architecte. */
+/** Le dessus des murs coupés, gris comme sur une maquette d'architecte. */
 function Caps({ boxes, color = POCHE }: { boxes: Box[]; color?: string }) {
   const areas = useMemo(
     () =>
@@ -97,173 +101,109 @@ function Caps({ boxes, color = POCHE }: { boxes: Box[]; color?: string }) {
 
 interface RoomModelProps {
   room: Room;
-  shell: Shell;
-  planWalls: Wall[];
-  doors: PlacedDoor[];
-  height: number;
+  panels: readonly Panel[];
+  charts: RoomCharts;
+  layout: LightLayout;
+  /** L'image de lumière, si elle correspond aux surfaces affichées. */
+  baked: Texture | null;
+  /** Vrai pour la maquette sans plafond. */
+  cut: boolean;
   onFloor: (event: ThreeEvent<MouseEvent>, room: Room) => void;
   onWall: (event: ThreeEvent<MouseEvent>, room: Room) => void;
 }
 
-const RoomModel = memo(function RoomModel({ room, shell, planWalls, doors, height, onFloor, onWall }: RoomModelProps) {
-  const inside = height === CEILING;
+const RoomModel = memo(function RoomModel({ room, panels, charts, layout, baked, cut, onFloor, onWall }: RoomModelProps) {
   /** Pièce d'eau : murs carrelés. */
   const wet = room.kind === "bathroom" || room.kind === "toilet";
-  const panels = useMemo(() => wallPanels(room, shell, planWalls, doors, height), [room, shell, planWalls, doors, height]);
-  const skirting = useMemo(() => panels.filter((p) => p.bottom === 0).map((p) => boxOn(stripOn(p, 0.014), 0, 0.075)), [panels]);
-  const floor = useGeometry(useMemo(() => () => flatGeometry(room.cells, 0), [room.cells]));
-  const walls = useGeometry(useMemo(() => () => panelsGeometry(panels), [panels]));
-  const floorShade = useGeometry(useMemo(() => () => edgeShadeGeometry(panels.filter((p) => p.bottom === 0), 0.004, 0.55, true), [panels]));
+  const skirting = useMemo(() => panels.filter((p) => p.bottom === 0).map((p) => boxOn(stripOn(p, 0.012), 0, 0.07)), [panels]);
+  const floor = useGeometry(useMemo(() => () => withLight(flatGeometry(room.cells, 0), charts.floor, layout), [room.cells, charts, layout]));
+  const walls = useGeometry(useMemo(() => () => withLight(panelsGeometry(panels), charts.walls, layout), [panels, charts, layout]));
+  // La matière est refaite quand la lumière plaquée apparaît ou disparaît.
+  const lit = { key: baked ? "image" : "grille", lightMap: baked, ...(baked ? LIT_BY_MAP : LIT) };
   return (
     <group>
       <mesh geometry={floor} receiveShadow onClick={(event) => onFloor(event, room)}>
-        <meshStandardMaterial map={floorTexture(room.floor)} roughness={room.floor === "carpet" ? 1 : 0.58} />
-      </mesh>
-      <mesh geometry={floorShade} renderOrder={1}>
-        <meshBasicMaterial map={edgeShade()} transparent depthWrite={false} />
+        <meshStandardMaterial {...lit} key={lit.key} {...floorLook(room.floor)} />
       </mesh>
       <mesh geometry={walls} receiveShadow onClick={(event) => onWall(event, room)}>
-        <meshStandardMaterial map={wallMap(wet)} color={PAINT_COLORS[room.paint]} roughness={wet ? 0.35 : 0.94} />
+        <meshStandardMaterial {...lit} key={lit.key} {...wallLook(wet)} color={PAINT_COLORS[room.paint]} />
       </mesh>
-      <Boxes boxes={skirting} color="#fbfaf7" roughness={0.6} />
-      {inside && <Ceiling room={room} panels={panels} />}
+      {!wet && <Boxes boxes={skirting} color="#f6f5f1" roughness={0.55} />}
+      {!cut && <Ceiling room={room} charts={charts} layout={layout} baked={baked} />}
     </group>
   );
 });
 
-function Ceiling({ room, panels }: { room: Room; panels: ReturnType<typeof wallPanels> }) {
-  const ceiling = useGeometry(useMemo(() => () => flatGeometry(room.cells, CEILING, false), [room.cells]));
-  const shade = useGeometry(useMemo(() => () => edgeShadeGeometry(panels.filter((p) => p.top === CEILING), CEILING - 0.004, 0.5, false), [panels]));
+function Ceiling({ room, charts, layout, baked }: Pick<RoomModelProps, "room" | "charts" | "layout" | "baked">) {
+  const ceiling = useGeometry(useMemo(() => () => withLight(flatGeometry(room.cells, CEILING, false), charts.ceiling, layout), [room.cells, charts, layout]));
   return (
-    <>
-      <mesh geometry={ceiling}>
-        <meshLambertMaterial color="#fdfcfa" />
-      </mesh>
-      <mesh geometry={shade} renderOrder={1}>
-        <meshBasicMaterial map={edgeShade()} transparent depthWrite={false} opacity={0.6} />
-      </mesh>
-    </>
+    <mesh geometry={ceiling}>
+      <meshStandardMaterial key={baked ? "image" : "grille"} color="#fbfaf8" roughness={0.95} lightMap={baked} {...(baked ? LIT_BY_MAP : LIT)} />
+    </mesh>
   );
 }
 
-/** Une porte ouverte à angle droit, comme sur le plan : elle n'arrête pas la visite. */
-function leafOf({ door, span, from, to }: PlacedDoor): Box | null {
-  const thick = 0.04;
-  if (door.kind === "opening") return null;
-  const place = (along: [number, number], across: [number, number]): Box =>
-    boxOn(
-      span.vertical
-        ? { x0: span.line + across[0], x1: span.line + across[1], y0: along[0], y1: along[1] }
-        : { x0: along[0], x1: along[1], y0: span.line + across[0], y1: span.line + across[1] },
-      0.01,
-      DOOR_HEIGHT - 0.04,
-    );
-  if (door.kind === "sliding") {
-    const slide = (door.hinge === "start" ? -1 : 1) * door.width * 0.94;
-    const near = 0.04 * door.swing;
-    return place([from + slide, to + slide], near > 0 ? [near, near + thick] : [near - thick, near]);
-  }
-  const pivot = door.hinge === "start" ? from + 0.045 : to - 0.045;
-  const along: [number, number] = door.hinge === "start" ? [pivot, pivot + thick] : [pivot - thick, pivot];
-  const reach = door.width - 0.07;
-  return place(along, door.swing === 1 ? [0.02, reach] : [-reach, -0.02]);
-}
-
-function handleOf({ door, span, from, to }: PlacedDoor): Box | null {
-  if (door.kind !== "hinged") return null;
-  const across = door.swing * (door.width - 0.15);
-  const along = door.hinge === "start" ? from + 0.065 : to - 0.065;
-  const [x, z] = span.vertical ? [span.line + across, along] : [along, span.line + across];
-  return { at: [x, 1.02, z], size: span.vertical ? [0.12, 0.022, 0.13] : [0.13, 0.022, 0.12] };
+/** Une petite pièce métallique, qui n'arrête ni la lumière ni les clics. */
+function Metal({ geometry }: { geometry: BufferGeometry | null }) {
+  useLayoutEffect(() => () => geometry?.dispose(), [geometry]);
+  return (
+    geometry && (
+      <mesh geometry={geometry}>
+        <meshStandardMaterial {...STEEL} {...LIT} />
+      </mesh>
+    )
+  );
 }
 
 const DoorModel = memo(function DoorModel({ placed, cut, selected, onPick }: { placed: PlacedDoor; cut: boolean; selected: boolean; onPick: (event: ThreeEvent<MouseEvent>, id: string) => void }) {
   const frame = useMemo(() => {
-    const area = passage(placed, 0.05);
-    const boxes = frameOf(area, placed.span.vertical ? "y" : "x", 0, DOOR_HEIGHT, 0.045, false);
-    return cut ? boxes.slice(0, 2).map((b): Box => ({ at: [b.at[0], CUT / 2, b.at[2]], size: [b.size[0], CUT, b.size[2]] })) : boxes;
+    const boxes = doorFrame(placed, thicknessOf(placed.wall));
+    // Dans la maquette coupée, la porte l'est aussi.
+    return cut ? boxes.filter((b) => b.size[1] > CUT).map((b): Box => ({ at: [b.at[0], CUT / 2, b.at[2]], size: [b.size[0], CUT, b.size[2]] })) : boxes;
   }, [placed, cut]);
   const leaf = useMemo(() => {
     const box = leafOf(placed);
     if (!box) return [];
-    // Dans la maquette coupée, la porte l'est aussi.
     return [cut ? ({ at: [box.at[0], CUT / 2, box.at[2]], size: [box.size[0], CUT - 0.01, box.size[2]] } satisfies Box) : box];
   }, [placed, cut]);
-  const handle = useMemo(() => [handleOf(placed)].filter((b) => b !== null), [placed]);
+  const handle = useMemo(() => handleGeometry(placed), [placed]);
   const pick = (event: ThreeEvent<MouseEvent>) => onPick(event, placed.door.id);
   return (
     <group>
-      {placed.door.kind !== "opening" && <Boxes boxes={frame} color={selected ? SELECTED : "#f7f6f2"} roughness={0.5} onClick={pick} castShadow />}
-      <Boxes boxes={leaf} color={selected ? "#6f9be0" : "#ece8df"} roughness={0.5} onClick={pick} castShadow />
-      <Boxes boxes={handle} color="#8b9096" roughness={0.3} metalness={0.8} />
+      {placed.door.kind !== "opening" && <Boxes boxes={frame} color={selected ? SELECTED : JOINERY} roughness={0.45} onClick={pick} castShadow />}
+      <Boxes boxes={leaf} color={selected ? "#6f9be0" : JOINERY} roughness={0.42} onClick={pick} castShadow />
+      <Metal geometry={handle} />
     </group>
   );
 });
 
-/** Fenêtres : châssis, meneau central et vitrage. */
-const Windows = memo(function Windows({ shell, height }: { shell: Shell; height: number }) {
-  const { frames, panes, sills, entrance } = useMemo(() => {
-    const windows = shell.openings.filter((o) => o.kind !== "entrance" && o.bottom < height);
-    const middle = (o: Shell["openings"][number]): Area => {
-      const a = outerArea(shell, o);
-      const deep = 0.035;
-      return o.side === "front" || o.side === "back"
-        ? { ...a, y0: (a.y0 + a.y1) / 2 - deep, y1: (a.y0 + a.y1) / 2 + deep }
-        : { ...a, x0: (a.x0 + a.x1) / 2 - deep, x1: (a.x0 + a.x1) / 2 + deep };
-    };
-    const along = (o: Shell["openings"][number]) => (o.side === "front" || o.side === "back" ? ("x" as const) : ("y" as const));
-    const door = shell.openings.find((e) => e.kind === "entrance");
-    const top = Math.min(DOOR_HEIGHT, height);
+/** Fenêtres et porte palière. */
+const Openings = memo(function Openings({ shell, height }: { shell: Shell; height: number }) {
+  const { frames, panes, sills, handles, door } = useMemo(() => {
+    const windows = shell.openings.filter((o) => o.kind !== "entrance" && o.bottom < height).map((o) => windowParts(shell, o, height));
+    const entrance = shell.openings.find((o) => o.kind === "entrance");
     return {
-      frames: windows.flatMap((o) => {
-        const area = middle(o);
-        const high = Math.min(o.bottom + o.height, height);
-        const parts = frameOf(area, along(o), o.bottom, high, 0.05, true);
-        const count = Math.max(1, Math.round(o.width / 0.95));
-        for (let i = 1; i < count; i++) {
-          const at = o.at - o.width / 2 + (i * o.width) / count;
-          parts.push(boxOn(along(o) === "x" ? { ...area, x0: at - 0.035, x1: at + 0.035 } : { ...area, y0: at - 0.035, y1: at + 0.035 }, o.bottom, high));
-        }
-        // Coupée, la fenêtre n'a pas de traverse haute.
-        return high < o.bottom + o.height ? parts.filter((p) => !(p.at[1] > high - 0.03 && p.size[1] < 0.06)) : parts;
-      }),
-      panes: windows.map((o) => {
-        const a = middle(o);
-        const thin = along(o) === "x" ? { ...a, y0: a.y0 + 0.03, y1: a.y1 - 0.03 } : { ...a, x0: a.x0 + 0.03, x1: a.x1 - 0.03 };
-        return boxOn(thin, o.bottom, Math.min(o.bottom + o.height, height));
-      }),
-      sills: windows.filter((o) => o.bottom > 0.2).map((o) => {
-        const a = outerArea(shell, o, 0.03);
-        const out = 0.04;
-        const area = { front: { ...a, y1: a.y1 + out }, back: { ...a, y0: a.y0 - out }, left: { ...a, x1: a.x1 + out }, right: { ...a, x0: a.x0 - out } }[o.side];
-        return boxOn(area, o.bottom - 0.02, o.bottom + 0.012);
-      }),
-      entrance: door ? [boxOn(entranceLeaf(shell, door), 0, top)] : [],
+      frames: windows.flatMap((w) => w.frame),
+      panes: windows.flatMap((w) => w.glass),
+      sills: windows.flatMap((w) => w.sills),
+      handles: windows.flatMap((w) => w.handles),
+      door: entrance && entranceParts(shell, entrance, height),
     };
   }, [shell, height]);
   const glass = useGeometry(useMemo(() => () => boxesGeometry(panes), [panes]));
   return (
     <group>
-      <Boxes boxes={frames} color={FRAME} roughness={0.45} metalness={0.3} castShadow />
-      <Boxes boxes={sills} color="#f8f7f3" roughness={0.5} />
-      <Boxes boxes={entrance} color="#51617a" roughness={0.55} castShadow />
+      <Boxes boxes={frames} color={JOINERY} roughness={0.4} castShadow />
+      <Boxes boxes={sills} color={JOINERY} roughness={0.4} />
+      <Boxes boxes={handles} {...STEEL} />
+      {door && <Boxes boxes={door.leaf} color="#5b5650" roughness={0.5} castShadow />}
+      {door && <Metal geometry={door.handle} />}
       <mesh geometry={glass} renderOrder={2}>
-        <meshStandardMaterial color="#d8ebf5" transparent opacity={0.14} roughness={0.02} metalness={0.1} depthWrite={false} />
+        <meshStandardMaterial color="#eef6f6" transparent opacity={0.06} roughness={0.02} depthWrite={false} {...LIT} />
       </mesh>
     </group>
   );
 });
-
-/** La porte palière, fermée, au milieu de l'épaisseur du mur. */
-function entranceLeaf(shell: Shell, o: Shell["openings"][number]): Area {
-  const a = outerArea(shell, o);
-  return {
-    front: { ...a, y0: a.y1 - 0.13, y1: a.y1 - 0.07 },
-    back: { ...a, y0: a.y0 + 0.07, y1: a.y0 + 0.13 },
-    left: { ...a, x0: a.x1 - 0.13, x1: a.x1 - 0.07 },
-    right: { ...a, x0: a.x0 + 0.07, x1: a.x0 + 0.13 },
-  }[o.side];
-}
 
 /** Le balcon ou la terrasse, avec son garde-corps vitré. */
 const Outdoor = memo(function Outdoor({ shell }: { shell: Shell }) {
@@ -289,10 +229,10 @@ const Outdoor = memo(function Outdoor({ shell }: { shell: Shell }) {
   const glass = useGeometry(useMemo(() => () => boxesGeometry(panes), [panes]));
   return (
     <group>
-      <Boxes boxes={slab} color={shell.outdoor.kind === "terrace" ? "#cbb79c" : "#d9dcdf"} />
-      <Boxes boxes={rail} color={FRAME} roughness={0.4} metalness={0.4} />
+      <Boxes boxes={slab} color={shell.outdoor.kind === "terrace" ? "#b7a78f" : "#c9c8c4"} />
+      <Boxes boxes={rail} color="#4c4e52" roughness={0.4} metalness={0.6} />
       <mesh geometry={glass} renderOrder={2}>
-        <meshStandardMaterial color="#cfe2ea" transparent opacity={0.22} roughness={0.05} depthWrite={false} />
+        <meshStandardMaterial color="#cfe2ea" transparent opacity={0.22} roughness={0.05} depthWrite={false} {...LIT} />
       </mesh>
     </group>
   );
@@ -310,11 +250,11 @@ function InnerWall({ id, boxes, cut, selected, onPick }: { id: string; boxes: Bo
 /** Un poteau en béton, ou le coffrage d'une gaine, du sol au plafond. */
 const FixtureModel = memo(function FixtureModel({ fixture, height, selected, onPick }: { fixture: Fixture; height: number; selected: boolean; onPick: (event: ThreeEvent<MouseEvent>, id: string) => void }) {
   const boxes = useMemo(() => [boxOn(fixtureArea(fixture), 0, height)], [fixture, height]);
-  const color = fixture.kind === "column" ? "#b9bdc1" : "#e6e9ed";
+  const color = fixture.kind === "column" ? "#bdbab4" : "#e8e6e1";
   return (
     <group onClick={(event) => onPick(event, fixture.id)}>
       <Boxes boxes={boxes} color={selected ? "#a9c6f3" : color} castShadow />
-      {height === CUT && <Caps boxes={boxes} color={selected ? SELECTED : fixture.kind === "column" ? POCHE : "#8fa0b6"} />}
+      {height === CUT && <Caps boxes={boxes} color={selected ? SELECTED : fixture.kind === "column" ? POCHE : "#9a9c9f"} />}
     </group>
   );
 });
@@ -324,6 +264,8 @@ export interface ApartmentProps {
   plan: Interior;
   rooms: Room[];
   selection: Selection | null;
+  lit: LitPlan;
+  light: RoomLight | null;
   /** Vrai pour la maquette coupée, faux pour la visite. */
   cut: boolean;
   onFloor: (event: ThreeEvent<MouseEvent>, room: Room) => void;
@@ -332,7 +274,7 @@ export interface ApartmentProps {
 }
 
 /** Le logement complet : murs, sols, portes, fenêtres et meubles. */
-export function Apartment({ shell, plan, rooms, selection, cut, onFloor, onSelect, onPress }: ApartmentProps) {
+export function Apartment({ shell, plan, rooms, selection, lit, light, cut, onFloor, onSelect, onPress }: ApartmentProps) {
   const height = cut ? CUT : CEILING;
   const { walls, doors: planDoors, items, fixtures } = plan;
   const doors = useMemo(() => placeDoors({ walls, doors: planDoors }), [walls, planDoors]);
@@ -378,7 +320,7 @@ export function Apartment({ shell, plan, rooms, selection, cut, onFloor, onSelec
   return (
     <group>
       <Boxes boxes={outer} color={WALL} castShadow />
-      <Boxes boxes={base} color="#c9d1db" castShadow />
+      <Boxes boxes={base} color="#d9d7d2" castShadow />
       {cut ? <Caps boxes={outer} /> : <Boxes boxes={roof} color={WALL} castShadow />}
       {inner.map(({ id, boxes }) => (
         <InnerWall key={id} id={id} boxes={boxes} cut={cut} selected={selection?.type === "wall" && selection.id === id} onPick={handlers.wall} />
@@ -387,10 +329,11 @@ export function Apartment({ shell, plan, rooms, selection, cut, onFloor, onSelec
         <RoomModel
           key={room.id}
           room={room}
-          shell={shell}
-          planWalls={walls}
-          doors={doors}
-          height={height}
+          panels={lit.panels.get(room.id)!}
+          charts={lit.layout.rooms.get(room.id)!}
+          layout={lit.layout}
+          baked={light && light.layoutKey === lit.layout.key ? light.map : null}
+          cut={cut}
           onFloor={onFloor}
           onWall={handlers.paint}
         />
@@ -401,7 +344,7 @@ export function Apartment({ shell, plan, rooms, selection, cut, onFloor, onSelec
       {fixtures.map((fixture) => (
         <FixtureModel key={fixture.id} fixture={fixture} height={height} selected={selection?.type === "fixture" && selection.id === fixture.id} onPick={handlers.fixture} />
       ))}
-      <Windows shell={shell} height={height} />
+      <Openings shell={shell} height={height} />
       {shell.outdoor.kind !== "none" && <Outdoor shell={shell} />}
       {items.map((item) => (
         <FurnitureModel

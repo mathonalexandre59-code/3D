@@ -173,6 +173,11 @@ button.lp-phrase:hover {
   max-width: 100%;
   margin-inline: auto;
 }
+/* L'ombre du logement s'éteint avant le bord du cadre, au lieu d'y être coupée. */
+.lp-sheet-model {
+  mask-image: linear-gradient(to left, transparent, #000 3.2%), linear-gradient(to top, transparent, #000 8%);
+  mask-composite: intersect;
+}
 .lp-sheet-plan {
   clip-path: inset(0 calc(100% - var(--split)) 0 0);
 }

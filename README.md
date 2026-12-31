@@ -15,7 +15,8 @@ texte ou un PDF. Elles gardent leur source et encadrent toutes les modifications
 obligatoire est refusée. L'étude de faisabilité cherche ce qu'un terrain peut accueillir et compare plusieurs implantations en 3D.
 Elle contrôle les règles données par l'utilisateur ; elle ne connaît aucun PLU.
 On entre aussi dans chaque logement : on déplace les cloisons, on place des portes et des meubles, on choisit les sols et
-les couleurs, puis on visite à hauteur d'œil. Ces plans intérieurs sont indicatifs.
+les couleurs, puis on visite à hauteur d'œil, dans des pièces à la lumière et aux matières réalistes. Ces plans intérieurs
+sont indicatifs.
 « Transforme ce T2 en T3 » ou « Optimise cet appartement » donne plusieurs plans, avec leurs avantages et leurs
 inconvénients mesurés, à comparer avant et après, en 2D et en 3D. Un moteur de règles réglables signale ce qui bloque et
 ce qui est à vérifier. Il aide à concevoir ; il ne vaut jamais conformité à la réglementation.
@@ -51,6 +52,9 @@ Les fichiers de `data/market` sont préparés à partir des publications officie
 [parc social](https://www.statistiques.developpement-durable.gouv.fr/54-millions-de-logements-locatifs-sociaux-en-france-au-1er-janvier-2025)
 (SDES, RPLS) et [ménages](https://www.insee.fr/fr/statistiques/9006167) (Insee). Pour les mettre à jour :
 `node scripts/build-market-data.mjs <dossier de travail>`, puis corriger les dates dans `src/domain/market/sources.ts`.
+
+Les meubles et les matières des logements (`public/interior`) sont fabriqués par le projet : aucun modèle ni aucune photo
+de tiers. Pour les refaire : `node scripts/build-furniture.mjs` (l'en-tête du fichier dit quoi installer).
 
 ## Vérifier que tout fonctionne
 

@@ -32,6 +32,8 @@ export const CEILING = WALL_HEIGHT;
 /** Hauteur à laquelle la maquette est coupée, pour voir à l'intérieur. */
 export const CUT = 1.35;
 export const DOOR_HEIGHT = 2.1;
+/** Teinte des murs non peints. */
+export const WALL_COLOR = "#f4f3ef";
 /** Épaisseur des murs extérieurs et mitoyens. */
 export const OUTER = 0.22;
 
@@ -172,4 +174,27 @@ export function frameOf(area: Area, along: "x" | "y", bottom: number, top: numbe
   const frame = [part(a, a + thick, bottom, top), part(b - thick, b, bottom, top), part(a, b, top - thick, top)];
   if (sill) frame.push(part(a, b, bottom, bottom + thick));
   return frame;
+}
+
+/** Une porte ouverte à angle droit, comme sur le plan : elle n'arrête pas la visite. */
+export function leafOf({ door, span, from, to }: PlacedDoor): Box | null {
+  const thick = 0.04;
+  if (door.kind === "opening") return null;
+  const place = (along: [number, number], across: [number, number]): Box =>
+    boxOn(
+      span.vertical
+        ? { x0: span.line + across[0], x1: span.line + across[1], y0: along[0], y1: along[1] }
+        : { x0: along[0], x1: along[1], y0: span.line + across[0], y1: span.line + across[1] },
+      0.01,
+      DOOR_HEIGHT - 0.04,
+    );
+  if (door.kind === "sliding") {
+    const slide = (door.hinge === "start" ? -1 : 1) * door.width * 0.94;
+    const near = 0.04 * door.swing;
+    return place([from + slide, to + slide], near > 0 ? [near, near + thick] : [near - thick, near]);
+  }
+  const pivot = door.hinge === "start" ? from + 0.045 : to - 0.045;
+  const along: [number, number] = door.hinge === "start" ? [pivot, pivot + thick] : [pivot - thick, pivot];
+  const reach = door.width - 0.07;
+  return place(along, door.swing === 1 ? [0.02, reach] : [-reach, -0.02]);
 }

@@ -47,7 +47,7 @@ import { formatArea } from "@/domain/program";
 import { AnalysisTab } from "../design/analysis-tab";
 import { VariantsTab } from "../design/variants-tab";
 import { Action } from "./action";
-import { FLOOR_COLORS, PAINT_COLORS, ROOM_TINTS } from "./colors";
+import { FLOOR_COLORS, PAINT_COLORS } from "./colors";
 import { FurnitureIcon } from "./furniture-symbol";
 import { DRAG_TYPE, meters } from "./plan-editor";
 import type { OpenStudio, Selection, StudioTab } from "./use-studio";
@@ -628,7 +628,6 @@ function RoomList({ studio, similarCount, onReset, onApplyToSimilar, onReviseSur
                 onClick={() => select({ type: "room", id: room.id })}
                 className="flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left text-sm hover:bg-canvas aria-pressed:bg-tint"
               >
-                <span className="size-3 rounded-[3px] border border-ink/15" style={{ background: ROOM_TINTS[room.kind] }} aria-hidden />
                 <span className="min-w-0 flex-1 truncate font-medium">{room.name}</span>
                 <span className="text-ink-soft tabular-nums">{formatArea(Math.round(room.area * 10) / 10)}</span>
               </button>

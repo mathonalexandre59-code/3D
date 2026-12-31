@@ -1,9 +1,9 @@
 import { FURNITURE, type FurnitureType } from "@/domain/interior";
 
-const LINE = "#51617a";
-const line = { stroke: LINE, strokeWidth: 0.014, fill: "none", strokeLinejoin: "round" as const, strokeLinecap: "round" as const };
+const LINE = "#7c8796";
+const line = { stroke: LINE, strokeWidth: 0.013, fill: "none", strokeLinejoin: "round" as const, strokeLinecap: "round" as const };
 const body = { ...line, fill: "#ffffff" };
-const soft = { ...line, fill: "#eef2f7" };
+const soft = { ...line, fill: "#f5f6f8" };
 
 /** Rectangle donné par son coin haut gauche, en mètres. */
 const Box = ({ x, y, w, h, r = 0.02, style = body }: { x: number; y: number; w: number; h: number; r?: number; style?: object }) => (
@@ -108,8 +108,8 @@ export function FurnitureSymbol({ type }: { type: FurnitureType }) {
     case "rug":
       return (
         <>
-          <rect x={-w / 2} y={-d / 2} width={w} height={d} rx={0.03} fill="#d9e2ee" stroke="#a9b8cc" strokeWidth={0.014} />
-          <rect x={-w / 2 + 0.12} y={-d / 2 + 0.12} width={w - 0.24} height={d - 0.24} fill="none" stroke="#a9b8cc" strokeWidth={0.014} />
+          <rect x={-w / 2} y={-d / 2} width={w} height={d} rx={0.03} fill="#ffffff" fillOpacity={0.55} stroke="#c3c9d2" strokeWidth={0.014} />
+          <rect x={-w / 2 + 0.12} y={-d / 2 + 0.12} width={w - 0.24} height={d - 0.24} fill="none" stroke="#c3c9d2" strokeWidth={0.014} />
         </>
       );
     case "bookshelf":
@@ -124,15 +124,15 @@ export function FurnitureSymbol({ type }: { type: FurnitureType }) {
       return (
         <>
           {[0, 60, 120, 180, 240, 300].map((a) => (
-            <ellipse key={a} cx={0} cy={-0.13} rx={0.07} ry={0.12} transform={`rotate(${a})`} {...line} fill="#dcead9" stroke="#5b7f62" />
+            <ellipse key={a} cx={0} cy={-0.13} rx={0.07} ry={0.12} transform={`rotate(${a})`} {...line} fill="#ffffff" />
           ))}
-          <circle r={0.06} {...line} fill="#ffffff" stroke="#5b7f62" />
+          <circle r={0.06} {...line} fill="#ffffff" />
         </>
       );
     case "lamp":
       return (
         <>
-          <circle r={w / 2} {...line} fill="#fff6d8" />
+          <circle r={w / 2} {...line} fill="#ffffff" />
           <circle r={0.05} {...line} />
         </>
       );
@@ -182,7 +182,7 @@ export function FurnitureSymbol({ type }: { type: FurnitureType }) {
       return (
         <>
           <Box x={-w / 2} y={-d / 2} w={w} h={d} />
-          <circle r={0.1} {...line} fill="#fff6d8" />
+          <circle r={0.1} {...line} fill="#ffffff" />
         </>
       );
     case "wardrobe":

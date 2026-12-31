@@ -5,7 +5,7 @@ import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
 import { clsx } from "clsx";
 import { Minus, PanelTop, Plus, Rotate3d, X, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useMemo, useRef, useState, type Ref, type RefObject } from "react";
-import { NeutralToneMapping, Plane, Raycaster, Vector2, Vector3, type PerspectiveCamera as Camera } from "three";
+import { CustomToneMapping, Plane, Raycaster, Vector2, Vector3, type PerspectiveCamera as Camera } from "three";
 import { moveItem, roomAt, viewpointOf, type Interior, type Item, type Point, type Room, type Shell, type Viewpoint } from "@/domain/interior";
 import { formatArea } from "@/domain/program";
 import { fitDistance } from "../viewer3d/geometry";
@@ -13,6 +13,8 @@ import { LabelLayer, LabelProjector, type Label } from "../viewer3d/labels";
 import { Envelope, Fixtures, OUTER, RoomFloor, Walls } from "./plan-drawing";
 import { AMBIENCE_IDS, AMBIENCES, type Ambience } from "./scene/ambiences";
 import { Apartment, isClick, planPoint } from "./scene/apartment";
+import { useFurnitureLoaded } from "./scene/furniture-models";
+import { useLight, useLitPlan } from "./scene/light/use-light";
 import { Setting } from "./scene/setting";
 import { CUT } from "./scene/structure";
 import { WalkRig, type CameraPose, type WalkHandle } from "./scene/walk-rig";
@@ -121,6 +123,16 @@ function useFurnitureDrag(studio: OpenStudio, enabled: boolean) {
   return { start, dragging };
 }
 
+/** Vrai quand la scène mérite d'être montrée ; au bout de quelques secondes, elle l'est dans tous les cas. */
+function useReady(complete: boolean): boolean {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setShown(true), complete ? 0 : 4000);
+    return () => window.clearTimeout(timer);
+  }, [complete]);
+  return shown;
+}
+
 /** La maquette 3D d'un logement et sa visite à pied. */
 export default function InteriorView({ studio, mode }: { studio: OpenStudio; mode: "model" | "walk" }) {
   const { shell, plan, rooms, selection, select } = studio;
@@ -138,6 +150,10 @@ export default function InteriorView({ studio, mode }: { studio: OpenStudio; mod
   const entered = useRef<Point | null>(null);
   const container = useRef<HTMLDivElement>(null);
   const labelElements = useRef(new Map<string, HTMLElement>());
+  const lit = useLitPlan(shell, plan, rooms, !inside);
+  const light = useLight(shell, studio.settled, rooms, lit, ambience, !inside);
+  const current = rooms.find((r) => r.id === roomId);
+  const ready = useReady(useFurnitureLoaded() && light !== null);
   const drag = useFurnitureDrag(studio, !walking && !studio.readOnly);
 
   // Le sol garde sa couleur : c'est l'étiquette qui montre la pièce choisie.
@@ -193,7 +209,6 @@ export default function InteriorView({ studio, mode }: { studio: OpenStudio; mod
   useEffect(() => {
     if (goal) visitGoal(goal.roomId);
   }, [goal]);
-  const current = rooms.find((r) => r.id === roomId);
   // Au-dessus de la barre d'enregistrement, quelle que soit sa hauteur (`reserveSpace`).
   const raised = "bottom-[calc(0.75rem+var(--save-bar,0px))]";
 
@@ -203,18 +218,20 @@ export default function InteriorView({ studio, mode }: { studio: OpenStudio; mod
         shadows="percentage"
         frameloop="demand"
         dpr={[1, 2]}
-        gl={{ toneMapping: NeutralToneMapping }}
+        gl={{ toneMapping: CustomToneMapping }}
         onPointerMissed={(event) => !walking && event.type === "click" && select(null)}
         role="img"
         aria-label={walking ? `Visite du logement ${shell.label}` : `Maquette 3D du logement ${shell.label}`}
-        className="touch-none"
+        className={clsx("touch-none transition-opacity duration-500 motion-reduce:transition-none", !ready && "opacity-0")}
       >
-        <Setting shell={shell} rooms={rooms} items={plan.items} ambience={ambience} outside={inside} />
+        <Setting shell={shell} rooms={rooms} items={plan.items} ambience={ambience} light={light} room={current} outside={inside} />
         <Apartment
           shell={shell}
           plan={plan}
           rooms={rooms}
           selection={selection}
+          lit={lit}
+          light={light}
           cut={!inside}
           onFloor={onFloor}
           onSelect={select}
@@ -228,6 +245,11 @@ export default function InteriorView({ studio, mode }: { studio: OpenStudio; mod
         <LabelProjector labels={labels} elements={labelElements} />
       </Canvas>
       <LabelLayer labels={labels} elements={labelElements} />
+      {!ready && (
+        <p role="status" className="pointer-events-none absolute inset-0 grid place-items-center text-sm text-ink-muted">
+          Préparation du logement…
+        </p>
+      )}
 
       <div role="group" aria-label="Ambiance" className={clsx(floating, "absolute right-3 z-10 flex p-1", raised)}>
         {AMBIENCE_IDS.map((id) => (

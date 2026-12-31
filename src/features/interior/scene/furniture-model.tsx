@@ -4,8 +4,9 @@ import { useThree, type ThreeEvent } from "@react-three/fiber";
 import { memo, useEffect, useMemo } from "react";
 import { BoxGeometry, EdgesGeometry, type BufferGeometry } from "three";
 import { FURNITURE, type FurnitureType, type Item } from "@/domain/interior";
+import { lookOf } from "./finishes";
 import { finishMaterial, furnitureGeometry } from "./furniture-geometry";
-import { softShadow } from "./textures";
+import { useFurnitureShape } from "./furniture-models";
 
 /** Un contour bleu autour du meuble choisi. */
 function Outline({ type }: { type: FurnitureType }) {
@@ -35,7 +36,15 @@ export interface FurnitureModelProps {
 
 export const FurnitureModel = memo(function FurnitureModel({ item, selected, cut, onPress, onPick }: FurnitureModelProps) {
   const invalidate = useThree((s) => s.invalidate);
-  const { width, depth, flat } = FURNITURE[item.type];
+  const { flat } = FURNITURE[item.type];
+  const shape = useFurnitureShape(item.type);
+  const pieces = useMemo(
+    () =>
+      shape
+        ? [...shape.placed, ...(cut ? [] : shape.hung)].map(([finish, geometry]) => [finish, geometry, lookOf(finish)] as const)
+        : furnitureGeometry(item.type, cut ? "cut" : "full").map(([finish, geometry]) => [finish, geometry, finishMaterial(finish, true)] as const),
+    [shape, item.type, cut],
+  );
   return (
     <group
       position={[item.x, 0, item.y]}
@@ -45,21 +54,9 @@ export const FurnitureModel = memo(function FurnitureModel({ item, selected, cut
       onPointerDown={(event) => onPress(event, item)}
       onClick={(event) => onPick(event, item)}
     >
-      {furnitureGeometry(item.type, cut ? "cut" : "full").map(([finish, geometry]) => (
-        <mesh
-          key={finish}
-          geometry={geometry}
-          material={finishMaterial(finish)}
-          castShadow={!flat && finish !== "glass"}
-          receiveShadow
-        />
+      {pieces.map(([finish, geometry, material], i) => (
+        <mesh key={`${finish}-${i}`} geometry={geometry} material={material} castShadow={!flat && finish !== "glass"} receiveShadow />
       ))}
-      {!flat && (
-        <mesh rotation-x={-Math.PI / 2} position-y={0.008} scale={[width * 1.52 + 0.16, depth * 1.52 + 0.16, 1]} renderOrder={1}>
-          <planeGeometry />
-          <meshBasicMaterial map={softShadow()} transparent depthWrite={false} />
-        </mesh>
-      )}
       {selected && <Outline type={item.type} />}
     </group>
   );

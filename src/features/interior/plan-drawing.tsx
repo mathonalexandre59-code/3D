@@ -21,21 +21,23 @@ import {
   type Span,
 } from "@/domain/interior";
 import { FurnitureSymbol } from "./furniture-symbol";
-import { ROOM_TINTS } from "./colors";
+import { PLAN_FLOORS } from "./colors";
 
 /** Épaisseur dessinée des murs extérieurs et mitoyens, en mètres. */
 export const OUTER = 0.22;
-const INK = "#16263d";
+const INK = "#1b2738";
+/** Portes et débattements : plus légers que les murs, plus présents que le mobilier. */
+const LEAF = "#5d6878";
 
 export const rect = (a: Area) => ({ x: a.x0, y: a.y0, width: a.x1 - a.x0, height: a.y1 - a.y0 });
 
 /** Motifs discrets : un sol en carrelage ou en parquet se reconnaît sur le plan. */
 export function FloorPatterns({ id }: { id: string }) {
-  const stroke = { stroke: "#0e1b2e", strokeOpacity: 0.09, strokeWidth: 0.01, fill: "none" };
+  const stroke = { stroke: "#0e1b2e", strokeOpacity: 0.11, strokeWidth: 0.008, fill: "none" };
   const patterns: Record<Exclude<FloorFinish, "carpet">, { size: [number, number]; d: string }> = {
-    oak: { size: [1.2, 0.36], d: "M0 0H1.2M0 .18H1.2M.4 0V.18M1 .18V.36" },
-    walnut: { size: [1.2, 0.24], d: "M0 0H1.2M0 .12H1.2M.4 0V.12M1 .12V.24" },
-    tile: { size: [0.4, 0.4], d: "M0 0H.4M0 0V.4" },
+    oak: { size: [1.6, 0.4], d: "M0 0H1.6M0 .2H1.6M.5 0V.2M1.3 .2V.4" },
+    walnut: { size: [1.6, 0.3], d: "M0 0H1.6M0 .15H1.6M.5 0V.15M1.3 .15V.3" },
+    tile: { size: [0.45, 0.45], d: "M0 0H.45M0 0V.45" },
     stone: { size: [0.8, 0.8], d: "M0 0H.8M0 .4H.8M0 0V.4M.4 .4V.8" },
   };
   return (
@@ -55,7 +57,7 @@ export const RoomFloor = memo(function RoomFloor({ room, patternId, selected = f
       {room.cells.map((c, i) => (
         <g key={i}>
           {/* Un léger débord évite les traits blancs entre deux rectangles voisins. */}
-          <rect {...rect({ x0: c.x0 - 0.005, y0: c.y0 - 0.005, x1: c.x1 + 0.005, y1: c.y1 + 0.005 })} fill={selected ? "#cfe0fb" : ROOM_TINTS[room.kind]} />
+          <rect {...rect({ x0: c.x0 - 0.005, y0: c.y0 - 0.005, x1: c.x1 + 0.005, y1: c.y1 + 0.005 })} fill={selected ? "#dce8fb" : PLAN_FLOORS[room.floor]} />
           {patternId && room.floor !== "carpet" && <rect {...rect(c)} fill={`url(#${patternId}-${room.floor})`} />}
         </g>
       ))}
@@ -84,7 +86,7 @@ export const Furniture = memo(function Furniture({ items }: { items: readonly It
 export function DoorLeaf({ placed: { door, span, from, to } }: { placed: PlacedDoor }) {
   const { kind, hinge, swing, width } = door;
   const point = (along: number, across: number) => (span.vertical ? `${span.line + across} ${along}` : `${along} ${span.line + across}`);
-  const style = { stroke: "#51617a", strokeWidth: 0.02, fill: "none" };
+  const style = { stroke: LEAF, strokeWidth: 0.02, fill: "none" };
   if (kind === "opening") return <path d={`M${point(from, 0)} L${point(to, 0)}`} {...style} strokeDasharray="0.06 0.08" strokeWidth={0.014} />;
   if (kind === "sliding") {
     const slide = hinge === "start" ? -1 : 1;
@@ -141,11 +143,13 @@ export const Envelope = memo(function Envelope({ shell }: { shell: Shell }) {
         const area = openingArea(shell, o);
         const horizontal = isAcross(o.side);
         const middle = horizontal ? (area.y0 + area.y1) / 2 : (area.x0 + area.x1) / 2;
+        // Le vitrage : deux traits fins, comme sur un plan d'architecte.
+        const panes = [middle - 0.025, middle + 0.025];
         if (o.kind === "entrance") return <rect key={i} {...rect(area)} fill="#ffffff" />;
         return (
           <g key={i}>
-            <rect {...rect(area)} fill="#ffffff" stroke={INK} strokeWidth={0.02} />
-            <path d={horizontal ? `M${area.x0} ${middle} H${area.x1}` : `M${middle} ${area.y0} V${area.y1}`} stroke="#4f9be0" strokeWidth={0.06} />
+            <rect {...rect(area)} fill="#ffffff" stroke={INK} strokeWidth={0.016} />
+            <path d={panes.map((at) => (horizontal ? `M${area.x0} ${at} H${area.x1}` : `M${at} ${area.y0} V${area.y1}`)).join(" ")} stroke={INK} strokeWidth={0.014} />
           </g>
         );
       })}
@@ -166,7 +170,7 @@ export function EntranceLeaf({ shell }: { shell: Shell }) {
     left: `M${line} ${a} H${line + r} A${r} ${r} 0 0 1 ${line} ${b}`,
     right: `M${line} ${a} H${line - r} A${r} ${r} 0 0 0 ${line} ${b}`,
   }[o.side];
-  return <path d={d} stroke="#51617a" strokeWidth={0.02} fill="none" />;
+  return <path d={d} stroke={LEAF} strokeWidth={0.02} fill="none" />;
 }
 
 export const Walls = memo(function Walls({ plan }: { plan: Pick<Interior, "walls" | "doors"> }) {
@@ -188,7 +192,7 @@ export function FixtureSymbol({ fixture }: { fixture: Fixture }) {
   if (fixture.kind === "column") return <rect {...rect(a)} fill={INK} />;
   return (
     <g stroke={INK} strokeWidth={0.025}>
-      <rect {...rect(a)} fill="#dfe6ef" />
+      <rect {...rect(a)} fill="#eceff3" />
       <path d={`M${a.x0} ${a.y0} L${a.x1} ${a.y1} M${a.x1} ${a.y0} L${a.x0} ${a.y1}`} />
     </g>
   );

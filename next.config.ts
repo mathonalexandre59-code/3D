@@ -24,6 +24,8 @@ const nextConfig: NextConfig = {
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
         ],
       },
+      // Meubles et matières : gardés une journée par le navigateur, puis vérifiés en arrière-plan.
+      { source: "/interior/:path*", headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }] },
     ];
   },
 };

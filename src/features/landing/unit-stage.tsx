@@ -103,7 +103,7 @@ export function UnitStage({ shell, plan, before, onEdit }: {
     <div ref={container} className="lp-sheet relative select-none" style={{ aspectRatio: `${frame.width} / ${frame.height}`, "--split": `${parted ? split : 100}%` } as CSSProperties} data-ready={ready}>
       {webgl && near && (
         <div className="lp-sheet-model absolute inset-0">
-          <UnitScene shell={shell} plan={shown} rooms={rooms} frame={frame} onReady={() => setReady(true)} />
+          <UnitScene shell={shell} plan={shown} settled={plan} rooms={rooms} frame={frame} onReady={() => setReady(true)} />
         </div>
       )}
       <svg viewBox={viewBox} aria-hidden className="lp-sheet-plan absolute inset-0 size-full bg-white">

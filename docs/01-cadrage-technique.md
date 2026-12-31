@@ -215,6 +215,17 @@ et les scénarios. Plusieurs logements identiques peuvent partager un même plan
 Les phrases sur l'intérieur (« Ferme la cuisine », « Ajoute un bureau dans la chambre 2 ») sont comprises par des règles,
 sans IA, et modifient le brouillon ouvert.
 
+**Le rendu** (`src/features/interior/scene`) cherche à ressembler à une photo, pas à un jeu :
+
+- **La lumière est calculée**, dans le navigateur et à part de l'écran (`light/`) : elle entre par les fenêtres, rebondit
+  sur les murs et le sol, et laisse sombre ce qui doit l'être. Une première image arrive en quelques secondes, puis
+  s'affine. Le calcul recommence quand une cloison, un meuble, une couleur ou l'ambiance change.
+- **Les meubles et les matières** (`public/interior`, 3,5 Mo) sont fabriqués par `scripts/build-furniture.mjs`, aux
+  dimensions du catalogue. Tant qu'ils ne sont pas arrivés, des volumes simples les remplacent.
+- **L'exposition et la balance des blancs** s'adaptent à chaque pièce, comme sur un appareil photo.
+- **Le plan 2D** suit les usages d'un plan d'architecte : murs pleins, vitrages en traits fins, mobilier au trait gris.
+- La vue par les fenêtres est un arrière-plan flou et neutre : l'application ne connaît pas le voisinage.
+
 ### Conception des logements
 
 Le module `src/domain/design` compare un plan à des règles et cherche d'autres plans. Il ne fait appel à aucune IA :

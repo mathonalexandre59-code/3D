@@ -111,7 +111,7 @@ donne pas de crédit pour l'API ; [les abonnements Pro et Business, si](https://
 
 **Données envoyées** : votre message, les quatre derniers échanges, les chiffres du programme, la surface
 du terrain, les consignes chiffrées, les noms des scénarios et, si un logement est ouvert, ses pièces et ses meubles (évitez
-d'y écrire une information confidentielle). Les documents importés ne sont jamais envoyés. OpenAI
+d'y écrire une information confidentielle). Les documents importés, l'adresse, la parcelle et ses contraintes ne sont jamais envoyés. OpenAI
 indique ne pas utiliser les données de l'API pour entraîner ses modèles par défaut, et garder des journaux
 de sécurité jusqu'à 30 jours. À valider avec vos clients avant un pilote.
 

@@ -1,4 +1,8 @@
 import { z } from "zod";
+import { MAX_KEEP_OUTS, keepOutSchema, landSchema } from "./land";
+import { MAX_SIZE, coordinate, pointSchema, type SitePoint } from "./point";
+
+export { pointSchema, type SitePoint } from "./point";
 
 /*
  * Le terrain du projet, et la place des bâtiments dessus. Uniquement des FAITS : sa forme, ses rues,
@@ -9,10 +13,8 @@ import { z } from "zod";
  * Repère, en mètres : `x` vers la droite et `y` vers le bas, comme sur un plan. Dans la maquette,
  * `y` devient l'axe `z`. Un bâtiment d'angle 0 a sa façade avant, celle des entrées, vers le bas.
  */
-export const SITE_LIMITS = { maxPoints: 24, maxSize: 1000, minArea: 50, maxArea: 200_000, maxBuildings: 6 } as const;
+export const SITE_LIMITS = { maxPoints: 40, maxSize: MAX_SIZE, minArea: 50, maxArea: 200_000, maxBuildings: 6 } as const;
 
-const coordinate = z.number().min(-SITE_LIMITS.maxSize).max(SITE_LIMITS.maxSize);
-export const pointSchema = z.object({ x: coordinate, y: coordinate });
 const edgeIndex = z.number().int().min(0).max(SITE_LIMITS.maxPoints - 1);
 
 /** Un point sur le contour : le côté, et la position le long de ce côté, de 0 à 1. */
@@ -61,6 +63,10 @@ export const siteSchema = z
     parking: z.enum(["surface", "underground"]),
     /** Référence cadastrale ou adresse, telle que l'utilisateur l'écrit. */
     reference: z.string().trim().max(200),
+    /** Relevé des services publics, si la parcelle a été choisie sur la carte. `null` : terrain déclaré à la main. */
+    land: landSchema.nullable().default(null),
+    /** Les parties où l'on ne construit pas. */
+    keepOut: z.array(keepOutSchema).max(MAX_KEEP_OUTS).default([]),
     kind: z.enum(LAYOUT_KINDS),
     buildings: z.array(placementSchema).min(1).max(SITE_LIMITS.maxBuildings),
   })
@@ -69,7 +75,6 @@ export const siteSchema = z
     if (problem) ctx.addIssue({ code: "custom", message: problem });
   });
 export type Site = z.infer<typeof siteSchema>;
-export type SitePoint = z.infer<typeof pointSchema>;
 
 /** Surface signée : positive quand le contour tourne dans le sens des aiguilles d'une montre à l'écran. */
 export const signedArea = (outline: readonly SitePoint[]) =>

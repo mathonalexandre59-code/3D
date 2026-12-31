@@ -9,7 +9,7 @@ export function useMarket(projectId: string, initial: MarketProfile | null) {
   const [error, setError] = useState<string | null>(null);
 
   /** Renvoie vrai si la commune est enregistrée. */
-  const choose = async ({ code }: Commune): Promise<boolean> => {
+  const choose = async ({ code }: Pick<Commune, "code">): Promise<boolean> => {
     setSaving(true);
     setError(null);
     const result = await chooseCommune({ projectId, code })

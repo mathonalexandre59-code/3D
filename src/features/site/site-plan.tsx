@@ -1,15 +1,18 @@
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import type { BuildingLayout } from "@/domain/building";
 import { floorLabel, formatNumber, plural, type Program } from "@/domain/program";
 import { measureProgram } from "@/domain/requirements";
 import {
+  LAND_LIMITS,
   SITE_DRAWING,
   add,
   buildingQuads,
   direction,
   siteArea,
   siteEdges,
+  type Land,
   type ParkingBay,
+  type Region,
   type Site,
   type SiteEdge,
   type SiteMeasure,
@@ -25,16 +28,35 @@ export const SITE_COLORS = {
   building: "#1f4d8f",
   active: "#0c2142",
   out: "#b3261e",
+  ground: "#e2e7ed",
+  neighbour: "#f8fafb",
+  built: "#c9d1db",
+  reserved: "#8a5a12",
 } as const;
 
 export const toPath = (points: readonly SitePoint[], closed = true) =>
   points.map(({ x, y }, i) => `${i === 0 ? "M" : "L"}${x} ${y}`).join(" ") + (closed ? "Z" : "");
+
+/** Des surfaces, trous compris. À remplir avec `fillRule="evenodd"`. */
+export const regionPath = (regions: readonly Region[]) => regions.map(({ outer, holes }) => [outer, ...holes].map((ring) => toPath(ring)).join(" ")).join(" ");
 
 /** Le cadre du dessin : tout le terrain et une marge pour ses rues, en mètres. */
 export function planFrame(outline: readonly SitePoint[], margin: number) {
   const [xs, ys] = [outline.map((p) => p.x), outline.map((p) => p.y)];
   const [x, y] = [Math.min(...xs) - margin, Math.min(...ys) - margin];
   return { x, y, width: Math.max(...xs) + margin - x, height: Math.max(...ys) + margin - y };
+}
+
+/** Les parcelles et les bâtiments voisins, tels que relevés. Ce qui reste entre les parcelles, c'est la rue. */
+export function Neighbours({ site, land }: { site: Site; land: Land }) {
+  const { x, y, width, height } = planFrame(site.outline, LAND_LIMITS.reach);
+  return (
+    <g>
+      <rect x={x} y={y} width={width} height={height} fill={SITE_COLORS.ground} />
+      <path d={land.around.parcels.map((p) => toPath(p)).join(" ")} fill={SITE_COLORS.neighbour} stroke="#d3dae3" strokeWidth={0.25} />
+      <path d={land.around.buildings.map((b) => toPath(b.outline)).join(" ")} fill={SITE_COLORS.built} stroke="#aeb9c6" strokeWidth={0.2} />
+    </g>
+  );
 }
 
 const STREET_WIDTH = 7;
@@ -73,20 +95,29 @@ function Bay({ bay }: { bay: ParkingBay }) {
   );
 }
 
+const Surroundings = ({ site }: { site: Site }) =>
+  site.land ? <Neighbours site={site} land={site.land} /> : siteEdges(site).filter((e) => e.street).map((edge) => <StreetBand key={edge.index} edge={edge} />);
+
 /** Le terrain vu de dessus : mêmes données que la maquette 3D. Se place dans un `<svg>` en mètres. */
-export function SitePlan({ site, layout, measure, activeBuilding = null, faded = false }: {
+export function SitePlan({ site, layout, measure, activeBuilding = null, faded = false, quiet = false, background, children }: {
   site: Site;
   layout: BuildingLayout;
   measure: SiteMeasure;
   activeBuilding?: number | null;
   /** Pendant un déplacement, les places et les voies ne sont plus à jour. */
   faded?: boolean;
+  /** On regarde la parcelle : les bâtiments du projet s'effacent. */
+  quiet?: boolean;
+  /** Ce qui remplace les abords dessinés : une photo. */
+  background?: ReactNode;
+  /** Entre le sol et les bâtiments : retraits, zones réservées. */
+  children?: ReactNode;
 }) {
-  const edges = siteEdges(site);
   return (
     <g strokeLinecap="butt" fill="none">
-      {edges.filter((e) => e.street).map((edge) => <StreetBand key={edge.index} edge={edge} />)}
-      <path d={toPath(site.outline)} fill={SITE_COLORS.lawn} />
+      {background ?? <Surroundings site={site} />}
+      <path d={toPath(site.outline)} fill={SITE_COLORS.lawn} fillOpacity={background ? 0.35 : 1} />
+      {children}
       <g opacity={faded ? 0.35 : 1}>
         {measure.lanes.map(({ points, width }, i) => (
           <path key={i} d={toPath(points, false)} stroke={SITE_COLORS.lane} strokeWidth={width} strokeLinejoin="round" />
@@ -97,7 +128,7 @@ export function SitePlan({ site, layout, measure, activeBuilding = null, faded =
         ))}
       </g>
       {buildingQuads(layout).map(({ building, quads }) => (
-        <g key={building.index} fill={building.index === activeBuilding ? SITE_COLORS.active : SITE_COLORS.building}>
+        <g key={building.index} opacity={quiet ? 0.18 : 1} fill={building.index === activeBuilding ? SITE_COLORS.active : SITE_COLORS.building}>
           {quads.map((quad, i) => <path key={i} d={toPath(quad)} stroke="#fff" strokeWidth={0.2} />)}
         </g>
       ))}
@@ -111,7 +142,7 @@ export function PlotPreview({ site, height }: { site: Site; height: number }) {
   const frame = planFrame(site.outline, 7);
   return (
     <svg viewBox={`${frame.x} ${frame.y} ${frame.width} ${frame.height}`} style={{ height }} className="block w-full" role="img" aria-label={`Terrain de ${formatNumber(siteArea(site))} m²`}>
-      {siteEdges(site).filter((e) => e.street).map((edge) => <StreetBand key={edge.index} edge={edge} />)}
+      <Surroundings site={site} />
       <path d={toPath(site.outline)} fill={SITE_COLORS.lawn} stroke={SITE_COLORS.limit} strokeWidth={0.5} strokeLinejoin="round" />
     </svg>
   );

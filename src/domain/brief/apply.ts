@@ -1,7 +1,7 @@
 import type { Operation } from "../changes";
-import { TYPOLOGIES, byTypology, computeMetrics, type Program } from "../program";
+import { TYPOLOGIES, byTypology, computeMetrics, formatNumber, type Program } from "../program";
 import { mergeRequirements, type Requirement } from "../requirements/schema";
-import { assumedOutline, newSite, northFromStreet, rectangle, reshape, sameArea, type Site } from "../site";
+import { assumedOutline, newSite, northFromStreet, rectangle, reshape, sameArea, siteArea, type Site } from "../site";
 import { mixTotal, type Found } from "./read";
 
 /** Le terrain après lecture des faits, ou celui de départ s'ils n'en disent rien. */
@@ -11,7 +11,10 @@ export function siteFrom(found: readonly Found[], current: Site | null, requirem
   const size = last("site_size");
   const area = last("site_area")?.area;
   let site = current;
-  if (size) {
+  // La parcelle a été choisie au cadastre : sa vraie forme vaut mieux qu'une surface écrite dans un texte.
+  if (site?.land && (size || (area !== undefined && !sameArea(site, area)))) {
+    notes.push(`La forme du terrain vient du cadastre (${formatNumber(Math.round(siteArea(site)))} m²) : elle est gardée. Pour en changer, ouvrez « Terrain ».`);
+  } else if (size) {
     const outline = rectangle(size.width, size.depth);
     site = site ? reshape(site, outline, false, requirements) : newSite({ outline, assumedShape: false, latitude }, requirements);
     if (area !== undefined && Math.abs(area - size.width * size.depth) > 1) notes.push("Les dimensions et la surface du terrain ne correspondent pas : ce sont les dimensions qui comptent.");

@@ -6,8 +6,11 @@ import type { BuildingLayout } from "@/domain/building";
 import type { Site, SiteMeasure } from "@/domain/site";
 import { groundOf } from "./ground";
 import { InstancedBoxes } from "./instanced-boxes";
+import { Neighbourhood } from "./neighbourhood";
 import { Person, ShadowFloor, THICKNESS, TreeModel, useRoundedPlate } from "./surroundings";
 
+/** La rue est un peu plus basse que les parcelles, comme en vrai. */
+const CURB = 0.18;
 const CAR_COLORS = ["#8ea0b5", "#c3ccd7"];
 
 /** La vraie parcelle : son contour, ses rues, et tout ce que le moteur y a réellement posé. */
@@ -27,10 +30,11 @@ export function SiteGround({ site, layout, measure }: { site: Site; layout: Buil
     <group>
       <group position={[plate.x, 0, plate.z]}>
         <ShadowFloor radius={Math.max(plate.width, plate.depth) * 4 + 100} />
-        <mesh geometry={base} rotation-x={-Math.PI / 2} position={[0, -THICKNESS - 0.03, 0]} castShadow receiveShadow>
-          <meshStandardMaterial color="#e9edf2" roughness={1} />
+        <mesh geometry={base} rotation-x={-Math.PI / 2} position={[0, -THICKNESS - (site.land ? CURB : 0.03), 0]} castShadow receiveShadow>
+          <meshStandardMaterial color={site.land ? "#d5dce5" : "#e9edf2"} roughness={1} />
         </mesh>
       </group>
+      {site.land && <Neighbourhood plots={ground.plots} neighbours={ground.neighbours} layout={layout} />}
       <mesh geometry={lawn} rotation-x={-Math.PI / 2} position={[0, -0.06, 0]} receiveShadow>
         <meshStandardMaterial color="#cfdfca" roughness={1} />
       </mesh>

@@ -8,10 +8,13 @@ import {
   distance,
   distanceToSegment,
   insidePolygon,
+  overlap,
   mainStreet,
   ribbonQuad,
   siteEdges,
   signedArea,
+  unite,
+  type Region,
   type Ribbon,
   type Site,
   type SiteMeasure,
@@ -41,8 +44,21 @@ export interface Ground {
   terraces: Box[];
   trees: Tree[];
   people: { x: number; z: number }[];
+  /** Terrain choisi sur la carte : les parcelles voisines, coupées au bord du socle. Entre elles, la rue. */
+  plots: Region[];
+  neighbours: Neighbour[];
   /** Où poser la flèche du nord sur le socle : au premier plan, à côté des rues. */
   compass: { x: number; z: number };
+}
+
+/** Un bâtiment voisin, tel que relevé par l'IGN : un volume simple, sans façade inventée. */
+export interface Neighbour {
+  region: Region;
+  /** `null` : hauteur inconnue. Il est alors dessiné à plat. */
+  height: number | null;
+  center: SitePoint;
+  /** Distance du centre au coin le plus loin. */
+  radius: number;
 }
 
 /** Distance d'un point à une forme ; zéro s'il est dedans. */
@@ -50,6 +66,8 @@ const toShape = (p: SitePoint, shape: readonly SitePoint[]) =>
   insidePolygon(shape, p) ? 0 : Math.min(...shape.map((a, i) => distanceToSegment(p, a, shape[(i + 1) % shape.length])));
 
 const ABOUT = 15;
+/** Avec les vrais voisins, il en faut assez pour comprendre où l'on est. */
+export const ABOUT_WITH_NEIGHBOURS = 32;
 const SIDEWALK = 2;
 const ROAD = 6;
 
@@ -68,7 +86,8 @@ export function groundOf(site: Site, layout: BuildingLayout, measure: SiteMeasur
   const xs = site.outline.map((p) => p.x);
   const ys = site.outline.map((p) => p.y);
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-  const plate = { x: (x0 + x1) / 2, z: (y0 + y1) / 2, width: x1 - x0 + 2 * ABOUT, depth: y1 - y0 + 2 * ABOUT };
+  const about = site.land ? ABOUT_WITH_NEIGHBOURS : ABOUT;
+  const plate = { x: (x0 + x1) / 2, z: (y0 + y1) / 2, width: x1 - x0 + 2 * about, depth: y1 - y0 + 2 * about };
   const edges = siteEdges(site);
 
   // ───────────── Rues et limites ─────────────
@@ -88,6 +107,8 @@ export function groundOf(site: Site, layout: BuildingLayout, measure: SiteMeasur
       limits.push({ ...strip(a, b, 0.14, 0.9), position: [(a.x + b.x) / 2, 0.45, (a.y + b.y) / 2] });
       continue;
     }
+    // La vraie rue est l'espace laissé libre entre les parcelles : rien à dessiner.
+    if (site.land) continue;
     const shift = (p: SitePoint, by: number) => add(p, inward, -by);
     const along = { x: (b.x - a.x) / side, y: (b.y - a.y) / side };
     // Deux rues qui se suivent se rejoignent au coin.
@@ -170,11 +191,14 @@ export function groundOf(site: Site, layout: BuildingLayout, measure: SiteMeasur
     { x: measure.pedestrianEntry.x + 1.4, z: measure.pedestrianEntry.y },
   ];
 
+  const { plots, neighbours } = surroundingsOf(site, plate);
+
   const street = mainStreet(edges);
   const corners = [-1, 1].flatMap((sx) => [-1, 1].map((sy) => ({ x: plate.x + sx * (plate.width / 2 - 4), y: plate.z + sy * (plate.depth / 2 - 4) })));
   const seen = (p: SitePoint) => {
     const isOnRoad = roads.some(({ position: [x, , z], size: [length], angle = 0 }) => distanceToSegment(p, add({ x, y: z }, direction(angle), -length / 2), add({ x, y: z }, direction(angle), length / 2)) < ROAD / 2 + 2.2);
-    return -(p.x * street.inward.x + p.y * street.inward.y) - (isOnRoad ? 10_000 : 0);
+    const isCovered = neighbours.some(({ region }) => toShape(p, region.outer) < 3);
+    return -(p.x * street.inward.x + p.y * street.inward.y) - (isOnRoad || isCovered ? 10_000 : 0);
   };
   const compass = corners.reduce((best, p) => (seen(p) > seen(best) + 0.01 ? p : best));
 
@@ -183,8 +207,30 @@ export function groundOf(site: Site, layout: BuildingLayout, measure: SiteMeasur
     compass: { x: compass.x, z: compass.y },
     // Dans le sens attendu par le dessin : vu de dessus, le contour doit tourner dans le bon sens.
     lawn: signedArea(site.outline) > 0 ? site.outline : [...site.outline].reverse(),
-    limits, roads, sidewalks, dashes, lanes,
+    limits, roads, sidewalks, dashes, lanes, plots, neighbours,
     paths: strips(measure.paths, 0.07),
     marks, cars, cabins, ramps, terraces, trees, people,
   };
+}
+
+/** Les voisins relevés, coupés au contour arrondi du socle. */
+function surroundingsOf({ land }: Site, { x, z, width, depth }: Ground["plate"]): Pick<Ground, "plots" | "neighbours"> {
+  if (!land) return { plots: [], neighbours: [] };
+  const radius = 3;
+  const [w, d] = [width / 2 - 0.02, depth / 2 - 0.02];
+  const frame = [[1, 1], [-1, 1], [-1, -1], [1, -1]].flatMap(([sx, sy], corner) =>
+    [0, 22.5, 45, 67.5, 90].map((step) => {
+      const { x: cos, y: sin } = direction(corner * 90 + step);
+      return { x: x + sx * (w - radius) + cos * radius, y: z + sy * (d - radius) + sin * radius };
+    }),
+  );
+  const cut = (shape: readonly SitePoint[]) => overlap(shape, { outer: frame, holes: [] });
+  const neighbours = land.around.buildings.flatMap(({ outline, height }) =>
+    cut(outline).map((region): Neighbour => {
+      const { outer } = region;
+      const center = { x: outer.reduce((sum, p) => sum + p.x, 0) / outer.length, y: outer.reduce((sum, p) => sum + p.y, 0) / outer.length };
+      return { region, height, center, radius: Math.max(...outer.map((p) => distance(p, center))) };
+    }),
+  );
+  return { plots: unite(land.around.parcels).flatMap(({ outer }) => cut(outer)), neighbours };
 }

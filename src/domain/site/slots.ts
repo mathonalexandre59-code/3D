@@ -49,10 +49,14 @@ const STEP = 1;
 /** Plus court, ce n'est plus un immeuble. */
 const MIN_LENGTH = 12;
 
-export function slotFinder(site: Pick<Site, "outline" | "streets">, clearances: Clearances) {
+/** Ce qu'il faut savoir du terrain pour y chercher une place. */
+export type Plot = Pick<Site, "outline" | "streets"> & Partial<Pick<Site, "keepOut">>;
+
+export function slotFinder(site: Plot, clearances: Clearances) {
   const edges = siteEdges(site);
   const street = mainStreet(edges);
   const { outline } = site;
+  const closed = (site.keepOut ?? []).map((z) => z.outline);
   const reach = Math.max(...outline.flatMap((a) => outline.map((b) => Math.hypot(a.x - b.x, a.y - b.y))));
   const needed = (e: SiteEdge) => (e.street ? clearances.street : clearances.boundary);
 
@@ -63,6 +67,7 @@ export function slotFinder(site: Pick<Site, "outline" | "streets">, clearances: 
   for (let i = 0; i < open.length; i++) {
     if (open[i] && edges.some((e) => distanceToSegment(cellCenter(grid, i), e.a, e.b) < needed(e) - grid.cell / 2)) open[i] = 0;
   }
+  for (const zone of closed) paint(grid, open, zone, 0);
   const openAround = (others: readonly Quad[]) => {
     if (others.length === 0) return open;
     const mask = open.slice();
@@ -89,6 +94,7 @@ export function slotFinder(site: Pick<Site, "outline" | "streets">, clearances: 
   const isFree = (quad: Quad, others: readonly Quad[]) =>
     overhang(outline, quad) < 1e-6 &&
     edges.every((e) => distanceToEdge(quad, e.a, e.b) >= needed(e) - 1e-6) &&
+    closed.every((zone) => distanceBetween(quad, zone) > 0) &&
     others.every((o) => distanceBetween(quad, o) >= clearances.gap - 1e-6);
 
   /** La plus longue bande libre à cette position. `at` : l'origine du bâtiment, en travers. */
@@ -223,7 +229,7 @@ export function slotFinder(site: Pick<Site, "outline" | "streets">, clearances: 
 export const BLOCK_LENGTH = 22;
 
 /** Une place par défaut sur le terrain, avant toute étude : face à la rue, ou au milieu. */
-export function defaultPlacement(site: Pick<Site, "outline" | "streets">, clearances: Clearances): Placement[] {
+export function defaultPlacement(site: Plot, clearances: Clearances): Placement[] {
   const [slot] = slotFinder(site, clearances).slots("street") ?? [];
   if (slot) return [{ ...roundPoint(slot.center), angle: slot.angle, share: 1 }];
   const xs = site.outline.map((p) => p.x);

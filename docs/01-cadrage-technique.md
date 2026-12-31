@@ -52,7 +52,8 @@ src/
     interior/             Intérieur d'un logement : plan de départ ou relevé, pièces, cloisons, meubles, contrôles, visite
     design/               Conception des logements : règles et niveaux, analyse, travaux, variantes, éléments du plan
     requirements/         Consignes du projet : sujets, niveau, source, contrôle
-    site/                 Terrain : contour, retraits, emplacements libres, places, espaces verts, soleil
+    site/                 Terrain : contour, retraits, emplacements libres, places, espaces verts, soleil, tracé sur un plan
+    land/                 Parcelle : cadastre, zone du PLU, servitudes, risques, lecture d'un règlement
     projects/             Projet, brief, Résidence Horizon, scénarios, historique et annulation
     changes/              Instructions structurées : vérification, calcul, comparaison, variantes, étude du terrain
     assistant/            Compréhension des phrases sans IA, lecture d'un brief, réponses, conversation
@@ -170,8 +171,35 @@ importé. Tout se passe dans le navigateur. Chaque ligne est montrée avec sa ph
 Un chiffre non reconnu dans une phrase est signalé, jamais ignoré en silence. Un PDF
 scanné n'a pas de texte : l'application le dit. Un dessin n'est jamais mesuré.
 
-**Le terrain** (`program.site`) ne contient que des faits : contour, côtés sur rue, nord, accès, stationnement, bâtiments posés. Si seule la
-surface est connue, la forme est un rectangle, annoncé comme supposé.
+**Le terrain** (`program.site`) ne contient que des faits : contour, côtés sur rue, nord, accès, stationnement, bâtiments posés, zones à ne
+pas construire. Il se déclare de quatre façons, de la plus sûre à la plus simple :
+
+| Façon | Ce que l'on obtient |
+|---|---|
+| **Une adresse ou une référence cadastrale** | La forme et l'orientation du cadastre, une ou plusieurs parcelles réunies, les côtés sur rue, les voisins, l'altitude |
+| **Un tracé sur un plan importé** | Un contour à l'échelle donnée par l'utilisateur (deux points et une longueur connue) |
+| **Une largeur et une profondeur** | Un rectangle |
+| **Une surface** | Un rectangle annoncé comme supposé |
+
+L'écran « Terrain » suit trois étapes : **Parcelle**, **Contraintes**, **Implantation**.
+
+**Les contraintes** sont lues dans des services publics, gratuits et sans clé, par le serveur de l'application :
+
+| Donnée | Source |
+|---|---|
+| Parcelles, bâtiments voisins et leur hauteur, rues, altitudes, adresses, fonds de carte | IGN, Géoplateforme |
+| Zone du PLU, prescriptions, servitudes, règlement en PDF | Géoportail de l'urbanisme |
+| Inondation, argiles, séisme, radon, sols pollués | Géorisques |
+
+Chaque ligne cite sa source et la date de lecture. Un service en panne est annoncé, et le reste s'affiche. Une commune absente du
+Géoportail est annoncée aussi : le règlement s'importe alors à la main.
+
+**Lire le règlement du PLU.** Le PDF de la commune est ouvert dans le navigateur, à la zone de la parcelle. Des règles, sans IA, proposent les
+chiffres trouvés pour huit sujets (hauteur, emprise, retraits, espaces verts, stationnement…), avec la phrase et la page. **Rien n'est retenu sans
+un clic**, une exception est signalée comme telle, et un sujet sans chiffre le dit. Une règle retenue devient une consigne obligatoire qui cite sa page.
+
+**La zone constructible** est la parcelle moins les retraits, la part maximale d'emprise et les zones interdites. Avec une hauteur, elle devient un
+gabarit en 3D, au milieu des bâtiments voisins. C'est un volume théorique, pas un droit à construire.
 
 **L'étude** pose réellement des bâtiments, au lieu d'appliquer un ratio :
 
@@ -180,15 +208,16 @@ surface est connue, la forme est un rectangle, annoncé comme supposé.
 3. elle propose jusqu'à quatre solutions différentes, avec leurs avantages et leurs inconvénients mesurés, qui deviennent des scénarios.
 
 Les règles que l'utilisateur n'a pas données peuvent être remplacées par des **hypothèses de travail** (R+3, retraits de 3 et 4 m, 30 % d'espaces
-verts, une place par logement…). Elles sont annoncées, enregistrées comme des souhaits, et ne viennent d'aucun PLU.
+verts, une place par logement…). Elles sont annoncées, enregistrées comme des souhaits, et ne viennent d'aucun PLU. Si rien ne tient avec toutes ces hypothèses, l'étude en écarte et
+dit lesquelles. Elle n'écarte jamais une vraie règle : elle nomme alors celle qui bloque.
 
 | Mesuré | Non pris en compte |
 |---|---|
-| Emprise, hauteur, distances, espaces verts, places dessinées, ensoleillement des logements au solstice d'hiver, à l'équinoxe ou en été | Pente, sol, réseaux, arbres existants, servitudes, bâtiments voisins et leurs ombres, règles de gabarit ou d'aspect |
+| Emprise, hauteur, distances, espaces verts, places dessinées, ensoleillement des logements au solstice d'hiver, à l'équinoxe ou en été, avec l'ombre des bâtiments voisins si la parcelle vient du cadastre | Pente (l'écart d'altitude est affiché, mais le terrain est dessiné plat), sol, réseaux, arbres existants, effet des servitudes et des risques, règles d'aspect |
 
-Limites : bâtiments rectangulaires, 6 au plus, tous de la même hauteur ; un sous-sol est estimé
-(28 m² par place, deux niveaux au plus), pas dessiné. L'import du cadastre et du PLU n'existe pas encore :
-les champs « référence cadastrale », « source » et « date » l'attendent.
+Limites : bâtiments rectangulaires, épais d'environ 15,6 m, 6 au plus, tous de la même hauteur ; un sous-sol est estimé
+(28 m² par place, deux niveaux au plus), pas dessiné. Les bâtiments existants sur la parcelle sont supposés démolis. Le plan cadastral est
+indicatif : seul un géomètre fixe les limites.
 
 ### Intérieur des logements
 
@@ -369,6 +398,7 @@ dépendent surtout de vos retours et de l'ouverture des comptes.
 | **9. Relevé d'un plan** ✅ | Échelle, contour, ouvertures et cloisons tracés par-dessus un plan importé | Le logement redessiné a les dimensions du plan, et profite de la 3D, de la visite, de l'analyse et des variantes |
 | **10. Terrain et consignes** ✅ | Consignes suivies du départ à la dernière modification, lecture d'un texte ou d'un PDF, étude de faisabilité d'un terrain | « Je dispose d'un terrain de 2 500 m² à Lille » donne trois implantations comparées en 3D, et une demande hors consignes est refusée en citant la règle |
 | **11. Parcours et lisibilité** ✅ | Six écrans par projet, création en trois étapes, panneaux allégés, même place pour les mêmes gestes, version téléphone | Tout le parcours est rejoué par les essais automatiques. Le confort, lui, se juge avec de vrais utilisateurs |
+| **12. Parcelle réelle** ✅ | Recherche par adresse, cadastre, voisins, zone du PLU, servitudes, risques, lecture du règlement, gabarit en 3D, tracé sur un plan | Une adresse donne la vraie parcelle et ses contraintes sourcées, et les règles confirmées encadrent l'étude |
 
 Avant un pilote : réinitialisation du mot de passe, invitation de collègues, envoi d'e-mails
 professionnel, sauvegardes de la base **et des fichiers**, politique de confidentialité (RGPD).
@@ -422,8 +452,9 @@ personne, et le plafond bloquant à régler chez OpenAI (voir le guide d'install
 | Intérieur : cloisons, portes, meubles, sols, couleurs ; maquette du logement, visite, étages meublés | | Meubles ou matériaux de marque, finitions chiffrées |
 | Conception : murs porteurs, poteaux et gaines indiqués par l'utilisateur, règles réglables, variantes de plan, avant et après | Pertinence des variantes et des seuils, à juger avec un architecte | Calcul de structure, réseaux, incendie, thermique, acoustique ; modification de la façade ou des logements voisins |
 | Marché de la commune : loyers d'annonce, ventes, parc social, ménages, comparés au programme, avec sources et dates | Pertinence des comparaisons, à juger avec un professionnel | |
-| Consignes : saisir, lire dans un texte ou un PDF, contrôler à chaque modification, avec source et date | Lecture de vrais règlements et cahiers des charges : seuls des textes d'exemple ont été essayés | Lecture d'un PDF scanné |
-| Terrain : contour, rues, accès, orientation, étude de une à quatre implantations, bâtiments déplaçables, maquette et soleil | Pertinence des implantations, à juger avec un architecte | Cadastre et PLU automatiques, pente, sol, voisinage, bilan financier |
+| Consignes : saisir, lire dans un texte ou un PDF, contrôler à chaque modification, avec source et date | Lecture de vrais règlements : essayée sur dix PLU, elle aide à trouver un chiffre mais demande une relecture ; les cahiers des charges n'ont été essayés que sur des exemples | Lecture d'un PDF scanné |
+| Parcelle : recherche par adresse ou référence, réunion de parcelles, voisins, zone du PLU, servitudes et risques avec leur source, tracé sur un plan importé | Exactitude des côtés sur rue et des contraintes, à vérifier parcelle par parcelle auprès de la commune | Propriétaire, prix d'une parcelle, réseaux, étude de sol |
+| Terrain : contour, rues, accès, orientation, zone constructible, gabarit, étude de une à quatre implantations, bâtiments déplaçables, maquette et soleil | Pertinence des implantations, à juger avec un architecte | Terrain en pente, conservation d'un bâtiment existant, bilan financier |
 | Plans PDF et images : importer, consulter, renommer, télécharger, supprimer | | |
 | Relevé : redessiner un logement par-dessus un plan, à l'échelle donnée par l'utilisateur ; surface recalculée par le serveur | Confort et précision sur de vrais plans d'architecte : seuls des plans d'exemple ont été essayés | Murs obliques ou courbes, balcons, escaliers, parties communes, étage entier |
 

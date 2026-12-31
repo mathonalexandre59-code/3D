@@ -1,6 +1,6 @@
 import { clsx } from "clsx";
 import { CircleCheck, CircleHelp, OctagonX, TriangleAlert } from "lucide-react";
-import type { RequirementCheck } from "@/domain/requirements";
+import { isBuiltIn, type RequirementCheck } from "@/domain/requirements";
 
 /** L'état d'une consigne. Le texte dit toujours la même chose que la couleur. */
 export function stateOf({ state, requirement }: RequirementCheck) {
@@ -28,10 +28,10 @@ export function CheckLine({ check }: { check: RequirementCheck }) {
       <StateIcon check={check} className="mt-0.5" />
       <span className="min-w-0 flex-1">
         <span className="flex justify-between gap-3">
-          <span className="min-w-0">{check.requirement.subject === "note" && check.requirement.id !== "inside" ? check.expected : check.label}</span>
+          <span className="min-w-0">{check.requirement.subject === "note" && !isBuiltIn(check.requirement) ? check.expected : check.label}</span>
           <span className={clsx("shrink-0 text-right tabular-nums", check.state === "broken" ? "font-semibold" : "text-ink-soft")}>{check.actual}</span>
         </span>
-        {(check.requirement.subject !== "note" || check.requirement.id === "inside") && <span className="block text-xs text-ink-muted">Demandé : {check.expected}</span>}
+        {(check.requirement.subject !== "note" || isBuiltIn(check.requirement)) && <span className="block text-xs text-ink-muted">Demandé : {check.expected}</span>}
       </span>
     </li>
   );

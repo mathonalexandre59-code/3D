@@ -23,6 +23,7 @@ import {
   siteEdges,
   type SiteEdge,
 } from "./geometry";
+import { overlap, regionsArea } from "./polygons";
 import type { Access, Site, SitePoint } from "./schema";
 
 /**
@@ -69,6 +70,8 @@ export interface SiteMeasure {
   height: number;
   /** De combien un bâtiment sort du terrain, en mètres. */
   overhang: number;
+  /** Les zones à ne pas construire touchées par un bâtiment, et la surface concernée. */
+  trespass: { labels: string[]; area: number };
   /** Distances des façades, balcons non comptés. `null` : sans objet. */
   toStreet: number | null;
   toBoundary: number | null;
@@ -135,12 +138,17 @@ export function measureBuildings(site: Site, layout: BuildingLayout) {
   const to = (list: readonly SiteEdge[]) =>
     list.length === 0 ? null : round(Math.min(...bodies.map(({ quads }) => nearest(list, quads))));
   const boundaries = edges.filter((e) => !e.street);
+  const taken = site.keepOut.map(({ label, outline }) => ({
+    label,
+    area: bodies.flatMap(({ quads }) => quads).reduce((sum, q) => sum + (distanceBetween(q, outline) > 0 ? 0 : regionsArea(overlap(q, { outer: outline, holes: [] }))), 0),
+  })).filter((z) => z.area > 0.1);
   const gaps = bodies.flatMap((a, i) => bodies.slice(i + 1).map((b) => Math.min(...a.quads.flatMap((p) => b.quads.map((q) => distanceBetween(p, q))))));
   return {
     area: round(polygonArea(site.outline)),
     footprint: builtFootprint(layout),
     height: round(Math.max(0, ...layout.buildings.map((b) => heightOf(b.levels)))),
     overhang: round(out),
+    trespass: { labels: taken.map((z) => z.label), area: round(taken.reduce((sum, z) => sum + z.area, 0)) },
     toStreet: to(edges.filter((e) => e.street)),
     toBoundary: to(boundaries),
     toBoundaryByHeight: boundaries.length === 0 ? null : round(Math.min(...bodies.map(({ building, quads }) => nearest(boundaries, quads) / heightOf(building.levels)))),
@@ -228,6 +236,7 @@ export function measureSite(program: SiteProgram, site: Site, layout: BuildingLa
     const lanes: Ribbon[] = [];
     const taken = interiorMask(grid, site.outline, SITE_DRAWING.parkingToBoundary);
     bodies.forEach((quad) => paint(grid, taken, quad, 0, SITE_DRAWING.parkingToBuilding));
+    site.keepOut.forEach((zone) => paint(grid, taken, zone.outline, 0));
     const { mask, start } = passable(lane, access, (m) => bodies.forEach((quad) => paint(grid, m, quad, 0, lane / 2)));
     let spaces = 0;
     while (spaces < target && bays.length < 6) {

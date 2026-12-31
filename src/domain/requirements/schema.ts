@@ -96,6 +96,7 @@ export function requirementProblem({ subject, typology, min, max, text }: Pick<R
   if (min === null && max === null) return "Indiquez un minimum, un maximum, ou les deux.";
   if (min !== null && max !== null && min > max) return "Le minimum dépasse le maximum.";
   const values = [min, max].filter((v) => v !== null);
+  if (values.some((v) => v < 0)) return "Cette valeur ne peut pas être négative.";
   if (values.some((v) => v > info.max)) return "Cette valeur est trop élevée.";
   if (info.whole && values.some((v) => !Number.isInteger(v))) return "Indiquez un nombre entier.";
   return null;
@@ -119,6 +120,15 @@ export const INSIDE: Requirement = {
   level: "required",
   source: { kind: "user", label: "Règle de l'application", quote: "", page: null, date: null },
 };
+
+/** Vérifiée dès qu'une partie du terrain est réservée : espace boisé, servitude, zone inondable… */
+export const KEEP_OUT: Requirement = {
+  ...INSIDE,
+  id: "keep-out",
+  text: "Rien sur les zones à ne pas construire",
+};
+/** Les règles de l'application, qui ne se modifient pas dans la liste des consignes. */
+export const isBuiltIn = ({ id }: Pick<Requirement, "id">) => id === INSIDE.id || id === KEEP_OUT.id;
 
 /** Une seule consigne mesurable par sujet : deux maximums pour la même chose se contrediraient. */
 export const requirementKey = ({ subject, typology, id }: Pick<Requirement, "subject" | "typology" | "id">) =>

@@ -1,7 +1,8 @@
 import { GEOMETRY, layoutBuilding, levelsUnder, type BuildingLayout } from "../building";
 import { DEFAULT_AREAS, LIMITS, TYPOLOGIES, buildProgram, byTypology, computeMetrics, floorLabel, formatNumber, plural, type Program } from "../program";
-import { checkRequirements, findRequirement, measureProgram, mergeRequirements, type Requirement, type RequirementCheck, type Subject } from "../requirements";
+import { checkRequirements, describeRequirement, findRequirement, measureProgram, mergeRequirements, type Requirement, type RequirementCheck, type Subject } from "../requirements";
 import {
+  BUILDING_DEPTH,
   LAYOUT_LABELS,
   add,
   direction,
@@ -46,6 +47,8 @@ export interface Study {
   options: StudyOption[];
   /** Ce qui a manqué ou limité l'étude, en clair. */
   notes: string[];
+  /** Les hypothèses de travail mises de côté parce que rien ne tenait avec elles. */
+  relaxed: Requirement[];
 }
 
 const KINDS = ["street", "corner", "parallel", "blocks", "perpendicular", "back"] as const;
@@ -55,10 +58,40 @@ const TARGET = "L'objectif de";
 /** Sans hauteur ni nombre de niveaux, l'étude ne monte pas plus haut. C'est annoncé. */
 const DEFAULT_FLOORS = 4;
 
-const NOTHING_FITS =
-  "Aucune implantation ne respecte toutes vos consignes sur ce terrain. Vérifiez les retraits, la hauteur et le stationnement, ou réduisez les logements.";
+const NOTHING_FITS = "Aucune implantation ne respecte toutes vos consignes sur ce terrain.";
+/** Les règles qui prennent de la place, dans l'ordre où l'on cherche celle qui empêche tout. */
+const TAKES_ROOM: Subject[] = ["boundary_setback", "boundary_height", "street_setback", "parking_per_unit", "parking_spaces", "green_share", "footprint_share", "footprint_area", "height", "floors", "units"];
 
+/**
+ * Une hypothèse de travail n'est pas une règle : si rien ne tient avec elle, l'étude la met de côté
+ * et le dit. Une règle donnée par l'utilisateur, elle, n'est jamais écartée : on nomme celle qui bloque.
+ */
 export function studySite(program: Program, count = 3): Study {
+  const study = search(program, count);
+  if (study.options.length > 0 || !program.site) return { ...study, relaxed: [] };
+  const { requirements } = program;
+  const without = (dropped: readonly Requirement[]): Program => ({ ...program, requirements: requirements.filter((r) => !dropped.includes(r)) });
+  const roomy = TAKES_ROOM.flatMap((subject) => requirements.filter((r) => r.subject === subject));
+
+  const assumed = roomy.filter((r) => r.source.kind === "assumption");
+  for (const relaxed of [...assumed.map((r) => [r]), ...(assumed.length > 1 ? [assumed] : [])]) {
+    const { options, notes } = search(without(relaxed), count);
+    if (options.length === 0) continue;
+    const names = relaxed.map((r) => describeRequirement(r).toLocaleLowerCase("fr")).join(", ");
+    return { options, relaxed, notes: [`Rien ne tient avec toutes les hypothèses de travail. L'étude est donc faite sans : ${names}. Vérifiez ce que dit le PLU.`, ...notes] };
+  }
+
+  const rules = roomy.filter((r) => r.source.kind !== "assumption");
+  const blocking = rules.filter((r) => search(without([...assumed, r]), 1).options.length > 0);
+  if (blocking.length > 0) {
+    const names = blocking.map((r) => `« ${describeRequirement(r)} »`).join(" ou ");
+    return { options: [], relaxed: [], notes: [`${NOTHING_FITS} Ce qui bloque : ${names}. Vérifiez cette règle, ou changez-la.`] };
+  }
+  const why = search(without(roomy), 1).options.length > 0 ? "Plusieurs règles se cumulent : vérifiez les retraits, la hauteur et le stationnement." : `Il est trop étroit ou trop petit pour les immeubles que l'application dessine, épais de ${formatNumber(BUILDING_DEPTH)} m, avec des logements de chaque côté du couloir. Ajoutez une parcelle voisine.`;
+  return { options: [], relaxed: [], notes: [study.notes[0]?.startsWith(NOTHING_FITS) ? `${NOTHING_FITS} ${why}` : study.notes[0]] };
+}
+
+function search(program: Program, count: number): Omit<Study, "relaxed"> {
   const { site, requirements } = program;
   if (!site) return { options: [], notes: ["Renseignez d'abord le terrain."] };
   const metrics = computeMetrics(program);
@@ -235,7 +268,9 @@ export function studySite(program: Program, count = 3): Study {
     return { options: [], notes: [NOTHING_FITS] };
   }
 
-  const ranked = [...found].sort((a, b) => b.totalUnits - a.totalUnits || a.floorCount - b.floorCount || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
+  // Une forme qui loge quatre fois moins de monde que la meilleure n'est pas une vraie piste.
+  const most = Math.max(...found.map((o) => o.totalUnits));
+  const ranked = found.filter((o) => o.totalUnits * 4 >= most).sort((a, b) => b.totalUnits - a.totalUnits || a.floorCount - b.floorCount || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
   const settled = new Map<StudyOption, StudyOption | null>();
   const settledOf = (option: StudyOption) => {
     if (!settled.has(option)) settled.set(option, settle(option));
@@ -246,7 +281,6 @@ export function studySite(program: Program, count = 3): Study {
   for (const option of ranked) if (picked.length < count && !picked.includes(option) && settledOf(option)) picked.push(option);
   const chosen = picked.map((o) => settledOf(o)!).sort((a, b) => b.totalUnits - a.totalUnits || a.floorCount - b.floorCount);
   if (chosen.length === 0) {
-    const most = ranked[0].totalUnits;
     const asked = Math.max(program.lockedTotalUnits ?? 0, value(requirements, "units", "min") ?? 0);
     return {
       options: [],
@@ -321,8 +355,10 @@ export type FirstStudy =
  * Le programme d'un projet qui n'a encore que son terrain : `base` ne donne que la répartition entre
  * typologies. La solution qui loge le plus de monde devient le programme ; les autres s'y comparent.
  */
-export function firstStudy(base: Program, count = 3): FirstStudy {
-  const { options: [best], notes } = studySite(base, 1);
+export function firstStudy(asked: Program, count = 3): FirstStudy {
+  const { options: [best], notes, relaxed } = studySite(asked, 1);
+  // Une hypothèse qui empêchait tout n'est pas enregistrée dans le projet.
+  const base: Program = { ...asked, requirements: asked.requirements.filter((r) => !relaxed.includes(r)) };
   if (!best) return { ok: false, message: notes.join(" ") };
   const result = applyChange(base, { operations: [buildOption(best)], preserveTotalUnits: false });
   if (!result.ok) return { ok: false, message: result.message };

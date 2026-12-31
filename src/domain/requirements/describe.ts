@@ -27,6 +27,8 @@ export function requirementLabel({ subject, typology }: Pick<Requirement, "subje
 export function describeExpected({ subject, min, max, text }: Pick<Requirement, "subject" | "min" | "max" | "text">): string {
   if (subject === "note") return text;
   const write = (value: number) => formatValue(subject, value);
+  // « Implantation à l'alignement ou sur les limites » : rien n'oblige à reculer.
+  if (min === 0 && max === null) return "aucun minimum";
   if (min !== null && max !== null) return min === max ? write(min) : `de ${write(min)} à ${write(max)}`;
   return max !== null ? `${write(max)} au plus` : `au moins ${write(min!)}`;
 }

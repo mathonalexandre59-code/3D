@@ -20,6 +20,9 @@ import { BuildingModel, type BuildingModelProps } from "./building-model";
 import { SLAB, WALL_HEIGHT, fitFrame, floorBase } from "./geometry";
 import { LabelLayer, LabelProjector, type Label } from "./labels";
 import { mainStreet, siteEdges, type Site, type SiteMeasure } from "@/domain/site";
+import type { Envelope } from "@/domain/changes";
+import { EnvelopeVolume } from "./envelope-volume";
+import { ABOUT_WITH_NEIGHBOURS } from "./ground";
 import { SiteGround } from "./site-ground";
 import { Surroundings } from "./surroundings";
 
@@ -45,6 +48,8 @@ const DIRECTIONS: Record<CameraView, [number, number, number]> = {
   top: normalize([0, 1, 0.02]),
 };
 
+/** Entouré de ses voisins, le projet se regarde de plus haut. */
+const OVER_NEIGHBOURS = normalize([0.8, 0.92, 1]);
 /** Plus plongeante, pour lire le plan de l'étage étudié. */
 const FLOOR_DIRECTION = normalize([0.5, 1.15, 1]);
 
@@ -72,8 +77,10 @@ function CameraRig({
   layout,
   activeFloor,
   streetAngle,
+  hasNeighbours,
   ref,
 }: Pick<BuildingModelProps, "layout" | "activeFloor"> & {
+  hasNeighbours: boolean;
   /** Avec un terrain, on le regarde toujours depuis sa rue : les implantations se comparent d'un coup d'œil. */
   streetAngle: number | null;
   ref?: Ref<ViewerHandle>;
@@ -97,7 +104,7 @@ function CameraRig({
       moved.current = false;
       const visibleHeight =
         activeFloor === null ? height : (activeFloor + 1) * GEOMETRY.floorHeight;
-      const local = next === "perspective" && activeFloor !== null ? FLOOR_DIRECTION : DIRECTIONS[next];
+      const local = next !== "perspective" ? DIRECTIONS[next] : activeFloor !== null ? FLOOR_DIRECTION : hasNeighbours ? OVER_NEIGHBOURS : DIRECTIONS.perspective;
       // Vu de dessus, le terrain reste dans le même sens que sur son plan.
       const direction = next === "top" ? local : facing(local, next === "perspective" ? (streetAngle ?? front) : front);
       const half: [number, number, number] = [frame.width / 2 + 4, visibleHeight / 2 + 1, frame.depth / 2 + 4];
@@ -117,7 +124,7 @@ function CameraRig({
       // Sans animation, rien d'autre ne demande une nouvelle image.
       invalidate();
     },
-    [activeFloor, front, streetAngle, aspect, camera, frame, height, invalidate],
+    [activeFloor, front, hasNeighbours, streetAngle, aspect, camera, frame, height, invalidate],
   );
 
   // Recadre au démarrage, quand l'étage étudié change, et quand le bâtiment ou l'écran change
@@ -217,12 +224,17 @@ export default function Viewer({
   onClearSelection,
   shownSite,
   sun,
+  envelope,
   ...model
-}: BuildingModelProps & { ref?: Ref<ViewerHandle>; onClearSelection: () => void; shownSite: ShownSite | null; sun: SunDirection | null }) {
+}: BuildingModelProps & {
+  /** Le gabarit permis par les consignes, à superposer à la maquette. */
+  envelope: Envelope | null;
+  ref?: Ref<ViewerHandle>; onClearSelection: () => void; shownSite: ShownSite | null; sun: SunDirection | null }) {
   const { layout, activeFloor, highlightedUnitIds } = model;
   const isOpen = model.interiors !== null;
   const { width, depth, height } = layout.size;
-  const reach = Math.hypot(width, depth, height) / 2 + 14;
+  const hasNeighbours = shownSite?.site.land != null;
+  const reach = Math.hypot(width, depth, height) / 2 + (hasNeighbours ? ABOUT_WITH_NEIGHBOURS : 14);
   const [hoveredUnitId, setHoveredUnitId] = useState<string | null>(null);
   const labelElements = useRef(new Map<string, HTMLElement>());
   // Le logement sélectionné a déjà sa fiche : pas de bulle en double.
@@ -256,7 +268,7 @@ export default function Viewer({
           color="#fff7ea"
           intensity={isNight ? 0 : 2.15}
           castShadow={!isNight}
-          shadow-mapSize={[2048, 2048]}
+          shadow-mapSize={hasNeighbours ? [4096, 4096] : [2048, 2048]}
           shadow-camera-left={-reach}
           shadow-camera-right={reach}
           shadow-camera-top={reach}
@@ -267,9 +279,10 @@ export default function Viewer({
         />
         <group position={[-layout.center.x, 0, -layout.center.z]}>
           {shownSite ? <SiteGround {...shownSite} layout={layout} /> : <Surroundings layout={layout} />}
+          {envelope && <EnvelopeVolume envelope={envelope} />}
           <BuildingModel {...model} hoveredUnitId={hoveredUnitId} onHoverUnit={setHoveredUnitId} />
         </group>
-        <CameraRig ref={ref} layout={layout} activeFloor={activeFloor} streetAngle={streetAngle} />
+        <CameraRig ref={ref} layout={layout} activeFloor={activeFloor} streetAngle={streetAngle} hasNeighbours={hasNeighbours} />
         <LabelProjector labels={labels} elements={labelElements} />
       </Canvas>
       <LabelLayer labels={labels} elements={labelElements} />

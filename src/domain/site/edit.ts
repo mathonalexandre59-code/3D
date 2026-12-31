@@ -1,6 +1,8 @@
 import { distance, mainStreet, polygonArea, siteEdges } from "./geometry";
 import { SITE_LIMITS, outlineProblem, type Access, type Placement, type Site, type SitePoint } from "./schema";
+import { MAX_KEEP_OUTS, type KeepOut } from "./land";
 import { roundPoint, slotFinder, type Clearances } from "./slots";
+import { labelPoint } from "./polygons";
 
 /*
  * Les gestes de l'écran « Terrain ». Chacun rend un nouveau terrain, ou `null` s'il le rendrait
@@ -135,3 +137,28 @@ export function setShare(site: Site, index: number, share: number): Site {
 
 /** « 2 500 m² », sans surprise d'arrondi : la surface d'un contour tapé au centimètre. */
 export const siteArea = (site: Pick<Site, "outline">) => Math.round(polygonArea(site.outline) * 10) / 10;
+
+// ─────────────────────────── Zones à ne pas construire ───────────────────────────
+
+const withZone = (site: Site, index: number, outline: SitePoint[]): Site | null =>
+  outlineIsClean(outline) ? { ...site, keepOut: site.keepOut.map((z, i) => (i === index ? { ...z, outline } : z)) } : null;
+/** Une zone peut être plus petite qu'un terrain, mais ses côtés ne se croisent pas non plus. */
+const outlineIsClean = (outline: readonly SitePoint[]) => {
+  const problem = outlineProblem(outline);
+  return polygonArea(outline) > 1 && (problem === null || problem.startsWith("Le terrain doit faire"));
+};
+
+export const addKeepOut = (site: Site, zone: KeepOut): Site | null =>
+  site.keepOut.length >= MAX_KEEP_OUTS || site.keepOut.some((z) => z.id === zone.id) ? null : { ...site, keepOut: [...site.keepOut, zone] };
+/** Une zone carrée au milieu du terrain, à déplacer et à déformer ensuite. */
+export function newKeepOut(site: Site, id: string): KeepOut {
+  const { x, y } = labelPoint(site.outline);
+  const half = Math.max(2, Math.min(8, Math.round(Math.sqrt(polygonArea(site.outline)) / 10)));
+  return { id, label: "Zone à préserver", outline: [[-half, -half], [half, -half], [half, half], [-half, half]].map(([dx, dy]) => roundPoint({ x: x + dx, y: y + dy })) };
+}
+export const removeKeepOut = (site: Site, index: number): Site => ({ ...site, keepOut: site.keepOut.filter((_, i) => i !== index) });
+export const renameKeepOut = (site: Site, index: number, label: string): Site => ({ ...site, keepOut: site.keepOut.map((z, i) => (i === index ? { ...z, label } : z)) });
+export const moveKeepOut = (site: Site, index: number, by: SitePoint) =>
+  withZone(site, index, site.keepOut[index].outline.map((p) => roundPoint({ x: p.x + by.x, y: p.y + by.y })));
+export const moveKeepOutCorner = (site: Site, index: number, corner: number, to: SitePoint) =>
+  withZone(site, index, site.keepOut[index].outline.map((p, i) => (i === corner ? roundPoint(to) : p)));

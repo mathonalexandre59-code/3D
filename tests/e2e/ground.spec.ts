@@ -132,8 +132,10 @@ test("tire des consignes d'un PDF importé, avec la page d'origine", async ({ pa
 test("dessine le terrain, l'étudie, et applique une implantation au scénario", async ({ page }) => {
   await createHorizonCopy(page);
   await goTo(page, "Terrain");
+  await page.getByRole("button", { name: "Continuer sans adresse" }).click();
   await land(page).getByLabel("Surface du terrain (m²)").fill("3 000");
   await land(page).getByRole("button", { name: "Dessiner ce terrain" }).first().click();
+  await land(page).getByRole("tab", { name: "Parcelle" }).click();
   await expect(land(page)).toContainText("Forme supposée");
 
   // Dimensions exactes au clavier, coin déplacé à la flèche, puis annulation du geste.
@@ -149,6 +151,7 @@ test("dessine le terrain, l'étudie, et applique une implantation au scénario",
   await expect(land(page)).toContainText("3 200 m²");
   await land(page).getByRole("button", { name: /^Orientation/ }).click();
   await land(page).getByLabel("La rue principale est située").selectOption({ label: "au sud du terrain" });
+  await land(page).getByRole("tab", { name: "Implantation" }).click();
   await expect(land(page)).toContainText("Hypothèses de travail pour les règles manquantes");
 
   await land(page).getByRole("button", { name: "Étudier le terrain" }).click();

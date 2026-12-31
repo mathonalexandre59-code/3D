@@ -4,6 +4,7 @@ import {
   interpretDecision,
   interpretLocally,
   isDecision,
+  landToFind,
   reconcileEntries,
   recentEntries,
   replyTo,
@@ -68,6 +69,7 @@ export function useConversation({
   market,
   onMissingCommune,
   onInterior,
+  onFindLand,
   openUnit,
   onInteriorSteps,
   interiorExamples,
@@ -88,6 +90,8 @@ export function useConversation({
   onMissingCommune: () => void;
   /** Traite une demande sur l'intérieur d'un logement. `null` si ce n'en est pas une. */
   onInterior: (text: string) => { text: string; suggestions: string[] } | null;
+  /** L'utilisateur donne l'adresse ou la référence de son terrain : la carte s'ouvre dessus. */
+  onFindLand: (query: string) => void;
   /** Le logement ouvert, tel qu'on le décrit à l'IA. `null` si l'on regarde le bâtiment. */
   openUnit: { id: string; describe: () => string } | null;
   /** Exécute les phrases de l'IA dans le logement qui était ouvert au moment de la demande. */
@@ -183,6 +187,11 @@ export function useConversation({
     // L'intérieur des logements : les phrases simples se traitent dans le navigateur, sans IA.
     const interior = onInterior(text);
     if (interior) return note(interior.text, interior.suggestions);
+    const land = landToFind(text);
+    if (land) {
+      onFindLand(land);
+      return note(`J'ouvre la carte du cadastre et j'y cherche « ${land} ». Vérifiez la parcelle, ajoutez ses voisines si besoin, puis cliquez sur « Utiliser ce terrain ».`);
+    }
     setThinking(true);
     try {
       // D'abord les règles gratuites, dans le navigateur. L'IA n'est appelée qu'ensuite.

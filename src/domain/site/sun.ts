@@ -4,8 +4,9 @@ import type { Site, SitePoint } from "./schema";
 /**
  * La course du soleil, et les heures de soleil direct reçues par les logements.
  *
- * Calcul géométrique : terrain plat, ciel dégagé, sans les bâtiments voisins, que l'application ne
- * connaît pas. C'est un moyen de COMPARER des implantations, pas une étude d'ensoleillement.
+ * Calcul géométrique : terrain plat, ciel dégagé. L'ombre des bâtiments voisins n'est comptée que si
+ * leur hauteur est connue (parcelle choisie sur la carte). C'est un moyen de COMPARER des
+ * implantations, pas une étude d'ensoleillement.
  */
 export interface SunPosition {
   /** Hauteur au-dessus de l'horizon, en degrés. Négative la nuit. */
@@ -66,12 +67,32 @@ function facadesOf(unit: PlacedUnit, building: PlacedBuilding, through: boolean)
   });
 }
 
+/** Les voisins dont la hauteur est connue : les seuls dont l'ombre peut être calculée. */
+export const shadingNeighbours = (site: { land?: Site["land"] }) => (site.land?.around.buildings ?? []).filter((b): b is { outline: SitePoint[]; height: number } => b.height !== null && b.height > 0);
+
 /** `null` si l'orientation du terrain n'est pas connue. */
-export function sunlightOf(site: Pick<Site, "north" | "latitude">, layout: BuildingLayout, when: SunDay = "winter"): Sunlight | null {
+export function sunlightOf(site: Pick<Site, "north" | "latitude"> & Partial<Pick<Site, "land">>, layout: BuildingLayout, when: SunDay = "winter"): Sunlight | null {
   if (site.north === null) return null;
   const positions = Array.from({ length: Math.round(24 / STEP) }, (_, i) => sunPosition(site.latitude ?? DEFAULT_LATITUDE, SUN_DAYS[when].day, (i + 0.5) * STEP))
     .filter((p) => p.altitude > 0)
     .map(({ altitude, azimuth }) => ({ to: towardSun(site.north!, azimuth), rise: Math.tan(altitude * RAD) }));
+
+  const neighbours = shadingNeighbours(site);
+  /** Un voisin passe-t-il entre ce point et le soleil ? Le rayon est suivi jusqu'au premier mur croisé. */
+  const isBehind = (from: SitePoint, height: number, to: SitePoint, rise: number) =>
+    neighbours.some(({ outline, height: top }) => {
+      if (top <= height) return false;
+      const most = (top - height) / rise;
+      return outline.some((a, i) => {
+        const b = outline[(i + 1) % outline.length];
+        const [ex, ey] = [b.x - a.x, b.y - a.y];
+        const across = to.x * ey - to.y * ex;
+        if (Math.abs(across) < 1e-9) return false;
+        const t = ((a.x - from.x) * ey - (a.y - from.y) * ex) / across;
+        const s = ((a.x - from.x) * to.y - (a.y - from.y) * to.x) / across;
+        return t > 0 && t < most && s >= 0 && s <= 1;
+      });
+    });
 
   /** Un autre bâtiment passe-t-il entre ce point et le soleil ? */
   const isShaded = (from: { x: number; z: number }, height: number, own: number, to: SitePoint, rise: number) =>
@@ -103,7 +124,7 @@ export function sunlightOf(site: Pick<Site, "north" | "latitude">, layout: Build
     const faces = facadesOf(unit, building, through);
     const height = (unit.floor + 0.5) * GEOMETRY.floorHeight;
     const lit = positions.filter(({ to, rise }) =>
-      faces.some(({ at, normal }) => normal.x * to.x + normal.y * to.y > 0.02 && !isShaded(at, height, unit.building, to, rise)),
+      faces.some(({ at, normal }) => normal.x * to.x + normal.y * to.y > 0.02 && !isShaded(at, height, unit.building, to, rise) && !isBehind({ x: at.x, y: at.z }, height, to, rise)),
     );
     byUnit.set(unit.unitId, lit.length * STEP);
   }

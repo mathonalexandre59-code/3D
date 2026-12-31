@@ -2,7 +2,7 @@ import { heightOf, layoutBuilding, type BuildingLayout } from "../building";
 import { computeMetrics, formatNumber, plural, type Program, type ProgramMetrics } from "../program";
 import { measureSite, type SiteMeasure } from "../site";
 import { describeExpected, describeSource, formatValue, requirementLabel } from "./describe";
-import { INSIDE, type Requirement } from "./schema";
+import { INSIDE, KEEP_OUT, type Requirement } from "./schema";
 
 /**
  * Compare le programme à chacune de ses consignes. Tout est mesuré par le moteur : aucune valeur
@@ -116,7 +116,17 @@ export function checkRequirements(measured: Measured): RequirementCheck[] {
         gap: isOut ? site.overhang : 0,
       }]
     : [];
-  return inside.concat(measured.program.requirements.map((requirement): RequirementCheck => {
+  const reserved: RequirementCheck[] = site && measured.program.site!.keepOut.length > 0
+    ? [{
+        requirement: KEEP_OUT,
+        label: "Zones à ne pas construire",
+        expected: "aucun bâtiment dessus",
+        actual: site.trespass.area > 0 ? `${formatValue("footprint_area", site.trespass.area)} sur ${site.trespass.labels.map((l) => `« ${l} »`).join(", ")}` : "Aucun bâtiment dessus",
+        state: site.trespass.area > 0 ? "broken" : "met",
+        gap: site.trespass.area,
+      }]
+    : [];
+  return inside.concat(reserved, measured.program.requirements.map((requirement): RequirementCheck => {
     const base = { requirement, label: requirementLabel(requirement), expected: describeExpected(requirement) };
     const value = valueOf(requirement, measured);
     if ("missing" in value) return { ...base, actual: value.missing, state: "unknown", gap: 0 };
@@ -135,4 +145,8 @@ export function newBreaches(before: readonly RequirementCheck[], after: readonly
 
 /** « Hauteur des bâtiments : 14,2 m, pour 12 m au plus (PLU zone UB) » */
 export const describeBreach = ({ requirement, label, expected, actual }: RequirementCheck) =>
-  requirement === INSIDE ? `Un bâtiment sortirait du terrain : ${actual}` : `${label} : ${actual}, pour ${expected} (${describeSource(requirement.source, true)})`;
+  requirement === INSIDE
+    ? `Un bâtiment sortirait du terrain : ${actual}`
+    : requirement === KEEP_OUT
+      ? `Un bâtiment empiéterait sur une zone à ne pas construire : ${actual}`
+      : `${label} : ${actual}, pour ${expected} (${describeSource(requirement.source, true)})`;

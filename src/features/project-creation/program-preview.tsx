@@ -1,7 +1,7 @@
 import { ProgramElevation } from "@/components/charts/program-elevation";
 import { Notice } from "@/components/ui/notice";
 import { checkProgram, computeMetrics, formatArea, formatEuros, formatNumber, type Program } from "@/domain/program";
-import { checkRequirements, measureProgram, subjectInfo } from "@/domain/requirements";
+import { checkRequirements, isBuiltIn, measureProgram, subjectInfo } from "@/domain/requirements";
 import type { Site } from "@/domain/site";
 import { CheckLine } from "../requirements/check-row";
 import { PlotPreview, SiteThumbnail } from "../site/site-plan";
@@ -70,7 +70,7 @@ function Summary({ program }: { program: ReturnType<typeof previewProgram> }) {
 function Gaps({ program }: { program: Program }) {
   const broken = checkRequirements(measureProgram(program)).filter((c) => c.state === "broken");
   // Ce qui dépend de l'implantation se règle à la création : le bâtiment n'est encore posé que provisoirement.
-  const settled = broken.filter(({ requirement }) => requirement.id !== "inside" && !subjectInfo(requirement.subject).site);
+  const settled = broken.filter(({ requirement }) => !isBuiltIn(requirement) && !subjectInfo(requirement.subject).site);
   return (
     <>
       {settled.length > 0 && (

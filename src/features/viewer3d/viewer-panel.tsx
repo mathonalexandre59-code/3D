@@ -1,7 +1,7 @@
 "use client";
 
 import { clsx } from "clsx";
-import { Building2, ChevronDown, DoorOpen, Maximize2, Minimize2, Minus, PanelTop, Plus, Rotate3d, Sofa, Sun, X } from "lucide-react";
+import { BoxSelect, Building2, ChevronDown, DoorOpen, Maximize2, Minimize2, Minus, PanelTop, Plus, Rotate3d, Sofa, Sun, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import { Component, useMemo, useRef, useState, type ReactNode } from "react";
 import { ProgramElevation } from "@/components/charts/program-elevation";
@@ -10,6 +10,7 @@ import type { BuildingLayout, PlacedUnit } from "@/domain/building";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuItem, MenuLine } from "@/components/ui/menu";
 import { floating } from "@/components/ui/floating";
+import { envelopeOf } from "@/domain/changes";
 import { interiorOf } from "@/domain/interior";
 import { TYPOLOGIES, floorLabel, formatArea, formatNumber, type Program, type ProgramMetrics } from "@/domain/program";
 import { measureProgram } from "@/domain/requirements";
@@ -55,6 +56,9 @@ export interface ViewerPanelProps {
   onSelectUnit: (unitId: string | null) => void;
   /** Ouvre l'intérieur d'un logement. `null` quand un autre programme que l'actuel est affiché. */
   onEnterUnit: ((unitId: string) => void) | null;
+  /** Le gabarit permis par les consignes, superposé à la maquette. */
+  showsEnvelope: boolean;
+  onShowEnvelope: (shows: boolean) => void;
   /** Vrai quand les panneaux latéraux sont masqués. */
   expanded: boolean;
   onToggleExpanded: () => void;
@@ -84,6 +88,7 @@ export function ViewerPanel(props: ViewerPanelProps) {
   const [sunAt, setSunAt] = useState<SunMoment | null>(null);
   const sun = useMemo(() => (program.site && sunAt ? sunDirection(program.site, sunAt) : null), [program.site, sunAt]);
   const sunlight = useMemo(() => program.site && sunlightOf(program.site, layout), [program.site, layout]);
+  const envelope = useMemo(() => (props.showsEnvelope && program.site ? envelopeOf(program.site, program.requirements) : null), [props.showsEnvelope, program.site, program.requirements]);
   const hasResidual = layout.commons.some((c) => c.kind === "residual");
 
   const fallback = (
@@ -114,6 +119,7 @@ export function ViewerPanel(props: ViewerPanelProps) {
             interiors={interiors}
             shownSite={shownSite}
             sun={sun}
+            envelope={envelope}
             onSelectUnit={props.onSelectUnit}
             onClearSelection={() => props.onSelectUnit(null)}
           />
@@ -153,6 +159,7 @@ export function ViewerPanel(props: ViewerPanelProps) {
       {webgl && (
         <div className="pointer-events-none absolute inset-x-3 bottom-3 z-30 flex items-end justify-between gap-3">
           <p className="hidden max-w-md text-xs text-ink-muted sm:block">
+            {envelope && `${envelope.hasHeight ? "En vert, le gabarit permis par vos règles" : "En vert, la zone constructible : aucune règle de hauteur n'est renseignée"}. Ce n'est pas un droit à construire. `}
             {shownSite ? "Maquette indicative. Places et voies posées par l'application, arbres et voitures décoratifs." : "Maquette indicative, générée à partir du programme."}
             {closed > 0 && ` ${closed === 1 ? "Un logement redessiné reste fermé ici : ouvrez-le" : `${closed} logements redessinés restent fermés ici : ouvrez-les`} pour les vraies dimensions.`}
           </p>
@@ -192,6 +199,19 @@ export function ViewerPanel(props: ViewerPanelProps) {
                   >
                     Intérieur des logements
                   </MenuItem>
+                  {program.site && (
+                    <MenuItem
+                      icon={BoxSelect}
+                      label="Gabarit permis"
+                      pressed={props.showsEnvelope}
+                      onClick={() => {
+                        close();
+                        props.onShowEnvelope(!props.showsEnvelope);
+                      }}
+                    >
+                      Gabarit permis
+                    </MenuItem>
+                  )}
                   {program.site && (
                     <MenuItem
                       icon={Sun}

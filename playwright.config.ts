@@ -13,12 +13,14 @@ const withSupabase = Boolean(process.env.SUPABASE_URL);
 const port = withSupabase ? 3202 : 3201;
 /** Faux serveur OpenAI : les tests ne coûtent rien et n'appellent aucun service extérieur. */
 const openAiPort = port + 90;
+/** Faux cadastre, faux PLU et faux risques : un quartier inventé. */
+const landPort = port + 80;
 const preinstalled = "/opt/pw-browsers/chromium";
 
 export default defineConfig({
   testDir: "tests/e2e",
   outputDir: `test-results/${withSupabase ? "supabase" : "local"}`,
-  testMatch: withSupabase ? "supabase.spec.ts" : ["local.spec.ts", "ground.spec.ts", "interior.spec.ts", "survey.spec.ts", "design.spec.ts", "scenarios.spec.ts", "documents.spec.ts", "demonstration.spec.ts", "market.spec.ts"],
+  testMatch: withSupabase ? "supabase.spec.ts" : ["local.spec.ts", "ground.spec.ts", "land.spec.ts", "interior.spec.ts", "survey.spec.ts", "design.spec.ts", "scenarios.spec.ts", "documents.spec.ts", "demonstration.spec.ts", "market.spec.ts"],
   fullyParallel: true,
   workers: 3,
   timeout: 40_000,
@@ -44,6 +46,11 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
+      command: `node tests/fake-land.mjs ${landPort}`,
+      url: `http://127.0.0.1:${landPort}`,
+      reuseExistingServer: false,
+    },
+    {
       command: `node node_modules/next/dist/bin/next start -p ${port}`,
       url: `http://127.0.0.1:${port}/connexion`,
       reuseExistingServer: false,
@@ -52,6 +59,8 @@ export default defineConfig({
         ARCHI_DATA_DIR: path.join(tmpdir(), `archi-e2e-${process.pid}`),
         OPENAI_API_KEY: "cle-de-test",
         OPENAI_BASE_URL: `http://127.0.0.1:${openAiPort}/v1`,
+        LAND_MAPS_URL: `http://127.0.0.1:${landPort}`,
+        LAND_RISKS_URL: `http://127.0.0.1:${landPort}`,
       },
     },
   ],

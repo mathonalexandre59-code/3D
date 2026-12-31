@@ -52,8 +52,8 @@ export function SurveySheet({ survey, stage }: { survey: OpenSurvey; stage: Trac
   );
 }
 
-const Dot = ({ at, px }: { at: Point; px: (n: number) => number }) => <circle cx={at.x} cy={at.y} r={px(4.5)} fill={BLUE} stroke="#fff" strokeWidth={px(1.5)} />;
-const Line = ({ a, b, px, dashed = false }: { a: Point; b: Point; px: (n: number) => number; dashed?: boolean }) => (
+export const Dot = ({ at, px }: { at: Point; px: (n: number) => number }) => <circle cx={at.x} cy={at.y} r={px(4.5)} fill={BLUE} stroke="#fff" strokeWidth={px(1.5)} />;
+export const Line = ({ a, b, px, dashed = false }: { a: Point; b: Point; px: (n: number) => number; dashed?: boolean }) => (
   <g strokeLinecap="round">
     <path d={`M${a.x} ${a.y} L${b.x} ${b.y}`} stroke="#fff" strokeOpacity={0.8} strokeWidth={px(5)} />
     <path d={`M${a.x} ${a.y} L${b.x} ${b.y}`} stroke={BLUE} strokeWidth={px(2)} strokeDasharray={dashed ? `${px(6)} ${px(5)}` : undefined} />
@@ -61,7 +61,7 @@ const Line = ({ a, b, px, dashed = false }: { a: Point; b: Point; px: (n: number
 );
 
 /** Un texte lisible par-dessus n'importe quel plan. */
-function Label({ at, px, children, turned = false, color = BLUE }: { at: Point; px: (n: number) => number; children: string; turned?: boolean; color?: string }) {
+export function Label({ at, px, children, turned = false, color = BLUE }: { at: Point; px: (n: number) => number; children: string; turned?: boolean; color?: string }) {
   return (
     <text
       x={at.x}

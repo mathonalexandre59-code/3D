@@ -19,7 +19,7 @@ import {
 import { layoutBuilding } from "../building";
 import { newBlocking, ruleTitle } from "../design";
 import { interiorOf, isSurveyed, MAX_PLANS, measuredArea, planProblem, type SavedPlan, type UnitInterior } from "../interior";
-import { INSIDE, checkRequirements, describeBreach, measureProgram, newBreaches, type RequirementCheck, type Subject } from "../requirements";
+import { INSIDE, KEEP_OUT, checkRequirements, describeBreach, measureProgram, newBreaches, type RequirementCheck, type Subject } from "../requirements";
 import type { ChangeRequest, Operation } from "./schema";
 import type { Site } from "../site";
 import { scaleMix, settleBuildings } from "./placing";
@@ -375,7 +375,7 @@ export function applyChange(
   } else if (requirements.length > 0 || site) {
     const before = checkRequirements(measureProgram({ ...program, requirements, site: build || !site ? site : (program.site ?? site) }));
     let broken = newBreaches(before, checkRequirements(measureProgram(next)));
-    if (next.site && !build && sites.length === 0 && broken.some((c) => c.requirement === INSIDE || PLACEMENT_RULES.has(c.requirement.subject))) {
+    if (next.site && !build && sites.length === 0 && broken.some((c) => c.requirement === INSIDE || c.requirement === KEEP_OUT || PLACEMENT_RULES.has(c.requirement.subject))) {
       const buildings = settleBuildings(next, layoutBuilding(next));
       const moved = buildings && { ...next, site: { ...next.site, buildings } };
       const remaining = moved && newBreaches(before, checkRequirements(measureProgram(moved)));

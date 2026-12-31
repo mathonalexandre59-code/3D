@@ -37,6 +37,7 @@ import {
   type Scenario,
 } from "@/domain/projects";
 import { checkRequirements, measureProgram } from "@/domain/requirements";
+import { communeOfParcel } from "@/domain/land";
 import { LAYOUT_LABELS, latitudeOf } from "@/domain/site";
 import { AssistantPanel } from "../assistant/assistant-panel";
 import { useConversation } from "../assistant/use-conversation";
@@ -143,6 +144,8 @@ export function Workspace({
 
   /** La maquette occupe tout l'écran, pour une projection. « Échap » rend les panneaux. */
   const [expanded, setExpanded] = useState(false);
+  /** Le gabarit permis par les consignes, superposé à la maquette. */
+  const [showsEnvelope, setShowsEnvelope] = useState(false);
   useEffect(() => {
     if (!expanded) return;
     const onKeyDown = (event: KeyboardEvent) => event.key === "Escape" && setExpanded(false);
@@ -195,6 +198,8 @@ export function Workspace({
     setTab("model");
   }, []);
   const [studying, setStudying] = useState(false);
+  /** L'adresse demandée dans la conversation, à chercher sur la carte. */
+  const [landSearch, setLandSearch] = useState({ query: "", id: 0 });
   const ground = useGround(revision.program);
   const commune = market.market?.commune ?? null;
   const latitude = commune && latitudeOf(commune.department.code);
@@ -274,6 +279,10 @@ export function Workspace({
     market: market.market,
     onMissingCommune: showMarket,
     onInterior: (text) => answerInterior(text),
+    onFindLand: (query) => {
+      setLandSearch(({ id }) => ({ query, id: id + 1 }));
+      showGround("site");
+    },
     openUnit: openUnit && { id: openUnit.shell.unitId, describe: () => describeOpenUnit(openUnit) },
     onInteriorSteps: (answer, unitId) => latestSteps.current(answer, unitId),
     interiorExamples: interior && interiorExamples(interior),
@@ -419,12 +428,16 @@ export function Workspace({
       return null;
     }
     ground.discard();
+    // La parcelle dit dans quelle commune se trouve le projet : ses données de marché suivent.
+    const parcel = operations.find((o) => o.action === "set_site")?.site?.land?.commune;
+    const linked = parcel && !market.market && (await market.choose({ code: communeOfParcel(parcel.code) }));
     const left: string[] = result.left;
     conversation.note(
       [
         `${result.revision.summary}. C'est enregistré (version ${result.revision.number})${toAll && left.length === 0 ? " dans tous les scénarios" : ""} ; vous pouvez annuler à tout moment.`,
         ...(left.length > 0 ? [`Consignes non appliquées à : ${left.join(", ")}. Ouvrez ces scénarios pour les vérifier.`] : []),
         ...(preview.ok ? preview.notes : []),
+        ...(linked ? [`Le projet est rattaché à la commune de ${parcel.name}, d'après la parcelle : l'écran « Marché » est renseigné.`] : []),
       ].join("\n"),
     );
     return result.revision;
@@ -433,15 +446,17 @@ export function Workspace({
   const study = async ({ count, assumptions }: StudyRequest) => {
     setStudying(true);
     try {
-      const others = ground.operations.filter((o) => o.action !== "set_requirements");
-      const operations: Operation[] =
-        assumptions.length > 0 ? [...others, { action: "set_requirements", requirements: [...ground.requirements, ...assumptions] }] : ground.operations;
-      const base = operations.length > 0 ? await commitGround(operations, false) : revision;
-      if (!base) return;
+      setGroundError(null);
       // Laisse l'écran afficher « Recherche… » : le calcul occupe ensuite le navigateur une seconde ou deux.
       await new Promise((resolve) => setTimeout(resolve, 40));
-      const result = studySite(base.program, count);
+      const result = studySite({ ...revision.program, site: ground.site, requirements: [...ground.requirements, ...assumptions] }, count);
       if (result.options.length === 0) return setGroundError(result.notes.join(" "));
+      // Une hypothèse qui empêchait tout n'est pas enregistrée.
+      const kept = assumptions.filter((r) => !result.relaxed.includes(r));
+      const others = ground.operations.filter((o) => o.action !== "set_requirements");
+      const operations: Operation[] = kept.length > 0 ? [...others, { action: "set_requirements", requirements: [...ground.requirements, ...kept] }] : ground.operations;
+      const base = operations.length > 0 ? await commitGround(operations, false) : revision;
+      if (!base) return;
       const names = scenarios.map((s) => s.name);
       conversation.proposeVariants(`Étudie le terrain : ${count > 1 ? `${count} implantations` : "une implantation"}`, studyItems(base.program, names, [], result), result.notes, base.id);
     } finally {
@@ -779,17 +794,25 @@ export function Workspace({
             {place === "site" && (
               <div className="absolute inset-0 z-10">
                 <SiteView
+                  key={landSearch.id}
+                  search={landSearch.query}
+                  onSearched={() => setLandSearch((s) => ({ ...s, query: "" }))}
                   ground={ground}
+                  documents={documents}
                   scenarioName={active.name}
                   freeScenarios={MAX_SCENARIOS - scenarios.length}
                   latitude={latitude}
-                  communeName={commune?.name ?? null}
+                  commune={commune}
                   busy={busy || studying}
                   error={groundError}
                   onSave={() => void commitGround(ground.operations, false)}
                   onStudy={(request) => void study(request)}
                   onOpenRequirements={() => showGround("requirements")}
                   onOpenMarket={showMarket}
+                  onShowEnvelope={() => {
+                    setShowsEnvelope(true);
+                    showModel();
+                  }}
                 />
               </div>
             )}
@@ -872,6 +895,8 @@ export function Workspace({
                 onSelectFloor={selectFloor}
                 onSelectUnit={setSelectedUnitId}
                 onEnterUnit={showsOther ? null : (id) => leaveStudio(id)}
+                showsEnvelope={showsEnvelope}
+                onShowEnvelope={setShowsEnvelope}
                 expanded={expanded}
                 onToggleExpanded={() => setExpanded(!expanded)}
               />

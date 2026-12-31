@@ -13,6 +13,7 @@ import { plural, type Program } from "@/domain/program";
 import {
   checkRequirements,
   describeSource,
+  isBuiltIn,
   measureProgram,
   requirementKey,
   subjectInfo,
@@ -169,7 +170,7 @@ export function RequirementsView({ ground, lockedTotalUnits, otherScenarios, sha
         )}
 
         {GROUPS.map(([family, title]) => {
-          const list = checks.filter((c) => (c.requirement.id === "inside" ? family === "planning" : subjectInfo(c.requirement.subject).family === family));
+          const list = checks.filter((c) => (isBuiltIn(c.requirement) ? family === "planning" : subjectInfo(c.requirement.subject).family === family));
           const locked = family === "program" ? lockedTotalUnits : null;
           if (list.length === 0 && locked === null) return null;
           return (
@@ -237,7 +238,7 @@ function Row({ check, isOpen, onToggle, onLevel, onEdit, onDelete, onOpenSite }:
   const detailId = useId();
   const { requirement, label, expected, actual, state } = check;
   const { source } = requirement;
-  const isOwn = requirement.id === "inside";
+  const isOwn = isBuiltIn(requirement);
   const isNote = requirement.subject === "note" && !isOwn;
   const needsSite = state === "unknown" && requirement.subject !== "note" && actual === "Renseignez le terrain";
   const link = "font-semibold text-navy underline-offset-4 hover:underline";

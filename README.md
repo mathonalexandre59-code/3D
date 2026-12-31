@@ -3,7 +3,7 @@
 Copilote de programmation immobilière : un assistant conversationnel, un programme de
 logements et une maquette 3D, synchronisés.
 
-**État : terrain et consignes** — on part d'un terrain, d'un brief ou d'un programme, puis on modifie le programme en écrivant une phrase. La proposition s'affiche dans la
+**État : parcelle réelle** — on part d'une adresse, d'un terrain, d'un brief ou d'un programme, puis on modifie le programme en écrivant une phrase. La proposition s'affiche dans la
 maquette et dans les chiffres avant validation, puis on accepte ou on refuse. Un projet peut contenir
 plusieurs scénarios, proposés par l'assistant ou créés à la main, que l'on compare côte à côte avant de
 choisir le principal. Chacun a son historique. Les demandes courantes sont comprises sans IA. Des plans
@@ -13,7 +13,8 @@ Un plan fictif pour s'exercer : [docs/exemples/plan-exemple.pdf](docs/exemples/p
 Les consignes de départ (hauteur, retraits, espaces verts, stationnement, nombre de logements) se saisissent ou se lisent dans un
 texte ou un PDF. Elles gardent leur source et encadrent toutes les modifications : une demande qui enfreint une consigne
 obligatoire est refusée. L'étude de faisabilité cherche ce qu'un terrain peut accueillir et compare plusieurs implantations en 3D.
-Elle contrôle les règles données par l'utilisateur ; elle ne connaît aucun PLU.
+À partir d'une adresse, l'application retrouve la parcelle au cadastre, ses voisins, sa zone du PLU, ses servitudes et ses risques, chacun avec sa
+source. Elle ouvre le règlement du PLU et propose les chiffres qu'elle y lit, phrase et page à l'appui : l'utilisateur confirme chaque règle.
 On entre aussi dans chaque logement : on déplace les cloisons, on place des portes et des meubles, on choisit les sols et
 les couleurs, puis on visite à hauteur d'œil, dans des pièces à la lumière et aux matières réalistes. Ces plans intérieurs
 sont indicatifs.
@@ -52,6 +53,14 @@ Les fichiers de `data/market` sont préparés à partir des publications officie
 [parc social](https://www.statistiques.developpement-durable.gouv.fr/54-millions-de-logements-locatifs-sociaux-en-france-au-1er-janvier-2025)
 (SDES, RPLS) et [ménages](https://www.insee.fr/fr/statistiques/9006167) (Insee). Pour les mettre à jour :
 `node scripts/build-market-data.mjs <dossier de travail>`, puis corriger les dates dans `src/domain/market/sources.ts`.
+
+## Parcelle et contraintes
+
+L'application interroge à la demande des services publics gratuits, sans compte ni clé : [Géoplateforme de l'IGN](https://geoservices.ign.fr)
+(cadastre, bâtiments, rues, altitudes, adresses, fonds de carte), [Géoportail de l'urbanisme](https://www.geoportail-urbanisme.gouv.fr) (zones,
+prescriptions, servitudes, règlements) et [Géorisques](https://www.georisques.gouv.fr). Le serveur ne leur envoie que l'adresse cherchée et la
+position de la parcelle, jamais le nom du projet ni celui de l'utilisateur. Le fond de carte et le PDF du règlement sont chargés directement par le
+navigateur, comme en consultant ces sites. Les essais automatiques utilisent un quartier inventé (`tests/fake-land.mjs`).
 
 Les meubles et les matières des logements (`public/interior`) sont fabriqués par le projet : aucun modèle ni aucune photo
 de tiers. Pour les refaire : `node scripts/build-furniture.mjs` (l'en-tête du fichier dit quoi installer).

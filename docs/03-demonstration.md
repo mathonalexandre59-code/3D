@@ -1,6 +1,6 @@
 # Présenter l'application
 
-Un déroulé de quinze minutes environ, à dire et à montrer. Chaque phrase de ce guide est vérifiée par un test
+Un déroulé de dix-sept minutes environ, à dire et à montrer. Chaque phrase de ce guide est vérifiée par un test
 automatique (`tests/e2e/demonstration.spec.ts`) : écrivez-les telles quelles.
 
 ## La veille
@@ -13,6 +13,8 @@ automatique (`tests/e2e/demonstration.spec.ts`) : écrivez-les telles quelles.
 3. **Faites tout le parcours une fois**, sur l'ordinateur et l'écran du rendez-vous. Puis remettez à zéro à nouveau.
 4. Si vous comptez montrer un plan, préparez un PDF sans information confidentielle et essayez de l'importer.
    Pour montrer le relevé, redessinez un logement la veille dans un autre projet, car la Résidence Horizon repart de zéro.
+5. **Choisissez l'adresse d'un terrain que votre interlocuteur connaît**, et essayez-la : certaines communes n'ont pas déposé
+   leur PLU sur le Géoportail de l'urbanisme. L'application le dit, mais mieux vaut le savoir avant.
 
 Utilisez un ordinateur et une version récente de Chrome ou d'Edge. `F11` met le navigateur en plein écran.
 
@@ -108,9 +110,21 @@ implantations : logements, places, espaces verts, soleil. Cliquez sur **Voir en 
 - Cliquez sur **Consignes**, en haut : chaque règle garde sa source et son état.
 
 > « Ce que vous donnez au départ, un brief, un PDF ou une phrase, encadre ensuite toutes les modifications.
-> L'application ne connaît pas votre PLU : elle contrôle les règles que vous avez validées. »
+> L'application contrôle les règles que vous avez validées, et rien d'autre. »
 
-### 11. La conclusion (30 secondes)
+### 11. Une vraie parcelle (2 minutes)
+
+Cliquez sur **Terrain**, puis sur l'onglet **Parcelle** et sur **Retrouver la parcelle**. Tapez l'adresse préparée la veille, puis
+`Entrée`. La parcelle est choisie ; un clic sur une voisine l'ajoute. Cliquez sur **Utiliser ce terrain**.
+
+- Montrez le plan : la vraie forme, les rues et les bâtiments voisins viennent de l'IGN.
+- Ouvrez l'onglet **Contraintes** : la zone du PLU, puis **Servitudes** et **Risques**, chacun avec sa source.
+- Cliquez sur **Abandonner** : la Résidence Horizon garde son terrain d'exemple.
+
+> « L'application trouve la zone du PLU et ouvre son règlement à la bonne page. Mais elle ne retient aucune règle à votre place :
+> vous lisez la phrase, et vous confirmez. »
+
+### 12. La conclusion (30 secondes)
 
 Revenez sur **Bâtiment**. En bas à droite de la maquette, cliquez sur **Agrandir la maquette**. `Échap` rend les panneaux.
 
@@ -125,7 +139,8 @@ Revenez sur **Bâtiment**. En bas à droite de la maquette, cliquez sur **Agrand
 | La maquette est-elle le vrai projet ? | Non, c'est une volumétrie indicative, générée à partir du programme et du terrain que vous avez dessiné. Elle ne remplace pas le travail de l'architecte. |
 | Le plan des logements est-il celui de l'architecte ? | Non, sauf si vous l'avez redessiné sur le plan importé. Sinon, l'application propose un plan de départ pour chaque type, que l'on modifie. Les surfaces des pièces sont indicatives. Les murs extérieurs, les fenêtres et la porte d'entrée viennent de la maquette. |
 | Peut-on mettre nos propres meubles ? | Pas encore : le catalogue contient des meubles courants, sans marque ni prix. |
-| D'où viennent les règles d'urbanisme ? | De vous : saisies, ou lues dans un document que vous importez, avec la page et la date. Le cadastre et le PLU ne sont pas encore importés automatiquement. L'étude ne tient pas compte de la pente, du sol ni des voisins. |
+| D'où viennent les règles d'urbanisme ? | De vous, toujours. À partir de l'adresse, l'application trouve la zone du PLU, ouvre le règlement publié par la commune et propose les chiffres qu'elle y lit, avec la phrase et la page. Vous retenez, corrigez ou ignorez chacun. Un PLU a des exceptions et des renvois qu'elle ne sait pas interpréter : seul le service instructeur tranche. |
+| D'où viennent la parcelle et les risques ? | De services publics gratuits : cadastre, bâtiments et altitudes de l'IGN, Géoportail de l'urbanisme, Géorisques. Le plan cadastral est indicatif : seul un géomètre fixe les limites. L'étude suppose le terrain plat et les bâtiments existants démolis. Elle ne connaît ni le sol, ni les réseaux. |
 | Vérifie-t-elle le PLU, l'accessibilité, l'incendie ? | Elle contrôle les règles d'urbanisme que vous avez données, pas le PLU lui-même, ni l'incendie. Dans les logements, quelques repères sont contrôlés (surfaces, largeur des portes et des couloirs, fenêtres), avec un lien vers le texte officiel quand il y en a un. Ils se règlent par projet et aident à concevoir : ils ne valent jamais conformité. |
 | Sait-elle où sont les murs porteurs ? | Non, et elle le dit. Vous les indiquez sur le plan, avec les poteaux et les gaines. Ensuite, elle ne les déplace plus. |
 | Connaît-elle les prix du marché ? | Oui, à l'échelle de la commune : loyers d'annonce, ventes, parc social et taille des ménages, d'après des données publiques citées et datées. Elle ne connaît ni le quartier, ni les programmes concurrents, ni le nombre de demandeurs, et elle le dit. |

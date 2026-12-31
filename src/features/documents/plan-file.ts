@@ -1,5 +1,6 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import type { DocumentFormat } from "@/domain/documents";
+import { tableMark, zoneTables, type TextPage } from "@/domain/land";
 import { rotatedSize, type Point, type Rotation, type Size } from "./plan-view";
 
 export interface Drawing {
@@ -19,6 +20,18 @@ export interface PlanFile {
   pageCount: number;
   page: (number: number) => Promise<PlanPage>;
   close: () => void;
+}
+
+/** Un morceau de texte et sa place sur la page, en unités de la page à 100 %. */
+export interface TextSpot extends Point, Size {
+  text: string;
+}
+/** Un PDF a aussi un texte. */
+export interface PdfFile extends PlanFile {
+  /** Le texte, page par page. Un document scanné n'en a pas : la liste est vide. */
+  readText: (onProgress?: (progress: number) => void) => Promise<TextPage[]>;
+  /** Où se trouvent les mots d'une page : pour y surligner une phrase. */
+  spots: (number: number) => Promise<TextSpot[]>;
 }
 
 /** Une erreur que l'on peut expliquer à l'utilisateur. */
@@ -74,21 +87,60 @@ export const MAX_TEXT_PAGES = 400;
  * Le texte d'un PDF, page par page, pour y chercher des consignes. Seuls les mots sont lus : aucun
  * trait, aucune cote ni aucune surface dessinée. Un document scanné n'a pas de texte : la liste est vide.
  */
-export async function readPdfText(file: Blob, onProgress: (progress: number) => void = () => {}): Promise<{ page: number; text: string }[]> {
-  const { pdf, close } = await loadPdf(file);
+export async function readPdfText(file: Blob, onProgress?: (progress: number) => void): Promise<TextPage[]> {
+  const pdf = await openPdf(file);
   try {
-    const count = Math.min(pdf.numPages, MAX_TEXT_PAGES);
-    const pages: { page: number; text: string }[] = [];
-    for (let number = 1; number <= count; number++) {
-      const { items } = await (await pdf.getPage(number)).getTextContent();
-      const text = joinLines(items.flatMap((item) => ("str" in item ? [{ text: item.str, endsLine: item.hasEOL, y: Number(item.transform[5]), height: item.height }] : [])));
-      if (text.trim() !== "") pages.push({ page: number, text });
-      onProgress(number / count);
-    }
-    return pages;
+    return await pdf.readText(onProgress);
   } finally {
-    close();
+    pdf.close();
   }
+}
+
+/** Un morceau de texte tel que le lit pdf.js. */
+interface TextPart {
+  str: string;
+  hasEOL: boolean;
+  transform: number[];
+  width: number;
+  height: number;
+}
+type ToView = (x: number, y: number) => number[];
+const spotOf = ({ str, transform, width, height }: TextPart, toView: ToView, scale: number): TextSpot => {
+  const [x, y] = toView(Number(transform[4]), Number(transform[5]));
+  const size = (height || 10) * scale;
+  return { text: str, x, y: y - size * 0.85, width: width * scale, height: size * 1.1 };
+};
+
+/** Le texte d'une page. Un tableau dont les colonnes sont des zones est lu à part, case par case. */
+export function pageText(parts: readonly TextPart[], toView: ToView): Omit<TextPage, "page"> {
+  const { tables, used } = zoneTables(parts.map((part) => spotOf(part, toView, 1)));
+  const owner = new Map(used.flatMap((set, i) => [...set].map((part) => [part, i] as const)));
+  const marked = new Set<number>();
+  const text = joinLines(
+    parts.flatMap((part, i) => {
+      const [y, height] = [Number(part.transform[5]), part.height];
+      const table = owner.get(i);
+      if (table === undefined) return [{ text: part.str, endsLine: part.hasEOL, y, height }];
+      if (marked.has(table)) return [];
+      marked.add(table);
+      return [{ text: "", endsLine: true, y, height }, { text: tableMark(table), endsLine: true, y, height }];
+    }),
+  );
+  return tables.length > 0 ? { text, tables } : { text };
+}
+
+async function textOf(pdf: PDFDocumentProxy, onProgress: (progress: number) => void) {
+  const count = Math.min(pdf.numPages, MAX_TEXT_PAGES);
+  const pages: TextPage[] = [];
+  for (let number = 1; number <= count; number++) {
+    const page = await pdf.getPage(number);
+    const viewport = page.getViewport({ scale: 1 });
+    const { items } = await page.getTextContent();
+    const read = pageText(items.filter((item) => "str" in item), (x, y) => viewport.convertToViewportPoint(x, y));
+    if (read.text.trim() !== "") pages.push({ page: number, ...read });
+    onProgress(number / count);
+  }
+  return pages;
 }
 
 /**
@@ -126,11 +178,18 @@ export function joinLines(parts: readonly { text: string; endsLine: boolean; y: 
   return result.replace(/(\p{Ll})-\n(?=\p{Ll})/gu, "$1");
 }
 
-async function openPdf(file: Blob): Promise<PlanFile> {
+export async function openPdf(file: Blob): Promise<PdfFile> {
   const { pdf, close } = await loadPdf(file);
   return {
     pageCount: pdf.numPages,
     close,
+    readText: (onProgress = () => {}) => textOf(pdf, onProgress),
+    spots: async (number) => {
+      const page = await pdf.getPage(number);
+      const viewport = page.getViewport({ scale: PDF_SCALE });
+      const { items } = await page.getTextContent();
+      return items.flatMap((item) => ("str" in item && item.str.trim() !== "" ? [spotOf(item, (x, y) => viewport.convertToViewportPoint(x, y), PDF_SCALE)] : []));
+    },
     page: async (number) => {
       const page = await pdf.getPage(number);
       const { width, height } = page.getViewport({ scale: PDF_SCALE });
@@ -195,19 +254,21 @@ function prepare(canvas: HTMLCanvasElement, { width, height }: Size) {
 /** Télécharge un fichier en suivant sa progression (de 0 à 1). */
 export async function downloadFile(
   address: string,
-  size: number,
+  /** `null` : inconnue. La réponse la donne le plus souvent. */
+  size: number | null,
   signal: AbortSignal,
   onProgress: (progress: number) => void,
 ): Promise<Blob> {
   const response = await fetch(address, { signal });
   if (!response.ok || !response.body) throw new Error(`Téléchargement refusé (${response.status}).`);
+  const total = size ?? (Number(response.headers.get("content-length")) || null);
   const reader = response.body.getReader();
   const parts: Uint8Array<ArrayBuffer>[] = [];
   let received = 0;
   for (let next = await reader.read(); !next.done; next = await reader.read()) {
     parts.push(next.value);
     received += next.value.length;
-    onProgress(Math.min(1, received / size));
+    if (total) onProgress(Math.min(1, received / total));
   }
   return new Blob(parts, { type: response.headers.get("content-type") ?? "" });
 }

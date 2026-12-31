@@ -37,14 +37,14 @@ export function newSite(
   requirements: readonly Requirement[] = [],
 ): Site {
   return placed(
-    { streets: [RECTANGLE_STREET], north: null, latitude: null, vehicleAccess: null, pedestrianAccess: null, parking: "surface", reference: "", ...facts },
+    { streets: [RECTANGLE_STREET], north: null, latitude: null, vehicleAccess: null, pedestrianAccess: null, parking: "surface", reference: "", land: null, keepOut: [], ...facts },
     requirements,
   );
 }
 
-/** Une autre forme de terrain : les accès et les bâtiments, qui en dépendent, sont replacés. */
+/** Une autre forme de terrain : ce qui en dépend (accès, bâtiments, relevé de la parcelle) est refait ou oublié. */
 export const reshape = (site: Site, outline: SitePoint[], assumedShape: boolean, requirements: readonly Requirement[] = []): Site =>
-  placed({ ...site, outline, assumedShape, streets: [RECTANGLE_STREET], vehicleAccess: null, pedestrianAccess: null }, requirements);
+  placed({ ...site, outline, assumedShape, north: site.land ? null : site.north, streets: [RECTANGLE_STREET], vehicleAccess: null, pedestrianAccess: null, land: null, keepOut: [] }, requirements);
 
 /** Le nord, quand on sait de quel côté se trouve la rue principale (0 = nord, 90 = est, 180 = sud). */
 export function northFromStreet(site: Pick<Site, "outline" | "streets">, azimuth: number): number {

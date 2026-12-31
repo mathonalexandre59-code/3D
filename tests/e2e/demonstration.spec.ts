@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { PNG_FILE } from "../files";
 import { DEMO_REQUEST, createHorizonCopy, dataPanel, expectMix, goTo, proposalBar, screen, send } from "./assistant";
 
 /** Le déroulé de docs/03-demonstration.md, phrase par phrase. Si l'un change, l'autre aussi. */
@@ -6,6 +7,8 @@ test("la présentation se déroule comme le guide l'annonce", async ({ page }) =
   test.setTimeout(120_000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  // Le fond de carte vient de l'IGN ; le cadastre de ce test est inventé (tests/fake-land.mjs).
+  await page.route("https://data.geopf.fr/**", (route) => route.fulfill({ body: PNG_FILE, contentType: "image/png" }));
   await createHorizonCopy(page);
   const log = page.getByRole("log", { name: "Conversation" });
   const banner = page.getByRole("banner");
@@ -107,6 +110,29 @@ test("la présentation se déroule comme le guide l'annonce", async ({ page }) =
   await expect(log).toContainText("Cette modification ne respecterait plus votre consigne. Hauteur des bâtiments");
   await goTo(page, "Consignes");
   await expect(screen(page, "Consignes")).toContainText("13 m au plus");
+
+  // 11. Une vraie parcelle
+  const land = screen(page, "Terrain");
+  await goTo(page, "Terrain");
+  await land.getByRole("tab", { name: "Parcelle" }).click();
+  await land.getByRole("button", { name: "Retrouver la parcelle" }).click();
+  const map = page.getByRole("region", { name: "Choisir la parcelle" });
+  await map.getByLabel("Adresse ou référence cadastrale").fill("10 rue de l'Essai Lille");
+  await map.getByLabel("Adresse ou référence cadastrale").press("Enter");
+  await expect(map).toContainText("1 parcelle, ");
+  await map.locator('[data-parcel="59350000ZZ0002"]').first().click();
+  await expect(map).toContainText("2 parcelles, ");
+  await map.getByRole("button", { name: "Utiliser ce terrain" }).click();
+  await expect(land).toContainText("Cadastre et bâtiments : IGN");
+  await land.getByRole("tab", { name: "Contraintes" }).click();
+  await expect(land.getByRole("button", { name: "Lire le règlement de la zone" })).toBeVisible();
+  await land.getByRole("button", { name: /^Servitudes/ }).click();
+  await expect(land).toContainText("Abords d'un monument historique");
+  await land.getByRole("button", { name: /^Risques/ }).click();
+  await land.getByRole("button", { name: "Abandonner" }).click();
+  await expect(land.getByRole("button", { name: "Enregistrer" })).toBeHidden();
+  await land.getByRole("tab", { name: "Parcelle" }).click();
+  await expect(land.getByRole("button", { name: "Retrouver la parcelle" })).toBeVisible();
 
   await expect(log).not.toContainText("interprétée par l'IA");
   expect(errors).toEqual([]);

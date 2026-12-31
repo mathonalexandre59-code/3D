@@ -2,6 +2,7 @@ import { goalsFrom, mixTotal, noteFrom, type BriefReading, type Found } from "@/
 import { workingAssumptions } from "@/domain/changes";
 import { DEFAULT_AREAS, TYPOLOGIES, byTypology, formatNumber, type ByTypology, type Program } from "@/domain/program";
 import { briefErrors, programFromBrief, projectBriefSchema } from "@/domain/projects";
+import { communeOfParcel, type LandFacts } from "@/domain/land";
 import { mergeRequirements, requirementProblem, type Requirement, type RequirementLevel, type Source, type Subject } from "@/domain/requirements";
 import { assumedOutline, latitudeOfCommune, newSite, northFromStreet, outlineProblem, rectangle, type Site } from "@/domain/site";
 
@@ -41,6 +42,8 @@ export interface BriefFormState {
     street: string;
     parking: Site["parking"];
     reference: string;
+    /** La parcelle choisie sur la carte. Elle remplace la surface, les dimensions et l'orientation. */
+    facts: LandFacts | null;
   };
   rules: Record<RuleSubject, string>;
   /** Les consignes lues dans un texte, avec leur source. */
@@ -65,7 +68,7 @@ export const INITIAL_BRIEF: BriefFormState = {
   commonArea: "",
   pricePerSqm: "",
   budget: "",
-  land: { area: "", width: "", depth: "", street: "", parking: "surface", reference: "" },
+  land: { area: "", width: "", depth: "", street: "", parking: "surface", reference: "", facts: null },
   rules: Object.fromEntries(RULES.map((r) => [r.subject, ""])) as Record<RuleSubject, string>,
   requirements: [],
   toStudy: false,
@@ -85,15 +88,30 @@ const ruleOf = ({ subject, min, max }: Pick<Requirement, "subject" | "min" | "ma
 /** Les consignes qui n'ont pas leur case dans le formulaire. */
 export const otherRequirements = (state: BriefFormState) => state.requirements.filter((r) => !ruleOf(r));
 
-/** Toutes les consignes : les cases, puis celles qui ont été lues. Une case non modifiée garde la source de sa lecture. */
-export function requirementsOf(state: BriefFormState): Requirement[] {
+/** Les consignes données : les cases, puis celles qui ont été lues. Une case non modifiée garde la source de sa lecture. */
+export function givenRequirements(state: BriefFormState): Requirement[] {
   const typed = RULES.flatMap(({ subject, bound, level }): Requirement[] => {
     const value = optional(state.rules[subject]);
     if (value === null || Number.isNaN(value)) return [];
     const read = state.requirements.find((r) => r.subject === subject && r[bound] === value);
     return [read ?? { id: `form-${subject}`, subject, typology: null, min: null, max: null, [bound]: value, text: "", level, source: { kind: "user", label: "", quote: "", page: null, date: null } }];
   });
-  const known = [...typed, ...otherRequirements(state)];
+  return [...typed, ...otherRequirements(state)];
+}
+/** Reporte une liste de consignes dans le formulaire : chacune dans sa case, si elle en a une. */
+export const withRequirements = (state: BriefFormState, requirements: Requirement[]): BriefFormState => ({
+  ...state,
+  requirements,
+  rules: Object.fromEntries(
+    RULES.map(({ subject, bound }) => {
+      const value = requirements.find((r) => r.subject === subject && r[bound] !== null)?.[bound];
+      return [subject, value === undefined || value === null ? "" : formatNumber(value)];
+    }),
+  ) as BriefFormState["rules"],
+});
+/** Toutes les consignes, objectifs du programme compris. */
+export function requirementsOf(state: BriefFormState): Requirement[] {
+  const known = givenRequirements(state);
   if (!state.keepsGoals || state.toStudy) return known;
   let n = 0;
   const source: Source = { kind: "user", label: "Programme de départ", quote: "", page: null, date: null };
@@ -108,6 +126,7 @@ export function requirementsOf(state: BriefFormState): Requirement[] {
 }
 
 const outlineOf = ({ land }: BriefFormState) => {
+  if (land.facts) return { outline: land.facts.outline, assumedShape: false };
   const [area, width, depth] = [optional(land.area), optional(land.width), optional(land.depth)];
   if (width !== null && depth !== null) return { outline: rectangle(width, depth), assumedShape: false };
   return area === null ? null : { outline: assumedOutline(area), assumedShape: true };
@@ -116,12 +135,14 @@ const outlineOf = ({ land }: BriefFormState) => {
 export function siteOf(state: BriefFormState): Site | null {
   const shape = outlineOf(state);
   if (!shape || landErrors(state).length > 0) return null;
-  const { parking, reference, street } = state.land;
+  const { parking, reference, street, facts } = state.land;
+  if (facts) return newSite({ ...facts, parking }, requirementsOf(state));
   const site = newSite({ ...shape, parking, reference: reference.trim(), latitude: latitudeOfCommune(state.communeCode) }, requirementsOf(state));
   return street === "" ? site : { ...site, north: northFromStreet(site, Number(street)) };
 }
 function landErrors(state: BriefFormState): [string, string][] {
-  const { area, width, depth } = state.land;
+  const { area, width, depth, facts } = state.land;
+  if (facts) return [];
   const errors = Object.entries({ area, width, depth }).flatMap(([key, text]): [string, string][] => (Number.isNaN(optional(text)) ? [[`land.${key}`, "Indiquez un nombre."]] : []));
   if (errors.length > 0) return errors;
   if (width.trim() !== "" && depth.trim() === "") return [["land.depth", "Indiquez aussi la profondeur."]];
@@ -139,8 +160,14 @@ function ruleErrors(state: BriefFormState): [string, string][] {
   });
 }
 
+/** La parcelle choisie sur la carte. C'est elle qui dit dans quelle commune se trouve le projet. */
+export const withParcel = (state: BriefFormState, facts: LandFacts): BriefFormState => {
+  const code = communeOfParcel(facts.land.commune.code);
+  return { ...state, ...(code === state.communeCode ? {} : { city: facts.land.commune.name || state.city, communeCode: code }), land: { ...state.land, facts } };
+};
+
 /** Vrai si l'utilisateur a donné quelque chose sur son terrain ou ses règles. */
-export const hasLand = ({ land, rules }: BriefFormState) => Object.entries(land).some(([key, value]) => key !== "parking" && value !== "") || Object.entries(rules).some(([key, value]) => key !== "units" && value !== "");
+export const hasLand = ({ land, rules }: BriefFormState) => Object.entries(land).some(([key, value]) => key !== "parking" && value !== "" && value !== null) || Object.entries(rules).some(([key, value]) => key !== "units" && value !== "");
 
 /** Les hypothèses de travail que l'étude ajoutera aux règles données. */
 export const assumptionsFor = (state: BriefFormState) => workingAssumptions(requirementsOf(state));

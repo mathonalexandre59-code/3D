@@ -11,8 +11,8 @@ import {
   sumAreas,
   type Program,
 } from "../program";
-import { INSIDE, checkRequirements, measureProgram } from "../requirements";
-import { sunlightOf } from "../site";
+import { checkRequirements, isBuiltIn, measureProgram } from "../requirements";
+import { shadingNeighbours, sunlightOf } from "../site";
 import type { Query, UnsupportedTopic } from "./interpretation";
 
 /** Répond à une question à partir des calculs du moteur. */
@@ -113,7 +113,7 @@ function describeGround(program: Program): string {
     ...(measure.toStreet === null ? [] : [`• Retrait par rapport à la rue : ${meters(measure.toStreet)}`]),
     ...(measure.toBoundary === null ? [] : [`• Retrait par rapport aux limites : ${meters(measure.toBoundary)}`]),
     ...(measure.gap === null ? [] : [`• Distance entre bâtiments : ${meters(measure.gap)}`]),
-    sun ? `• Soleil le 21 décembre : ${formatNumber(sun.average)} h par logement en moyenne, sans compter l'ombre des voisins` : "• Ensoleillement : indiquez l'orientation du terrain pour le mesurer",
+    sun ? `• Soleil le 21 décembre : ${formatNumber(sun.average)} h par logement en moyenne, ${shadingNeighbours(program.site).length > 0 ? "ombre des voisins comprise" : "sans compter l'ombre des voisins"}` : "• Ensoleillement : indiquez l'orientation du terrain pour le mesurer",
   ].join("\n");
 }
 
@@ -125,7 +125,7 @@ function describeCompliance(program: Program): string {
   }
   const of = (state: (typeof checks)[number]["state"]) => checks.filter((c) => c.state === state);
   const lines = (title: string, list: typeof checks) =>
-    list.length === 0 ? [] : [`${title} :`, ...list.map((c) => `• ${c.requirement.subject === "note" && c.requirement !== INSIDE ? c.requirement.text : `${c.label} : ${c.actual}, pour ${c.expected}`}`)];
+    list.length === 0 ? [] : [`${title} :`, ...list.map((c) => `• ${c.requirement.subject === "note" && !isBuiltIn(c.requirement) ? c.requirement.text : `${c.label} : ${c.actual}, pour ${c.expected}`}`)];
   return [
     ...lines("Non respecté", of("broken")),
     ...lines("Respecté", of("met")),

@@ -5,13 +5,16 @@ import { ArrowLeft, Check, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
+import { FullScreen } from "@/components/ui/full-screen";
 import { Notice } from "@/components/ui/notice";
 import type { NewDocument } from "@/domain/documents";
 import { createProject } from "@/server/projects/actions";
 import { readPlan, remoteLibrary } from "../documents/library";
 import { PlanDropZone, PlanPicker, UploadProgress } from "../documents/plan-picker";
 import { PlanViewer } from "../documents/plan-viewer";
-import { INITIAL_BRIEF, hasLand, previewProgram, siteOf, toBriefInput, totalUnits, validateBrief } from "./brief-form-state";
+import { INITIAL_BRIEF, givenRequirements, hasLand, previewProgram, siteOf, toBriefInput, totalUnits, validateBrief, withParcel, withRequirements } from "./brief-form-state";
+import { ParcelPicker } from "../land/parcel-picker";
+import { RegulationView } from "../land/regulation-view";
 import { LandFields } from "./land-fields";
 import { ProgramPreview } from "./program-preview";
 import { ProgramStep } from "./program-step";
@@ -25,7 +28,7 @@ export interface PendingPlan {
 
 const STEPS = [
   { id: "project", label: "Projet", title: "Votre projet", lead: "Un nom et une ville suffisent. Un brief ou un plan fait gagner du temps." },
-  { id: "land", label: "Terrain", title: "Le terrain et ses règles", lead: "Facultatif : donnez ce que vous connaissez, ou passez à la suite." },
+  { id: "land", label: "Terrain", title: "Le terrain et ses règles", lead: "Facultatif. Une adresse suffit pour retrouver la parcelle, ses voisins et ses contraintes." },
   { id: "program", label: "Programme", title: "Le programme", lead: "Les logements à construire. Tout restera modifiable dans le projet." },
 ] as const;
 
@@ -48,6 +51,8 @@ export function NewProject() {
   const createdId = useRef<string>(null);
   const screen = useRef<string>(null);
   const [isCreated, setIsCreated] = useState(false);
+  /** La carte du cadastre ou le règlement, sur tout l'écran. */
+  const [overlay, setOverlay] = useState<"map" | "rules" | null>(null);
 
   const allErrors = useMemo(() => validateBrief(state), [state]);
   const errors = Object.fromEntries(Object.entries(allErrors).filter(([field]) => stepOf(field) <= checked));
@@ -163,7 +168,7 @@ export function NewProject() {
           <p className="mt-1 mb-7 text-sm text-ink-soft">{lead}</p>
 
           {id === "project" && <ProjectStep state={state} errors={errors} plan={plan} setState={setState} />}
-          {id === "land" && <LandFields state={state} errors={errors} onChange={setState} />}
+          {id === "land" && <LandFields state={state} errors={errors} onChange={setState} onOpenMap={() => setOverlay("map")} onOpenRules={() => setOverlay("rules")} />}
           {id === "program" && <ProgramStep state={state} errors={errors} hasSite={site !== null} setState={setState} />}
 
         </div>
@@ -252,6 +257,24 @@ export function NewProject() {
           </div>
         </div>
       </form>
+      {overlay === "map" && (
+        <FullScreen label="Choisir la parcelle" onClose={() => setOverlay(null)}>
+          <ParcelPicker
+            communeCode={state.communeCode}
+            communeName={state.city || null}
+            onClose={() => setOverlay(null)}
+            onPick={({ facts }) => {
+              setState((s) => withParcel(s, facts));
+              setOverlay(null);
+            }}
+          />
+        </FullScreen>
+      )}
+      {overlay === "rules" && (
+        <FullScreen label="Règles du PLU" onClose={() => setOverlay(null)}>
+          <RegulationView land={state.land.facts?.land ?? null} requirements={givenRequirements(state)} documents={null} onChange={(requirements) => setState((s) => withRequirements(s, requirements))} onClose={() => setOverlay(null)} />
+        </FullScreen>
+      )}
     </PlanDropZone>
   );
 }

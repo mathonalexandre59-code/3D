@@ -7,6 +7,7 @@ export * from "./interior-steps";
 export * from "./interpretation";
 export * from "./local-interpreter";
 export { interiorExamples, interpretInterior, openUnitFirst, type InteriorReply, type OpenUnit } from "./local-interior";
+export { landToFind } from "./local-land";
 export { interpretDecision } from "./local-small-talk";
 export { replyToMarket } from "./market-reply";
 export * from "./proposal";

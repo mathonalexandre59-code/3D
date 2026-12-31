@@ -3,6 +3,7 @@
 import { clsx } from "clsx";
 import { X } from "lucide-react";
 import { DEFAULT_LATITUDE, SUN_DAYS, sunPosition, towardSun, type Site, type SunDay } from "@/domain/site";
+import { plural } from "@/domain/program";
 import type { SunDirection } from "./viewer";
 
 export interface SunMoment {
@@ -26,6 +27,7 @@ const DAYS: SunDay[] = ["summer", "equinox", "winter"];
 const clock = (hour: number) => `${Math.floor(hour)} h${hour % 1 ? " 30" : ""}`;
 
 export function SunControl({ site, moment, onChange, onClose, className }: { site: Site; moment: SunMoment; onChange: (moment: SunMoment) => void; onClose: () => void; className?: string }) {
+  const flat = site.land?.around.buildings.filter((b) => b.height === null).length ?? 0;
   const isNight = sunDirection(site, moment) === "night";
   return (
     <section aria-label="Course du soleil" className={clsx("w-72 max-w-full space-y-3 p-4 text-sm", className)}>
@@ -71,7 +73,11 @@ export function SunControl({ site, moment, onChange, onClose, className }: { sit
           <p className="text-xs text-ink-muted">
             {isNight ? "Le soleil est couché à cette heure. " : ""}
             {site.latitude === null ? "Position du soleil au centre de la France : choisissez la commune pour être plus précis. " : ""}
-            Les bâtiments voisins ne sont pas représentés.
+            {!site.land
+              ? "Les bâtiments voisins ne sont pas représentés."
+              : flat > 0
+                ? `${plural(flat, "bâtiment voisin", "bâtiments voisins")} sans hauteur connue ne ${flat > 1 ? "font" : "fait"} pas d'ombre ici.`
+                : "Les ombres des bâtiments voisins sont comprises."}
           </p>
         </>
       )}

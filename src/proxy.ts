@@ -37,5 +37,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|pdfjs/|api/documents/|.*\\.(?:svg|png|ico|jpg|webp)$).*)"],
+  matcher: ["/((?!_next/static|_next/image|pdfjs/|interior/|api/documents/|.*\\.(?:svg|png|ico|jpg|webp)$).*)"],
 };

@@ -2,6 +2,7 @@ import { BoxGeometry, CylinderGeometry, MeshStandardMaterial, SphereGeometry, ty
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { FurnitureType } from "@/domain/interior";
+import { LIT } from "./lit";
 import { FINISHES, furnitureParts, type Finish, type Part } from "./furniture-parts";
 
 function geometryOf({ shape, size, at, round }: Part, detailed: boolean): BufferGeometry {
@@ -37,9 +38,11 @@ export function furnitureGeometry(type: FurnitureType, detail: Detail): [Finish,
   return built;
 }
 
-const materials = new Map<Finish, MeshStandardMaterial>();
-export function finishMaterial(finish: Finish): MeshStandardMaterial {
-  const known = materials.get(finish);
+const materials = new Map<string, MeshStandardMaterial>();
+/** `lit` : éclairée par la lumière calculée du logement ; sinon, par celle de la vue du bâtiment. */
+export function finishMaterial(finish: Finish, lit = false): MeshStandardMaterial {
+  const key = `${finish}-${lit}`;
+  const known = materials.get(key);
   if (known) return known;
   const { color, roughness, metalness, opacity, emissive } = FINISHES[finish] as {
     color: string;
@@ -49,11 +52,12 @@ export function finishMaterial(finish: Finish): MeshStandardMaterial {
     emissive?: string;
   };
   const material = new MeshStandardMaterial({ color, roughness, metalness: metalness ?? 0 });
+  if (lit) Object.assign(material, LIT);
   if (opacity) Object.assign(material, { transparent: true, opacity, depthWrite: false });
   if (emissive) {
     material.emissive.set(emissive);
     material.emissiveIntensity = 0.35;
   }
-  materials.set(finish, material);
+  materials.set(key, material);
   return material;
 }

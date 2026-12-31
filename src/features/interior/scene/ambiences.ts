@@ -1,48 +1,37 @@
-/** Ambiances lumineuses. Purement illustratives : l'orientation réelle du bâtiment n'est pas connue. */
+/**
+ * Ambiances lumineuses. Purement illustratives : l'orientation réelle du bâtiment n'est pas connue.
+ * Les intensités sont relatives : l'exposition s'adapte ensuite à la pièce, comme sur une photo.
+ */
 export const AMBIENCES = {
   day: {
     label: "Journée",
-    sun: { position: [-4.5, 9, -8], color: "#fff6e8", intensity: 3.6 },
-    environment: 0.42,
-    fill: ["#f4f8ff", "#efe7db", 1.5],
-    sky: ["#7fb2e6", "#dcebf7"],
-    ground: "#a9c09a",
+    sun: { position: [-4.6, 7.4, -8], color: "#fff0dc", intensity: 34 },
+    sky: { zenith: "#cfe0f7", horizon: "#f4f7fb", ground: "#c9c6b8", strength: 11 },
     lamps: 0,
-    shade: 0.25,
   },
   evening: {
     label: "Fin de journée",
-    sun: { position: [-9, 3.6, -7], color: "#ffb877", intensity: 4.6 },
-    environment: 0.28,
-    fill: ["#f3dfd0", "#d9c3ac", 0.95],
-    sky: ["#7f9cc6", "#ffd9b0"],
-    ground: "#8f9d78",
-    lamps: 1.1,
-    shade: 0.9,
+    sun: { position: [-9, 3.3, -7], color: "#ffb676", intensity: 20 },
+    sky: { zenith: "#b9c7e2", horizon: "#ffe2c6", ground: "#b7a48c", strength: 6.5 },
+    lamps: 0.35,
   },
   night: {
     label: "Nuit",
-    sun: { position: [-5, 8, -7], color: "#9db8e8", intensity: 0.35 },
-    environment: 0.08,
-    fill: ["#8ea6d2", "#5b5a66", 0.3],
-    sky: ["#0c1730", "#263a5e"],
-    ground: "#27332c",
-    lamps: 4.2,
-    shade: 2.4,
+    sun: { position: [-5, 8, -7], color: "#a9c0ec", intensity: 0.12 },
+    sky: { zenith: "#23365e", horizon: "#3b5078", ground: "#1c2430", strength: 0.35 },
+    lamps: 1,
   },
 } as const satisfies Record<
   string,
   {
     label: string;
     sun: { position: [number, number, number]; color: string; intensity: number };
-    environment: number;
-    /** Lumière réfléchie : couleur venue du haut, du sol, et force. */
-    fill: [string, string, number];
-    sky: [string, string];
-    ground: string;
+    sky: { zenith: string; horizon: string; ground: string; strength: number };
+    /** Force des plafonniers et des lampadaires, de 0 à 1. */
     lamps: number;
-    shade: number;
   }
 >;
 export type Ambience = keyof typeof AMBIENCES;
 export const AMBIENCE_IDS = Object.keys(AMBIENCES) as Ambience[];
+/** La teinte d'une ampoule « blanc chaud », en partie corrigée comme le fait un appareil photo. */
+export const LAMP_COLOR = "#ffdcb0";

@@ -14,6 +14,7 @@ import { SLAB, fitFrame, floorBase } from "../viewer3d/geometry";
 import { LabelLayer, LabelProjector, type Label } from "../viewer3d/labels";
 import { SiteGround } from "../viewer3d/site-ground";
 import { Ready, StudioLight, unit as unitVector } from "./scene";
+import { pixelRatio } from "../viewer3d/use-webgl";
 import { unitToVisit } from "./unit-to-visit";
 
 const nothing = () => {};
@@ -182,7 +183,7 @@ export default function DescentScene({ program, scroll, step, still, rule, wide,
   const model = { layout, activeFloor: null, selectedUnitId: null, hoveredUnitId: null, interiors: null, highlightedUnitIds: null, onSelectUnit: nothing, onHoverUnit: nothing };
   return (
     <>
-      <Canvas flat shadows="percentage" frameloop="demand" dpr={[1, 1.75]} camera={{ fov: FOV, near: 1, far: 2500 }} style={{ pointerEvents: "none" }} aria-hidden>
+      <Canvas flat shadows="percentage" frameloop="demand" dpr={pixelRatio(1.75)} camera={{ fov: FOV, near: 1, far: 2500 }} style={{ pointerEvents: "none" }} aria-hidden>
         <StudioLight layout={layout} watch={step} />
         <group position={[-layout.center.x, 0, -layout.center.z]}>
           <SiteGround site={program.site!} measure={measure} layout={layout} />

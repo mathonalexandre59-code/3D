@@ -18,6 +18,7 @@ import { useLight, useLitPlan } from "./scene/light/use-light";
 import { Setting } from "./scene/setting";
 import { CUT } from "./scene/structure";
 import { WalkRig, type CameraPose, type WalkHandle } from "./scene/walk-rig";
+import { pixelRatio } from "../viewer3d/use-webgl";
 import type { OpenStudio, Selection } from "./use-studio";
 
 const floating = "rounded-xl border border-line bg-surface/95 shadow-float";
@@ -217,7 +218,7 @@ export default function InteriorView({ studio, mode }: { studio: OpenStudio; mod
       <Canvas
         shadows="percentage"
         frameloop="demand"
-        dpr={[1, 2]}
+        dpr={pixelRatio(2)}
         gl={{ toneMapping: CustomToneMapping }}
         onPointerMissed={(event) => !walking && event.type === "click" && select(null)}
         role="img"

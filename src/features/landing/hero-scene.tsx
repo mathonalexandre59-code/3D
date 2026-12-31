@@ -13,6 +13,7 @@ import { LabelLayer, LabelProjector, type Label } from "../viewer3d/labels";
 import { SiteGround } from "../viewer3d/site-ground";
 import { Surroundings } from "../viewer3d/surroundings";
 import { Ready, StudioLight, unit, useInView } from "./scene";
+import { pixelRatio } from "../viewer3d/use-webgl";
 import { useReducedMotion } from "./use-reduced-motion";
 
 const NONE: ReadonlySet<number> = new Set();
@@ -109,7 +110,7 @@ export default function HeroScene({ program, highlighted, onReady }: { program: 
         flat
         shadows="percentage"
         frameloop={moving ? "always" : "demand"}
-        dpr={[1, 1.75]}
+        dpr={pixelRatio(1.75)}
         camera={{ fov: 26, near: 1, far: 2500 }}
         role="img"
         aria-label="Maquette 3D du programme affiché. Ses chiffres sont écrits juste à côté."

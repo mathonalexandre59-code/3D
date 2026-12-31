@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { defineConfig } from "@playwright/test";
+import { patience } from "./tests/e2e/patience";
 
 /**
  * Tests de bout en bout : un vrai navigateur utilise l'application compilée.
@@ -23,8 +24,8 @@ export default defineConfig({
   testMatch: withSupabase ? "supabase.spec.ts" : ["landing.spec.ts", "local.spec.ts", "ground.spec.ts", "land.spec.ts", "interior.spec.ts", "survey.spec.ts", "design.spec.ts", "scenarios.spec.ts", "documents.spec.ts", "demonstration.spec.ts", "market.spec.ts"],
   fullyParallel: true,
   workers: 3,
-  timeout: 40_000,
-  expect: { timeout: 10_000 },
+  timeout: 40_000 * patience,
+  expect: { timeout: 10_000 * patience },
   reporter: "list",
   use: {
     baseURL: `http://127.0.0.1:${port}`,

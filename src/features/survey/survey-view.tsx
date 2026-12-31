@@ -113,7 +113,8 @@ export function SurveyView({ survey, document, documents, units, arrangedUnitIds
         </div>
       </header>
 
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-line bg-tint/40 px-5 py-3">
+      {/* Hauteur réservée d'avance : le plan ne bouge pas entre deux clics quand la consigne change. */}
+      <div className="flex min-h-[12.625rem] flex-wrap items-center gap-x-5 gap-y-3 border-b border-line bg-tint/40 px-5 py-3 sm:min-h-[9.625rem] xl:min-h-[5.25rem]">
         {step === "scale" && <ScaleStep survey={survey} />}
         {step === "outline" && <OutlineStep survey={survey} />}
         {step === "openings" && <OpeningsStep survey={survey} onDone={revised ? (plan) => onDone(plan, revised.unitId, revised.typology) : null} />}

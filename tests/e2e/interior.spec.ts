@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createHorizonCopy, dataPanel, expectMix, send, waitForSave } from "./assistant";
+import { patience } from "./patience";
 
 const studio = (page: Page) => page.getByRole("region", { name: /^Intérieur du logement/ });
 const saveBar = (page: Page) => page.getByRole("region", { name: "Enregistrement" });
@@ -139,16 +140,16 @@ test("tracer et supprimer une cloison, sans perdre son travail par erreur", asyn
 });
 
 test("visiter le logement et le modifier en parlant à l'assistant", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(90_000 * patience);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await createHorizonCopy(page);
   await send(page, "Visite un T3");
   await expect(log(page)).toContainText("Vous êtes dans le logement A004");
   const place = studio(page).getByText(/^Vous êtes dans : /);
-  await expect(place).toHaveText(/Séjour/, { timeout: 20_000 });
+  await expect(place).toHaveText(/Séjour/, { timeout: 20_000 * patience });
   await send(page, "Va dans la chambre 1");
-  await expect(place).toHaveText("Vous êtes dans : Chambre 1", { timeout: 20_000 });
+  await expect(place).toHaveText("Vous êtes dans : Chambre 1", { timeout: 20_000 * patience });
 
   // Une demande modifie le brouillon ; « annule » le défait, sans toucher au programme.
   await studio(page).getByRole("button", { name: "Plan", exact: true }).click();

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createHorizonCopy, dataPanel, expectMix, send, waitForSave } from "./assistant";
+import { patience } from "./patience";
 
 const studio = (page: Page) => page.getByRole("region", { name: /^Intérieur du logement/ });
 const saveBar = (page: Page) => page.getByRole("region", { name: "Enregistrement" });
@@ -15,7 +16,7 @@ const centerOf = async (target: ReturnType<Page["locator"]>) => {
 };
 
 test("transformer un T2 en T3 : variante, avant et après, enregistrement, alertes, retour en arrière", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(90_000 * patience);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await createHorizonCopy(page);

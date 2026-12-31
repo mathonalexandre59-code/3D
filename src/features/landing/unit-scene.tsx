@@ -9,6 +9,7 @@ import { useFurnitureLoaded } from "../interior/scene/furniture-models";
 import { useLight, useLitPlan } from "../interior/scene/light/use-light";
 import { Setting } from "../interior/scene/setting";
 import { CUT } from "../interior/scene/structure";
+import { pixelRatio } from "../viewer3d/use-webgl";
 import { Ready } from "./scene";
 
 export interface Frame {
@@ -60,7 +61,7 @@ export default function UnitScene({ shell, plan, settled, rooms, frame, onReady 
     <Canvas
       shadows="percentage"
       frameloop="demand"
-      dpr={[1, 2]}
+      dpr={pixelRatio(2)}
       camera={{ fov: FOV, near: 1, far: 120 }}
       gl={{ toneMapping: CustomToneMapping }}
       aria-hidden

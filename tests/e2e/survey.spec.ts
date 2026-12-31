@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { choose, createHorizonCopy, dataPanel, goTo, openPlans, planView, plansList, uploadPlans, waitForPlan, waitForSave } from "./assistant";
+import { patience } from "./patience";
 
 /** Le plan d'exemple : un T3 fictif de 9 × 7 m, dont le palier occupe un coin. Voir `scripts/build-sample-plan.mjs`. */
 const SAMPLE = path.join(process.cwd(), "docs/exemples/plan-exemple.pdf");
@@ -38,6 +39,9 @@ async function openSample(page: Page) {
 
 /** Échelle, contour avec le coin du palier, porte d'entrée et trois fenêtres. */
 async function traceOutline(page: Page) {
+  // La consigne change à chaque clic ; le plan, lui, ne doit pas glisser sous le pointeur.
+  const top = async () => (await planView(page).boundingBox())!.y;
+  const before = await top();
   const next = tracing(page).getByRole("button", { name: "Continuer" });
   await expect(next).toBeDisabled();
   await clickPage(page, 0, -0.75);
@@ -46,9 +50,13 @@ async function traceOutline(page: Page) {
   await page.keyboard.press("Enter");
   await next.click();
 
+  expect(await top()).toBe(before);
   await clickPage(page, 0, 0);
+  await expect(tracing(page)).toContainText("Cliquez sur le coin opposé.");
+  expect(await top()).toBe(before);
   await clickPage(page, 9, 7);
   await expect(tracing(page).getByLabel("Largeur (m)")).toHaveValue("9");
+  expect(await top()).toBe(before);
   await expect(tracing(page).getByLabel("Profondeur (m)")).toHaveValue("7");
   await expect(tracing(page)).toContainText("63 m²");
   await tracing(page).getByRole("button", { name: "Retirer une partie" }).click();
@@ -77,7 +85,7 @@ async function enterUnit(page: Page, label: string) {
 }
 
 test("redessiner un logement sur un plan : échelle, contour, ouvertures, cloisons, enregistrement", async ({ page }) => {
-  test.setTimeout(70_000);
+  test.setTimeout(70_000 * patience);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await openSample(page);
@@ -139,7 +147,7 @@ test("redessiner un logement sur un plan : échelle, contour, ouvertures, cloiso
 });
 
 test("reprendre un relevé, l'abandonner, et le garder quand le plan est supprimé", async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(60_000 * patience);
   await openSample(page);
 
   // Un plan tourné avant de commencer le reste, et se redresse tant que rien n'est tracé.

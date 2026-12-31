@@ -25,6 +25,7 @@ import { EnvelopeVolume } from "./envelope-volume";
 import { ABOUT_WITH_NEIGHBOURS } from "./ground";
 import { SiteGround } from "./site-ground";
 import { Surroundings } from "./surroundings";
+import { pixelRatio } from "./use-webgl";
 
 /** Le terrain à dessiner sous les bâtiments, et ses mesures. */
 export interface ShownSite {
@@ -256,7 +257,7 @@ export default function Viewer({
         shadows="percentage"
         // N'affiche une image que si quelque chose change : économise la batterie.
         frameloop="demand"
-        dpr={[1, 2]}
+        dpr={pixelRatio(2)}
         camera={{ fov: 32, near: 1, far: 2500, position: [40, 30, 60] }}
         onPointerMissed={(event) => event.type === "click" && onClearSelection()}
         role="img"

@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { PNG_FILE } from "../files";
 import { DEMO_REQUEST, createHorizonCopy, dataPanel, expectMix, goTo, proposalBar, screen, send } from "./assistant";
+import { patience } from "./patience";
 
 /** Le déroulé de docs/03-demonstration.md, phrase par phrase. Si l'un change, l'autre aussi. */
 test("la présentation se déroule comme le guide l'annonce", async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(120_000 * patience);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   // Le fond de carte vient de l'IGN ; le cadastre de ce test est inventé (tests/fake-land.mjs).
@@ -29,9 +30,9 @@ test("la présentation se déroule comme le guide l'annonce", async ({ page }) =
   // 4. Dans un logement
   const studio = page.getByRole("region", { name: /^Intérieur du logement/ });
   await send(page, "Visite un T3");
-  await expect(studio.getByText(/^Vous êtes dans : Séjour/)).toBeAttached({ timeout: 20_000 });
+  await expect(studio.getByText(/^Vous êtes dans : Séjour/)).toBeAttached({ timeout: 20_000 * patience });
   await studio.getByRole("button", { name: "Chambre 1", exact: true }).click();
-  await expect(studio.getByText("Vous êtes dans : Chambre 1")).toBeAttached({ timeout: 20_000 });
+  await expect(studio.getByText("Vous êtes dans : Chambre 1")).toBeAttached({ timeout: 20_000 * patience });
   await studio.getByRole("button", { name: "Fin de journée" }).click();
   await send(page, "Peins le séjour en vert");
   await expect(log).toContainText("vert sauge");

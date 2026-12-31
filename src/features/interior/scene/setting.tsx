@@ -2,9 +2,10 @@
 
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { BackSide, Color, CubeCamera, HalfFloatType, Object3D, PMREMGenerator, WebGLCubeRenderTarget } from "three";
+import { BackSide, Color, CubeCamera, HalfFloatType, Object3D, PMREMGenerator, WebGLCubeRenderTarget, type Texture, type WebGLRenderer } from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { Item, Room, Shell } from "@/domain/interior";
+import { isSoftwareRendered } from "../../viewer3d/use-webgl";
 import { AMBIENCES, LAMP_COLOR, type Ambience } from "./ambiences";
 import { setGlow } from "./finishes";
 import { image } from "./images";
@@ -48,18 +49,38 @@ function Exposure({ light, inside }: { light: RoomLight | null; inside: boolean 
   return null;
 }
 
+/** L'outil qui prépare les reflets, et l'image du studio : longs à faire, donc gardés tant que la scène existe. */
+const workshops = new WeakMap<WebGLRenderer, { generator: PMREMGenerator; studio: Texture | null }>();
+function workshopOf(gl: WebGLRenderer) {
+  const known = workshops.get(gl);
+  if (known) return known;
+  const workshop = { generator: new PMREMGenerator(gl), studio: null };
+  workshops.set(gl, workshop);
+  return workshop;
+}
+function studioOf(gl: WebGLRenderer): Texture {
+  const workshop = workshopOf(gl);
+  if (!workshop.studio) {
+    const room = new RoomEnvironment();
+    workshop.studio = workshop.generator.fromScene(room, 0.04).texture;
+    room.dispose();
+  }
+  return workshop.studio;
+}
+
 /** Ce que reflètent les surfaces : la pièce elle-même pendant la visite, un studio pour la maquette. */
 function Reflections({ room, light, inside }: { room: Room | undefined; light: RoomLight | null; inside: boolean }) {
   const get = useThree((s) => s.get);
   useLayoutEffect(() => {
+    // Plus d'une seconde de calcul sans carte graphique : la lumière calculée suffit alors.
+    if (isSoftwareRendered()) return;
     const { gl, scene, invalidate } = get();
-    const generator = new PMREMGenerator(gl);
     if (inside && room && light && !light.cut) {
       const target = new WebGLCubeRenderTarget(128, { type: HalfFloatType });
       const eye = new CubeCamera(0.05, 200, target);
       eye.position.set(room.center.x, 1.35, room.center.y);
       eye.update(gl, scene);
-      const image = generator.fromCubemap(target.texture);
+      const image = workshopOf(gl).generator.fromCubemap(target.texture);
       target.dispose();
       const former = scene.environment;
       scene.environment = image.texture;
@@ -68,15 +89,12 @@ function Reflections({ room, light, inside }: { room: Room | undefined; light: R
       mirrored.roomEye.value.copy(eye.position);
       mirrored.roomDim.value = 1 / light.brightnessAt(room.center.x, room.center.y);
       invalidate();
-      generator.dispose();
       return () => {
         scene.environment = former;
         image.dispose();
       };
     }
-    const image = generator.fromScene(new RoomEnvironment(), 0.04);
-    generator.dispose();
-    scene.environment = image.texture;
+    scene.environment = studioOf(gl);
     mirrored.roomMin.value.setScalar(-1e4);
     mirrored.roomMax.value.setScalar(1e4);
     mirrored.roomDim.value = light ? 0.8 / light.brightness : 0.1;
@@ -86,7 +104,6 @@ function Reflections({ room, light, inside }: { room: Room | undefined; light: R
     return () => {
       scene.environment = null;
       scene.environmentIntensity = 1;
-      image.dispose();
     };
   }, [get, room, light, inside]);
   return null;

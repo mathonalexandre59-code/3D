@@ -71,11 +71,25 @@ test("le projet s'exporte en PDF : maquette, niveaux et logements, à l'échelle
   expect(shorter.pages).toHaveLength(4);
   expect(shorter.pages[1].text).toContain("Logement");
 
+  // Cliquer aussitôt après la frappe, sur une machine lente : le fichier porte le dernier nom, pas le précédent.
+  const session = await page.context().newCDPSession(page);
+  await session.send("Emulation.setCPUThrottlingRate", { rate: 6 });
+  const [hasty] = await Promise.all([
+    page.waitForEvent("download", { timeout: 40_000 * patience }),
+    choices.getByLabel("Préparé par").evaluate((field: HTMLInputElement) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "Agence pressée");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      [...document.querySelectorAll("button")].find((b) => b.textContent === "Télécharger le PDF")!.click();
+    }),
+  ]);
+  for (const p of await readPdf(await hasty.path())) expect(p.text).toContain("Agence pressée");
+  await session.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+
   // Le nom de l'expéditeur est repris au prochain export.
   await dialog(page).getByRole("button", { name: "Fermer l'export" }).click();
   await expect(dialog(page)).toBeHidden();
   await page.getByRole("button", { name: "Exporter", exact: true }).click();
-  await expect(choices.getByLabel("Préparé par")).toHaveValue("Agence de test");
+  await expect(choices.getByLabel("Préparé par")).toHaveValue("Agence pressée");
   expect(errors).toEqual([]);
 });
 

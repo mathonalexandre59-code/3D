@@ -3,6 +3,7 @@
 import { Download, Send, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import { Component, useDeferredValue, useEffect, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { Field, TextInput } from "@/components/ui/field";
 import { FullScreen } from "@/components/ui/full-screen";
@@ -121,7 +122,9 @@ export function ExportDialog({ project, program, version, start, points, leftOut
   const sheets = scope === "unit" ? [unitSheet(program, layout, unitId)!] : projectSheets(program, layout, left);
   const sections = (["site", "floors", "units"] as const).map((id) => ({ id, count: all.filter((s) => s.kind === (id === "units" ? "unit" : id)).length })).filter((s) => s.count > 0);
   const label = layout.units.find((u) => u.unitId === unitId)!.label;
-  const shownAuthor = useDeferredValue(author.trim());
+  // L'aperçu peut suivre la frappe avec un léger retard, jamais le fichier : il est dessiné d'après ces pages.
+  const typed = useDeferredValue(author.trim());
+  const shownAuthor = state.status === "working" ? author.trim() : typed;
   const info: DocumentInfo = { project: project.name, city: project.city, version, date: today, author: shownAuthor };
   const waits = !ready || (scope === "project" && picture === undefined);
 
@@ -139,7 +142,8 @@ export function ExportDialog({ project, program, version, start, points, leftOut
     return file;
   };
   const run = async (action: (file: File) => Promise<void> | void) => {
-    setState({ status: "working" });
+    // Les pages sont redessinées tout de suite, avec les derniers choix.
+    flushSync(() => setState({ status: "working" }));
     keepAuthor(author.trim());
     try {
       // Laisse l'écran afficher « Préparation… » : le calcul occupe ensuite le navigateur.

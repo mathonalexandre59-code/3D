@@ -1,7 +1,7 @@
 "use client";
 
 import { clsx } from "clsx";
-import { ArrowLeft, Box, Check, ChevronDown, ChevronLeft, ChevronRight, DoorOpen, Footprints, Layers, MousePointer2, PenLine, Square, SquareX, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Armchair, Box, Check, ChevronDown, ChevronLeft, ChevronRight, DoorOpen, Footprints, Layers, MousePointer2, PenLine, Square, SquareX, type LucideIcon } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Swatch } from "@/components/charts/swatch";
@@ -13,6 +13,7 @@ import { turnItem } from "@/domain/interior";
 import { floorLabel, formatArea, plural } from "@/domain/program";
 import type { Documents } from "../documents/use-documents";
 import { PlanPicture } from "./plan-drawing";
+import { SelectionCard } from "./inspector";
 import { PlanEditor } from "./plan-editor";
 import { useUnderlay } from "./use-underlay";
 import { beforeStudio, type OpenStudio, type StudioMode, type Tool } from "./use-studio";
@@ -79,6 +80,26 @@ export function StudioPanel({ studio, documents, similarCount, busy, error, webg
   const converted = saved.shell.typology !== shell.typology;
   const toolHint = (tracing && TRACING_HINTS[tool]) || [...TOOLS, ...STRUCTURE].find((t) => t.id === tool)!.hint;
   const hint = mode !== "plan" ? "" : showsBefore ? "Plan enregistré, avant vos modifications." : toolHint;
+
+  /** Panneau refermé : les réglages de ce que l'on choisit s'ouvrent de l'autre côté du plan, pour ne pas le cacher. */
+  const [cardSide, setCardSide] = useState<"left" | "right">("right");
+  // Sur téléphone, ces réglages sont dans « Aménager ».
+  const card = selection && !studio.showsPanel && !showsBefore && mode !== "walk" && (
+    <div className={clsx(floating, "min-h-0 w-72 overflow-y-auto bg-surface! max-lg:hidden")}>
+      <SelectionCard studio={studio} />
+      {selection.type === "room" && (
+        <button
+          type="button"
+          onClick={() => studio.setTab("furnish")}
+          className="flex w-full items-center gap-2 px-5 py-3 text-left text-sm font-semibold text-navy transition-colors hover:bg-tint"
+        >
+          <Armchair className="size-4" aria-hidden />
+          Ajouter des meubles
+          <ChevronRight className="ml-auto size-4 text-ink-muted" aria-hidden />
+        </button>
+      )}
+    </div>
+  );
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -151,22 +172,30 @@ export function StudioPanel({ studio, documents, similarCount, busy, error, webg
       </header>
 
       <div className="relative min-h-0 flex-1 overflow-hidden bg-linear-to-b from-[#e9eff6] to-[#f3f6fa]">
-        {mode === "plan" ? (
-          showsBefore ? (
-            <PlanPicture framed shell={shown.shell} plan={shown.plan} rooms={shown.rooms} label={`Plan enregistré du logement ${shell.label}`} className="h-full w-full" />
+        <div
+          className="h-full"
+          onPointerDownCapture={(event) => {
+            const { left, width } = event.currentTarget.getBoundingClientRect();
+            setCardSide(event.clientX > left + width / 2 ? "left" : "right");
+          }}
+        >
+          {mode === "plan" ? (
+            showsBefore ? (
+              <PlanPicture framed shell={shown.shell} plan={shown.plan} rooms={shown.rooms} label={`Plan enregistré du logement ${shell.label}`} className="h-full w-full" />
+            ) : (
+              // Pendant un relevé, tout le plan reste visible entre les outils et la barre d'enregistrement.
+              <div className={clsx("h-full", tracing && "pt-24 pb-(--save-bar)")}>
+                <PlanEditor key={shell.unitId} studio={studio} underlay={showsUnderlay && underlay?.image ? { image: underlay.image, opacity } : null} />
+              </div>
+            )
+          ) : webgl ? (
+            <InteriorView key={shell.unitId} studio={shown} mode={mode} />
           ) : (
-            // Pendant un relevé, tout le plan reste visible entre les outils et la barre d'enregistrement.
-            <div className={clsx("h-full", tracing && "pt-24 pb-(--save-bar)")}>
-              <PlanEditor key={shell.unitId} studio={studio} underlay={showsUnderlay && underlay?.image ? { image: underlay.image, opacity } : null} />
-            </div>
-          )
-        ) : webgl ? (
-          <InteriorView key={shell.unitId} studio={shown} mode={mode} />
-        ) : (
-          <p className="grid h-full place-items-center p-8 text-center text-sm text-ink-soft">
-            La 3D n&apos;est pas disponible dans ce navigateur. Le plan reste entièrement modifiable.
-          </p>
-        )}
+            <p className="grid h-full place-items-center p-8 text-center text-sm text-ink-soft">
+              La 3D n&apos;est pas disponible dans ce navigateur. Le plan reste entièrement modifiable.
+            </p>
+          )}
+        </div>
 
         {mode === "plan" && !showsBefore && (
           <div role="group" aria-label="Outils du plan" className={clsx(floating, "absolute top-3 left-3 z-10 flex p-1")}>
@@ -217,42 +246,48 @@ export function StudioPanel({ studio, documents, similarCount, busy, error, webg
             </Menu>
           </div>
         )}
-        {mode === "plan" && !showsBefore && underlay && (
-          <div className={clsx(floating, "absolute z-10 top-3 flex items-center gap-2 p-1", comparable ? "right-44 max-sm:hidden" : "right-3")}>
-            <button
-              type="button"
-              aria-pressed={showsUnderlay}
-              disabled={underlay.status !== "ready"}
-              onClick={() => setUnderlayChoice(!showsUnderlay)}
-              className={clsx(
-                "inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold transition-colors",
-                showsUnderlay && underlay.status === "ready" ? "bg-navy text-white" : "text-ink-soft enabled:hover:bg-tint",
-              )}
-            >
-              <Layers className="size-4" aria-hidden />
-              {{ ready: "Plan importé", loading: "Chargement…", missing: "Plan supprimé", failed: "Plan indisponible" }[underlay.status]}
-            </button>
-            {showsUnderlay && underlay.status === "ready" && (
-              <input type="range" min={0.2} max={1} step={0.05} value={opacity} onChange={(e) => setOpacity(Number(e.target.value))} aria-label="Netteté du plan importé" title="Netteté du plan importé" className="mr-2 w-20 accent-navy max-sm:hidden" />
+        {/* À droite du plan, de haut en bas : ce que l'on regarde, puis ce que l'on vient de choisir. En visite, le haut de l'écran sert déjà à choisir la pièce. */}
+        <div className={clsx("pointer-events-none absolute right-3 z-20 flex max-h-[calc(100%-1.5rem)] flex-col items-end gap-2 *:pointer-events-auto", mode === "walk" ? "top-16" : "top-3")}>
+          <div className="flex gap-2">
+            {mode === "plan" && !showsBefore && underlay && (
+              <div className={clsx(floating, "flex items-center gap-2 p-1", comparable && "max-sm:hidden")}>
+                <button
+                  type="button"
+                  aria-pressed={showsUnderlay}
+                  disabled={underlay.status !== "ready"}
+                  onClick={() => setUnderlayChoice(!showsUnderlay)}
+                  className={clsx(
+                    "inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold transition-colors",
+                    showsUnderlay && underlay.status === "ready" ? "bg-navy text-white" : "text-ink-soft enabled:hover:bg-tint",
+                  )}
+                >
+                  <Layers className="size-4" aria-hidden />
+                  {{ ready: "Plan importé", loading: "Chargement…", missing: "Plan supprimé", failed: "Plan indisponible" }[underlay.status]}
+                </button>
+                {showsUnderlay && underlay.status === "ready" && (
+                  <input type="range" min={0.2} max={1} step={0.05} value={opacity} onChange={(e) => setOpacity(Number(e.target.value))} aria-label="Netteté du plan importé" title="Netteté du plan importé" className="mr-2 w-20 accent-navy max-sm:hidden" />
+                )}
+              </div>
+            )}
+            {comparable && (
+              <div role="group" aria-label="Avant ou après" className={clsx(floating, "flex p-1")}>
+                {([["Avant", true], ["Après", false]] as const).map(([label, before]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    aria-pressed={showsBefore === before}
+                    onClick={() => studio.setShowsBefore(before)}
+                    className={clsx("rounded-lg px-3 py-1.5 text-sm font-semibold", showsBefore === before ? "bg-navy text-white" : "text-ink-soft hover:bg-tint")}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             )}
           </div>
-        )}
-        {comparable && (
-          // En visite, le haut de l'écran sert déjà à choisir la pièce.
-          <div role="group" aria-label="Avant ou après" className={clsx(floating, "absolute right-3 z-20 flex p-1", mode === "walk" ? "top-16" : "top-3")}>
-            {([["Avant", true], ["Après", false]] as const).map(([label, before]) => (
-              <button
-                key={label}
-                type="button"
-                aria-pressed={showsBefore === before}
-                onClick={() => studio.setShowsBefore(before)}
-                className={clsx("rounded-lg px-3 py-1.5 text-sm font-semibold", showsBefore === before ? "bg-navy text-white" : "text-ink-soft hover:bg-tint")}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
+          {cardSide === "right" && card}
+        </div>
+        {cardSide === "left" && card && <div className="absolute top-16 left-3 z-20 flex max-h-[calc(100%-5rem)] flex-col">{card}</div>}
         {hint && (
           <Floating>
             <p role="status">{hint}</p>

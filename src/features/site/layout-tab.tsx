@@ -39,7 +39,8 @@ export function LayoutTab({ site, ground, layout, measured, envelope, selection,
   const broken = checks.filter((c) => c.state === "broken").length;
   const unknown = checks.filter((c) => c.state === "unknown").length;
 
-  const [part, setPart] = useState<Part | null>("rules");
+  // Tout est replié, sauf ce qui demande une correction.
+  const [part, setPart] = useState<Part | null>(broken > 0 ? "rules" : null);
   const [lastSelection, setLastSelection] = useState(selection);
   if (selection !== lastSelection) {
     setLastSelection(selection);

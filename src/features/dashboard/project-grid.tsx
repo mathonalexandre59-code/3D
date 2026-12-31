@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { ProgramElevation } from "@/components/charts/program-elevation";
-import { formatDateTime } from "@/components/format-date";
+import { formatDate } from "@/components/format-date";
 import { LinkPending } from "@/components/ui/link-pending";
-import { formatRoundArea, plural, sumAreas } from "@/domain/program";
+import { plural } from "@/domain/program";
 import type { Project } from "@/domain/projects";
 import { DeleteProjectButton } from "./delete-project-button";
 
@@ -31,16 +31,17 @@ export function ProjectGrid({ projects, canDelete }: { projects: Project[]; canD
                     </Link>
                   </h2>
                   <p className="mt-0.5 truncate text-sm text-ink-soft">
-                    {project.city}, {plural(program.units.length, "logement")}, {formatRoundArea(sumAreas(program.units.map((u) => u.area)))}
+                    {project.city}, {plural(program.units.length, "logement")}
                   </p>
-                  <p className="mt-2 truncate text-xs text-ink-muted">
-                    Modifié le {formatDateTime(project.updatedAt)}
+                  <p className="mt-1.5 truncate text-xs text-ink-muted">
+                    Modifié le {formatDate(project.updatedAt)}
                     {project.scenarioCount > 1 && ` · ${project.scenarioCount} scénarios`}
                     {project.isDemo && " · Projet fictif"}
                   </p>
                 </div>
                 {canDelete && (
-                  <div className="relative">
+                  // Discret jusqu'au survol ; toujours visible sur un écran tactile et au clavier.
+                  <div className="relative opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
                     <DeleteProjectButton id={project.id} name={project.name} />
                   </div>
                 )}

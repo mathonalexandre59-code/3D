@@ -147,7 +147,7 @@ export function AssistantPanel({
         {entries.length === 0 && (
           <>
             <p className="text-ink-soft">Écrivez ce que vous voulez changer. Je le chiffre, puis vous décidez : rien ne change sans votre accord.</p>
-            <Suggestions items={examples} disabled={busy} onChoose={submit} />
+            <Suggestions items={examples.slice(0, 3)} disabled={busy} onChoose={submit} />
           </>
         )}
 

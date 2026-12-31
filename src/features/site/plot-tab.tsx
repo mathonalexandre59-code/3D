@@ -55,10 +55,8 @@ export function PlotTab({ site, ground, selection, latitude, communeName, onSele
             <Facts
               rows={[
                 ["Surface mesurée", `${formatNumber(Math.round(siteArea(site)))} m²`],
-                ...(official > 0 ? [["Contenance au cadastre", `${formatNumber(official)} m²`] as const] : []),
                 ...(built > 0 ? [["Déjà construit au sol", `${formatNumber(Math.round(built))} m²`] as const] : []),
-                ["Côtés sur l'espace public", site.streets.length === 0 ? "À indiquer" : site.streets.length],
-                ...(land.altitudes ? [["Altitude", `${formatNumber(land.altitudes.low)} à ${formatNumber(land.altitudes.high)} m`] as const] : []),
+                ...(site.streets.length === 0 ? [["Côtés sur l'espace public", "À indiquer"] as const] : []),
               ]}
             />
             {built > 0 && <Notice className="mt-3 text-xs">Des bâtiments existent déjà ici (en pointillé sur le plan). L&apos;étude suppose qu&apos;ils sont démolis.</Notice>}
@@ -89,6 +87,15 @@ export function PlotTab({ site, ground, selection, latitude, communeName, onSele
             <MetersInput label="Profondeur" value={rectangle.depth} min={5} max={SITE_LIMITS.maxSize} onChange={(depth) => change(setEdgeLength(site, 1, depth))} />
             {site.assumedShape && <AreaInput area={siteArea(site)} onChange={(area) => change(reshape(site, assumedOutline(area), true, ground.requirements))} />}
           </div>
+        )}
+        {land && (
+          <Facts
+            rows={[
+              ...(official > 0 ? [["Contenance au cadastre", `${formatNumber(official)} m²`] as const] : []),
+              ["Côtés sur l'espace public", site.streets.length === 0 ? "À indiquer" : site.streets.length],
+              ...(land.altitudes ? [["Altitude", `${formatNumber(land.altitudes.low)} à ${formatNumber(land.altitudes.high)} m`] as const] : []),
+            ]}
+          />
         )}
         <SelectionTools site={site} selection={selection} onChange={change} onSelect={onSelect} />
         <div className="mt-3">

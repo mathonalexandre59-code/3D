@@ -2,7 +2,7 @@ import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Field, TextInput } from "@/components/ui/field";
 import type { Typology } from "@/domain/program";
-import { describeExpected, requirementLabel } from "@/domain/requirements";
+import { AssumptionsNote } from "../requirements/assumptions-note";
 import { RULES, assumptionsFor, type BriefFormState } from "./brief-form-state";
 import { RuleField } from "./land-fields";
 import { TypologyInputs } from "./typology-inputs";
@@ -60,13 +60,15 @@ export function ProgramStep({ state, errors, hasSite, setState }: {
       )}
       <TypologyInputs state={state} errors={errors} onChange={setTypology} />
       {state.toStudy ? (
-        <Assumptions state={state} setState={setState} />
+        <AssumptionsNote missing={assumptionsFor(state)} checked={state.completes} onChange={(completes) => setState((s) => ({ ...s, completes }))}>
+          <p>Vous les remplacerez dans « Consignes ».</p>
+        </AssumptionsNote>
       ) : (
         <Checkbox checked={state.keepsGoals} onChange={(keepsGoals) => setState((s) => ({ ...s, keepsGoals }))}>
-          <span className="font-medium text-ink">Garder ces chiffres comme objectifs</span> : chaque modification qui s&apos;en éloigne sera signalée.
+          <span className="font-medium text-ink">En faire des objectifs</span> : tout écart sera signalé.
         </Checkbox>
       )}
-      <div className="border-t border-line">
+      <div className="border-y border-line">
         <Disclosure flush title="Budget et parties communes" value={filled > 0 ? `${filled} sur ${MONEY.length}` : "Facultatif"} startsOpen={filled > 0 || MONEY.some(([key]) => errors[key])}>
           <p className="mb-4 text-sm text-ink-soft">Laissez vide ce que vous ne connaissez pas : rien ne sera estimé à votre place.</p>
           <div className="grid gap-5 @xl:grid-cols-3">
@@ -88,17 +90,5 @@ function Checkbox({ checked, onChange, children }: { checked: boolean; onChange:
       <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} className="mt-1 size-4 shrink-0 accent-navy" />
       <span>{children}</span>
     </label>
-  );
-}
-
-/** Les règles que l'utilisateur n'a pas données, et les valeurs de travail qui les remplacent pendant l'étude. */
-function Assumptions({ state, setState }: { state: BriefFormState; setState: Dispatch<SetStateAction<BriefFormState>> }) {
-  const missing = assumptionsFor(state);
-  if (missing.length === 0) return null;
-  return (
-    <Checkbox checked={state.completes} onChange={(completes) => setState((s) => ({ ...s, completes }))}>
-      <span className="font-medium">Compléter les règles manquantes par des hypothèses de travail</span> :{" "}
-      {missing.map((r) => `${requirementLabel(r).toLocaleLowerCase("fr")} ${describeExpected(r)}`).join(", ")}. Elles ne viennent pas du PLU : vous les remplacerez dans « Consignes ».
-    </Checkbox>
   );
 }

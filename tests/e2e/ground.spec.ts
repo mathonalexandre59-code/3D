@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { pdfFile } from "../files";
-import { createHorizonCopy, dataPanel, goTo, nextStep, openPlans, proposalBar, screen, send, uploadPlans, waitForPlan, waitForSave } from "./assistant";
+import { compareAll, createHorizonCopy, dataPanel, goTo, nextStep, openDetails, openPlans, proposalBar, scenarioCards, screen, send, unfold, uploadPlans, waitForPlan, waitForSave } from "./assistant";
 
 const land = (page: Page) => screen(page, "Terrain");
 const rules = (page: Page) => screen(page, "Consignes");
@@ -28,6 +28,7 @@ test("part d'un terrain : trois implantations calculées, créées et comparées
   await page.getByRole("option", { name: /^Lille/ }).first().click();
 
   await nextStep(page);
+  await unfold(page, /^Je connais seulement sa surface/);
   await page.getByLabel("Surface (m²)").fill("2 500");
   await page.getByLabel("Rue principale").selectOption({ label: "au sud du terrain" });
   await expect(page.getByRole("img", { name: "Terrain de 2 500 m²" })).toBeVisible();
@@ -36,14 +37,16 @@ test("part d'un terrain : trois implantations calculées, créées et comparées
   await page.getByRole("button", { name: "Étudier le terrain et créer le projet" }).click();
 
   await expect(page).toHaveURL(/ecran=scenarios/);
-  await expect(comparison(page).getByRole("columnheader", { name: /^Scénario/ })).toHaveCount(3);
+  await expect(scenarioCards(page)).toHaveCount(3);
+  await compareAll(page);
   await expect(comparison(page).getByText("Toutes respectées")).toHaveCount(3);
   await expect(conversation(page)).toContainText("J'ai cherché ce que l'on peut construire sur votre terrain. 3 scénarios sont créés");
   await expect(conversation(page)).toContainText("La forme du terrain est supposée");
 
   // Un scénario s'ouvre en 3D, et tout y reste modifiable.
   await comparison(page).getByRole("button", { name: /^Ouvrir/ }).first().click();
-  await expect(page.getByText("Maquette indicative. Places et voies", { exact: false })).toBeVisible();
+  await expect(page.getByText("Maquette indicative : places, voies", { exact: false })).toBeVisible();
+  await openDetails(page);
   await expect(dataPanel(page).getByRole("button", { name: /^[67] consignes respectées$/ })).toBeVisible();
   await expect(page).toHaveURL(/scenario=/);
   await page.reload();
@@ -53,7 +56,8 @@ test("part d'un terrain : trois implantations calculées, créées et comparées
 test("les consignes du brief remplissent le projet, puis encadrent les modifications", async ({ page }) => {
   await page.goto("/projets/nouveau");
   await page.getByLabel("Nom du projet").fill(`Brief ${crypto.randomUUID()}`);
-  await page.getByLabel("Brief").fill("Résidence à Lille sur un terrain de 45 m sur 60 m, rue au sud. 8 T2 et 12 T3 en R+2. Hauteur maximale 10 m. Retrait de 4 m sur rue. 30 % d'espaces verts.");
+  await unfold(page, /^J'ai un brief ou un document/);
+  await page.getByRole("textbox", { name: "Brief" }).fill("Résidence à Lille sur un terrain de 45 m sur 60 m, rue au sud. 8 T2 et 12 T3 en R+2. Hauteur maximale 10 m. Retrait de 4 m sur rue. 30 % d'espaces verts.");
   await page.getByRole("button", { name: "Lire mes consignes" }).click();
   const reading = page.getByRole("region", { name: "Consignes lues" });
   await expect(reading.getByRole("checkbox", { name: /^Hauteur des bâtiments : 10 m au plus/ })).toBeChecked();
@@ -152,13 +156,16 @@ test("dessine le terrain, l'étudie, et applique une implantation au scénario",
   await land(page).getByRole("button", { name: /^Orientation/ }).click();
   await land(page).getByLabel("La rue principale est située").selectOption({ label: "au sud du terrain" });
   await land(page).getByRole("tab", { name: "Implantation" }).click();
-  await expect(land(page)).toContainText("Hypothèses de travail pour les règles manquantes");
+  await expect(land(page)).toContainText("l'étude prend des hypothèses, qui ne viennent pas du PLU");
+  await land(page).getByText("règles manquantes", { exact: false }).click();
+  await expect(land(page).getByRole("checkbox", { name: /^Hypothèses de travail/ })).toBeChecked();
 
   await land(page).getByRole("button", { name: "Étudier le terrain" }).click();
-  await expect(comparison(page).getByRole("columnheader", { name: /^Scénario/ })).toHaveCount(4);
+  await expect(scenarioCards(page)).toHaveCount(4);
   await expect(conversation(page)).toContainText("3 variantes proposées");
   await comparison(page).getByRole("button", { name: /^Appliquer à « Scénario A »/ }).first().click();
   await expect(conversation(page)).toContainText("est appliqué à « Scénario A »");
+  await openDetails(page);
   await expect(dataPanel(page)).toContainText("consignes respectées");
 
   // Le terrain et ses hypothèses, puis l'implantation : deux versions, donc deux annulations possibles.
@@ -174,7 +181,7 @@ test("répond à la demande du cahier des charges, terrain et trois scénarios",
   await expect(conversation(page)).toContainText("logement");
   await conversation(page).getByRole("button", { name: /^Voir/ }).first().click();
   await expect(proposalBar(page)).toBeVisible();
-  await expect(page.getByText("Maquette indicative. Places et voies", { exact: false })).toBeVisible();
+  await expect(page.getByText("Maquette indicative : places, voies", { exact: false })).toBeVisible();
   await conversation(page).getByRole("button", { name: /^Créer/ }).click();
   await expect(conversation(page)).toContainText("3 scénarios créés");
   await waitForSave(page);

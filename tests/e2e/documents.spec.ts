@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { PNG_FILE, pdfFile } from "../files";
-import { choose, createHorizonCopy, dataPanel, expectMix, goTo, nextStep, openPlans, planView, plansList, proposalBar, screen, send, uploadPlans, waitForPlan } from "./assistant";
+import { choose, createHorizonCopy, dataPanel, expectMix, goTo, nextStep, openDetails, openPlans, planView, plansList, proposalBar, screen, send, unfold, uploadPlans, waitForPlan } from "./assistant";
 
 const PLAN = { name: "Plan_RDC.pdf", mimeType: "application/pdf", buffer: pdfFile(["Rez-de-chaussee", "Etage"]) };
 const FACADE = { name: "Façade.png", mimeType: "image/png", buffer: PNG_FILE };
@@ -97,6 +97,7 @@ test("renommer, télécharger et supprimer un plan", async ({ page }) => {
 test("créer un projet en recopiant les chiffres d'un plan affiché", async ({ page }) => {
   await page.goto("/projets/nouveau");
   await page.getByLabel("Nom du projet").fill("Projet depuis un plan");
+  await unfold(page, /^J'ai un brief ou un document/);
   await uploadPlans(page, [{ name: "plan.pdf", mimeType: "application/pdf", buffer: Buffer.from("<html>") }]);
   await expect(page.getByRole("alert").filter({ hasText: "son contenu est différent ou abîmé" })).toBeVisible();
   await uploadPlans(page, [PLAN]);
@@ -131,6 +132,7 @@ test("un plan reste affiché pendant la conversation, et s'efface devant une pro
   await send(page, "Ajoute 3 T4");
   await expect(proposalBar(page)).toBeVisible();
   await expect(planView(page)).toBeHidden();
+  await openDetails(page);
   await expect(dataPanel(page)).toContainText("Chiffres de la proposition");
 });
 

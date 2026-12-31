@@ -34,8 +34,9 @@ moteur, mais l'IA n'y est jamais appelée : la page ne coûte rien et n'enregist
 ### 2. La Résidence Horizon (1 minute)
 
 Ouvrez le projet. Faites tourner la maquette avec la souris, cliquez sur un logement, puis sur **R+1** à droite.
-Revenez avec **Tous**. En haut, montrez les six écrans du projet, de **Terrain** à **Plans** : on passe de l'un à l'autre
-d'un clic, l'assistant reste à gauche.
+Revenez avec **Tous**. La carte en haut à gauche dit l'essentiel ; **Voir le détail** ouvre les chiffres, les logements et
+l'historique, et la croix referme le panneau. En haut, montrez les trois étapes, **Terrain**, **Bâtiment** et
+**Scénarios** ; les consignes, le marché et les plans sont rangés dans **Dossier**. L'assistant reste à gauche.
 
 > « C'est un projet fictif. Chaque logement de la maquette vient du programme : son type, sa surface, son étage. »
 
@@ -47,7 +48,7 @@ d'un clic, l'assistant reste à gauche.
 Remplace cinq T2 par cinq T3, conserve le nombre total de logements et répartis les logements de manière cohérente sur les trois étages.
 ```
 
-- Montrez la carte : 10 → 5 T2, 20 → 25 T3, toujours 40 logements, 2 590 → 2 680 m².
+- Montrez la carte de l'assistant : 10 → 5 T2, 20 → 25 T3, toujours 40 logements, 2 590 → 2 680 m².
 - Au-dessus de la maquette, passez de **Proposition** à **Actuel** et inversement.
 - Cliquez sur **Accepter**. Les chiffres et la maquette sont à jour.
 
@@ -69,11 +70,11 @@ Remplace cinq T2 par cinq T3, conserve le nombre total de logements et répartis
 
 ### 5. Un T2 devient un T3 (1 minute 30)
 
-- Écrivez `Entre dans un T2`, puis `Transforme ce T2 en T3`. À droite, l'onglet **Variantes** donne les avantages et les
+- Écrivez `Entre dans un T2`, puis `Transforme ce T2 en T3`. À droite, **Variantes** s'ouvre et donne les avantages et les
   inconvénients de chaque plan.
 - Cliquez sur **Voir sur le plan** : les anciennes cloisons sont en pointillés. Passez de **Avant** à **Après**, sur le
   plan puis dans **Maquette**.
-- Ouvrez l'onglet **Analyse** : les chambres sont signalées, car elles mesurent moins de 9 m².
+- Ouvrez **Analyse**, à droite : les chambres sont signalées, car elles mesurent moins de 9 m².
 - Cliquez sur **Abandonner**, puis sur **Bâtiment**.
 
 > « Il propose, il mesure, et il montre aussi ce qui ne va pas. Il ne dit jamais que c'est conforme :
@@ -81,20 +82,20 @@ Remplace cinq T2 par cinq T3, conserve le nombre total de logements et répartis
 
 ### 6. Le prix (1 minute)
 
-Écrivez `Le prix est de 3 000 € par m²`, puis **Accepter** : le montant estimatif est de 8 040 000 €.
+Écrivez `Le prix est de 3 000 € par m²`, puis **Accepter**. Cliquez sur **Voir le détail** : le montant estimatif est de 8 040 000 €.
 Écrivez ensuite `Réduis la surface des T2 à 45 m²` : la carte annonce 8 010 000 €. Acceptez.
 
 > « Ce prix est une hypothèse que je donne moi-même. L'application n'en invente jamais. »
 
 ### 7. Les variantes (2 minutes)
 
-Écrivez `Propose-moi trois variantes`, puis cliquez sur **Créer les 3 scénarios**. Le tableau compare les
-logements, les surfaces et les montants. Le bouton **…** d'un scénario permet d'en faire le principal. Cliquez ensuite sur
-**Bâtiment**, en haut.
+Écrivez `Propose-moi trois variantes`, puis cliquez sur **Créer les 3 scénarios**. Chaque scénario a sa
+carte. **Comparer tous les chiffres**, dessous, ouvre le tableau : logements, surfaces, montants. Le bouton **…** d'un
+scénario permet d'en faire le principal. Cliquez ensuite sur **Bâtiment**, en haut.
 
 ### 8. Le retour en arrière (30 secondes)
 
-Écrivez `Reviens à la version 1`, puis **Accepter**. Ouvrez l'onglet **Historique** : chaque étape est conservée,
+Écrivez `Reviens à la version 1`, puis **Accepter**. Dans le détail, à droite, ouvrez **Historique** : chaque étape est conservée,
 avec la phrase qui l'a demandée.
 
 ### 9. Le marché (1 minute 30)
@@ -107,13 +108,13 @@ parc social) avec leur ligne « Source », datée et cliquable. Cliquez ensuite 
 
 ### 10. Le terrain (2 minutes 30)
 
-Écrivez `Je dispose d'un terrain de 2 500 m², rue au sud. Propose-moi trois scénarios de construction.` Le tableau compare les
-implantations : logements, places, espaces verts, soleil. Cliquez sur **Voir en 3D**, puis sur **Créer les 3 scénarios**.
+Écrivez `Je dispose d'un terrain de 2 500 m², rue au sud. Propose-moi trois scénarios de construction.` Chaque
+implantation a sa carte ; le tableau **Comparer tous les chiffres** ajoute les places, les espaces verts et le soleil. Cliquez sur **Voir en 3D**, puis sur **Créer les 3 scénarios**.
 
 - Montrez la note « hypothèses de travail » : les règles non données sont annoncées, jamais attribuées au PLU.
-- Dans le tableau, cliquez sur **Ouvrir** sous le scénario E, puis écrivez `La hauteur maximale est de 13 m` et cliquez sur **Accepter**.
+- Sur la carte du scénario E, cliquez sur **Ouvrir**, puis écrivez `La hauteur maximale est de 13 m` et cliquez sur **Accepter**.
 - Écrivez `Ajoute un étage` : l'assistant refuse et cite la consigne.
-- Cliquez sur **Consignes**, en haut : chaque règle garde sa source et son état.
+- En haut, cliquez sur **Dossier**, puis sur **Consignes** : chaque règle garde sa source et son état.
 
 > « Ce que vous donnez au départ, un brief, un PDF ou une phrase, encadre ensuite toutes les modifications.
 > L'application contrôle les règles que vous avez validées, et rien d'autre. »

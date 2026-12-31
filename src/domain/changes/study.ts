@@ -75,7 +75,8 @@ export function studySite(program: Program, count = 3): Study {
 
   const assumed = roomy.filter((r) => r.source.kind === "assumption");
   for (const relaxed of [...assumed.map((r) => [r]), ...(assumed.length > 1 ? [assumed] : [])]) {
-    const { options, notes } = search(without(relaxed), count);
+    // L'hypothèse écartée est annoncée ici : inutile de la redire parmi les règles non renseignées.
+    const { options, notes } = search(without(relaxed), count, relaxed);
     if (options.length === 0) continue;
     const names = relaxed.map((r) => describeRequirement(r).toLocaleLowerCase("fr")).join(", ");
     return { options, relaxed, notes: [`Rien ne tient avec toutes les hypothèses de travail. L'étude est donc faite sans : ${names}. Vérifiez ce que dit le PLU.`, ...notes] };
@@ -91,7 +92,7 @@ export function studySite(program: Program, count = 3): Study {
   return { options: [], relaxed: [], notes: [study.notes[0]?.startsWith(NOTHING_FITS) ? `${NOTHING_FITS} ${why}` : study.notes[0]] };
 }
 
-function search(program: Program, count: number): Omit<Study, "relaxed"> {
+function search(program: Program, count: number, announced: readonly Requirement[] = []): Omit<Study, "relaxed"> {
   const { site, requirements } = program;
   if (!site) return { options: [], notes: ["Renseignez d'abord le terrain."] };
   const metrics = computeMetrics(program);
@@ -295,7 +296,7 @@ function search(program: Program, count: number): Omit<Study, "relaxed"> {
   }
   if (site.assumedShape) notes.push("La forme du terrain est supposée : un rectangle de la surface indiquée. Dessinez le vrai contour pour une étude plus juste.");
   if (site.north === null) notes.push("L'orientation du terrain n'est pas indiquée : l'ensoleillement n'est pas comparé.");
-  const missing = missingRules(requirements);
+  const missing = missingRules([...requirements, ...announced]);
   if (missing.length > 0) notes.push(`Non renseigné, donc non limité : ${missing.join(", ")}.`);
 
   weigh(chosen, wanted);

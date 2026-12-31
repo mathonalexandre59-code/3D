@@ -98,7 +98,7 @@ export function RequirementsView({ ground, lockedTotalUnits, otherScenarios, sha
     <Screen
       narrow
       title="Consignes"
-      lead="Une consigne obligatoire bloque toute demande qui ne la respecte plus. Un souhait signale seulement l'écart."
+      lead="Ce que le projet doit respecter, vérifié à chaque modification."
       actions={!isEmpty && adding === null && buttons}
       footer={
         (ground.dirty || error) && (
@@ -170,7 +170,10 @@ export function RequirementsView({ ground, lockedTotalUnits, otherScenarios, sha
         )}
 
         {GROUPS.map(([family, title]) => {
-          const list = checks.filter((c) => (isBuiltIn(c.requirement) ? family === "planning" : subjectInfo(c.requirement.subject).family === family));
+          const list = checks
+            .filter((c) => (isBuiltIn(c.requirement) ? family === "planning" : subjectInfo(c.requirement.subject).family === family))
+            // Les écarts d'abord : c'est ce que l'on vient chercher.
+            .sort((a, b) => Number(b.state === "broken") - Number(a.state === "broken"));
           const locked = family === "program" ? lockedTotalUnits : null;
           if (list.length === 0 && locked === null) return null;
           return (
@@ -259,6 +262,9 @@ function Row({ check, isOpen, onToggle, onLevel, onEdit, onDelete, onOpenSite }:
           {isOwn ? "Toujours vérifié par l'application." : describeSource(source)}
           {source.quote && !isNote && <span className="mt-1 block border-l-2 border-line pl-3">« {source.quote} »</span>}
         </p>
+        {!isOwn && !isNote && (
+          <p className="text-xs text-ink-muted">{requirement.level === "required" ? "Obligatoire : une demande qui ne la respecte plus est refusée." : "Souhait : l'écart est signalé, sans rien bloquer."}</p>
+        )}
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
           {!isOwn && !isNote && (
             <div role="radiogroup" aria-label="Importance" className="flex rounded-lg bg-canvas p-0.5">

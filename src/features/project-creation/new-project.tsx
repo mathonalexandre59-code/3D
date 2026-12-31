@@ -27,9 +27,9 @@ export interface PendingPlan {
 }
 
 const STEPS = [
-  { id: "project", label: "Projet", title: "Votre projet", lead: "Un nom et une ville suffisent. Un brief ou un plan fait gagner du temps." },
-  { id: "land", label: "Terrain", title: "Le terrain et ses règles", lead: "Facultatif. Une adresse suffit pour retrouver la parcelle, ses voisins et ses contraintes." },
-  { id: "program", label: "Programme", title: "Le programme", lead: "Les logements à construire. Tout restera modifiable dans le projet." },
+  { id: "project", label: "Projet", title: "Votre projet", lead: "Un nom et une ville suffisent pour commencer." },
+  { id: "land", label: "Terrain", title: "Le terrain et ses règles", lead: "Une adresse suffit. Vous pouvez aussi passer cette étape." },
+  { id: "program", label: "Programme", title: "Le programme", lead: "Les logements à construire. Tout restera modifiable." },
 ] as const;
 
 /** L'étape où se trouve un champ, pour y ramener l'utilisateur en cas d'erreur. */
@@ -43,6 +43,8 @@ export function NewProject() {
   /** Les étapes déjà validées une fois : leurs erreurs s'affichent au fil de la saisie. */
   const [checked, setChecked] = useState(-1);
   const [plan, setPlan] = useState<PendingPlan | null>(null);
+  /** Le brief et les documents : la rubrique s'ouvre à la demande, ou dès qu'un fichier est déposé. */
+  const [showsSources, setShowsSources] = useState(false);
   const [planError, setPlanError] = useState<string | null>(null);
   const [serverError, setServerError] = useState<string>();
   const [pending, startTransition] = useTransition();
@@ -73,6 +75,7 @@ export function NewProject() {
   const choosePlan = async ([file]: File[]) => {
     const result = await readPlan(file).catch(() => ({ ok: false as const, message: "Ce fichier n'a pas pu être lu." }));
     setPlanError(result.ok ? null : result.message);
+    setShowsSources(true);
     if (result.ok) setPlan({ document: result.document, file });
   };
 
@@ -89,6 +92,7 @@ export function NewProject() {
     const at = stepOf(field);
     setChecked((c) => Math.max(c, at));
     setStep(at);
+    if (field === "brief") setShowsSources(true);
     // Le champ n'existe qu'une fois son étape affichée.
     requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById(field === "mix" ? "mix.T1" : field)?.focus()));
   };
@@ -167,48 +171,42 @@ export function NewProject() {
           </h2>
           <p className="mt-1 mb-7 text-sm text-ink-soft">{lead}</p>
 
-          {id === "project" && <ProjectStep state={state} errors={errors} plan={plan} setState={setState} />}
+          {id === "project" && (
+            <ProjectStep state={state} errors={errors} plan={plan} setState={setState} showsSources={showsSources} onShowSources={setShowsSources}>
+              {!plan && (
+                <section aria-label="Plan à importer" className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-xl border border-dashed border-line-strong p-4">
+                  <div className="min-w-52 flex-1 text-sm">
+                    <p className="font-medium">Plan, règlement ou cahier des charges</p>
+                    <p className="text-xs text-ink-muted">Glissez-le ici. PDF ou image ; le format BIM (IFC) n&apos;est pas encore disponible.</p>
+                  </div>
+                  <PlanPicker label="Choisir un fichier" hint={null} onFiles={(files) => void choosePlan(files)} />
+                </section>
+              )}
+              {planError && <Notice tone="error">{planError}</Notice>}
+            </ProjectStep>
+          )}
           {id === "land" && <LandFields state={state} errors={errors} onChange={setState} onOpenMap={() => setOverlay("map")} onOpenRules={() => setOverlay("rules")} />}
           {id === "program" && <ProgramStep state={state} errors={errors} hasSite={site !== null} setState={setState} />}
 
         </div>
 
         <div className="max-w-2xl min-w-0 space-y-5 lg:sticky lg:top-6 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-          {(plan || id === "project") && (
+          {plan && (
             <section aria-label="Plan à importer">
-              {plan ? (
-                <>
-                  <div className="h-[22rem] overflow-hidden rounded-xl border border-line lg:h-[26rem]">
-                    <PendingPlanViewer key={plan.document.id} plan={plan} />
-                  </div>
-                  <div className="mt-2 flex items-center gap-2 text-sm">
-                    <span className="min-w-0 flex-1 truncate font-medium">{plan.document.name}</span>
-                    <button type="button" aria-label="Retirer ce plan" title="Retirer ce plan" disabled={pending || isCreated} onClick={() => setPlan(null)} className="grid size-8 shrink-0 place-items-center rounded-lg text-ink-muted hover:bg-surface hover:text-ink">
-                      <X className="size-4" aria-hidden />
-                    </button>
-                  </div>
-                  <p className="text-xs text-ink-muted">Le dessin est affiché, jamais mesuré. Il sera joint au projet.</p>
-                </>
-              ) : (
-                <div className="grid justify-items-center rounded-xl border border-dashed border-line-strong px-6 py-8 text-center lg:py-14">
-                  <h3 className="font-semibold">Vous avez un plan ou un règlement ?</h3>
-                  <p className="mt-1.5 mb-5 max-w-60 text-sm text-ink-soft">Glissez-le ici : vous l&apos;aurez sous les yeux pendant la saisie.</p>
-                  <PlanPicker label="Choisir un fichier" hint={null} onFiles={(files) => void choosePlan(files)} />
-                  <p className="mt-4 text-xs text-ink-muted">
-                    PDF ou image, facultatif.
-                    <br />
-                    Fichier BIM (IFC) : pas encore disponible.
-                  </p>
-                </div>
-              )}
-              {planError && (
-                <Notice tone="error" className="mt-3">
-                  {planError}
-                </Notice>
-              )}
+              <div className="h-[22rem] overflow-hidden rounded-xl border border-line lg:h-[26rem]">
+                <PendingPlanViewer key={plan.document.id} plan={plan} />
+              </div>
+              <div className="mt-2 flex items-center gap-2 text-sm">
+                <span className="min-w-0 flex-1 truncate font-medium">{plan.document.name}</span>
+                <button type="button" aria-label="Retirer ce plan" title="Retirer ce plan" disabled={pending || isCreated} onClick={() => setPlan(null)} className="grid size-8 shrink-0 place-items-center rounded-lg text-ink-muted hover:bg-surface hover:text-ink">
+                  <X className="size-4" aria-hidden />
+                </button>
+              </div>
+              <p className="text-xs text-ink-muted">Le dessin est affiché, jamais mesuré. Il sera joint au projet.</p>
             </section>
           )}
-          {id !== "project" && <ProgramPreview state={state} site={site} program={program} step={id} />}
+          {/* L'aperçu n'apparaît que lorsqu'il y a quelque chose à voir. */}
+          {(id === "program" || (id === "land" && site)) && <ProgramPreview state={state} site={site} program={program} step={id} />}
         </div>
 
         <div className="max-w-2xl min-w-0 space-y-5 lg:col-start-1">
@@ -227,7 +225,7 @@ export function NewProject() {
               <UploadProgress label="Envoi du plan" progress={progress} />
             </div>
           )}
-          <div className="flex flex-wrap items-center gap-3 border-t border-line pt-6">
+          <div className="flex flex-wrap items-center gap-3">
             {step > 0 && !isCreated && (
               <Button variant="quiet" className="-ml-3" disabled={pending} onClick={() => goTo(step - 1)}>
                 <ArrowLeft className="size-4" aria-hidden />
@@ -239,7 +237,8 @@ export function NewProject() {
                 Ouvrir le projet sans le plan
               </Button>
             )}
-            <Button type="submit" className="ml-auto" disabled={pending}>
+            {/* Sans terrain, l'action principale est de le trouver, pas de passer. */}
+            <Button type="submit" variant={id === "land" && !hasLand(state) ? "secondary" : "primary"} className="ml-auto" disabled={pending}>
               {!isLast
                 ? id === "land" && !hasLand(state)
                   ? "Passer cette étape"

@@ -21,11 +21,9 @@ export function startFromSite(base: Program, count = 3): ProjectStart {
   if (!study.ok) return study;
   const { options: [main, ...others], program } = study;
   const items = studyItems(program, ["Scénario A"], [], { options: others });
-  // Les points forts et les limites se lisent dans l'écran « Scénarios », ouvert à côté.
-  const lines = [{ name: "Scénario A", title: main.title, summary: describeOption(main) }, ...items].map(({ name, title, summary }) => `${name}, ${title?.toLocaleLowerCase("fr")} : ${summary}.`);
+  // Les scénarios se lisent dans l'écran « Scénarios », ouvert à côté : le message n'en répète pas les chiffres.
   const text = [
-    `J'ai cherché ce que l'on peut construire sur votre terrain. ${items.length > 0 ? `${items.length + 1} scénarios sont créés, à comparer et à modifier :` : "Un scénario est créé, à modifier :"}`,
-    lines.join("\n"),
+    `J'ai cherché ce que l'on peut construire sur votre terrain. ${items.length > 0 ? `${items.length + 1} scénarios sont créés, à comparer et à modifier.` : `Un scénario est créé, à modifier : ${describeOption(main)}.`}`,
     ...study.notes,
   ].join("\n\n");
   return {

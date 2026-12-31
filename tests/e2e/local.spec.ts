@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { DEMO_REQUEST, createHorizonCopy, dataPanel, expectMix, nextStep, proposalBar, send, startProject, waitForSave } from "./assistant";
+import { DEMO_REQUEST, createHorizonCopy, dataPanel, editAreas, expectMix, nextStep, openDetails, proposalBar, send, startProject, waitForSave } from "./assistant";
 
 async function openHorizon(page: Page) {
   await page.goto("/projets");
@@ -20,17 +20,29 @@ async function fillBrief(page: Page, name: string) {
   await page.getByLabel("Nombre de niveaux").fill("4");
   await page.getByLabel("Nombre de T2").fill("8");
   await page.getByLabel("Nombre de T3").fill("12");
+  await editAreas(page);
   await page.getByLabel("Surface d'un T2 en m²").fill("46,5");
 }
 
 test("le projet de démonstration affiche les bons chiffres", async ({ page }) => {
   await openHorizon(page);
-  const data = page.getByRole("complementary", { name: "Données du projet" });
+  // L'essentiel est sur la maquette ; le reste s'ouvre à la demande, et se referme.
+  const brief = page.getByRole("region", { name: "En bref" });
+  await expect(brief).toContainText(/40 logements/);
+  await expect(brief).toContainText(/2\s590 m² habitables, R\+2/);
+  await expect(brief.getByRole("list", { name: "Types de logements" })).toContainText(/T2\s*10\s*T3\s*20\s*T4\s*10/);
+  const data = dataPanel(page);
+  await expect(data).toBeHidden();
+  await openDetails(page);
+  await expect(brief).toBeHidden();
   await expect(data.getByRole("definition").first()).toHaveText("40");
   await expect(data.getByRole("row", { name: /^T2 10 / })).toBeVisible();
   await expect(data.getByRole("row", { name: /^T3 20 / })).toBeVisible();
   await expect(data.getByRole("row", { name: /^T4 10 / })).toBeVisible();
   await expect(data.getByText("Programme cohérent")).toBeVisible();
+  await data.getByRole("button", { name: "Refermer le panneau" }).click();
+  await expect(data).toBeHidden();
+  await expect(brief).toBeVisible();
 });
 
 test("la maquette 3D s'affiche et réagit au clic", async ({ page }) => {
@@ -72,6 +84,7 @@ test("les vues changent le point de vue, même sans animation", async ({ page })
 
 test("la maquette s'agrandit pour une présentation", async ({ page }) => {
   await openHorizon(page);
+  await openDetails(page);
   const assistant = page.getByRole("complementary", { name: "Assistant" });
   await page.getByRole("button", { name: "Agrandir la maquette" }).click();
   await expect(assistant).toBeHidden();
@@ -85,6 +98,7 @@ test("la maquette s'agrandit pour une présentation", async ({ page }) => {
 test("les niveaux se masquent et s'isolent", async ({ page }) => {
   await openHorizon(page);
   const floors = page.getByRole("group", { name: "Niveaux" });
+  await openDetails(page);
   await dataPanel(page).getByRole("button", { name: /^Par niveau/ }).click();
   const hide = dataPanel(page).getByRole("button", { name: "Masquer le niveau R+2" });
   await hide.click();
@@ -100,6 +114,7 @@ test("les niveaux se masquent et s'isolent", async ({ page }) => {
 
 test("un logement se retrouve depuis le tableau, au clavier", async ({ page }) => {
   await openHorizon(page);
+  await openDetails(page);
   await page.getByRole("tab", { name: "Logements" }).click();
   const row = page.getByRole("button", { name: /^A203/ });
   await row.focus();
@@ -117,6 +132,7 @@ test("créer, retrouver puis supprimer un projet", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
   const url = page.url();
   await page.reload();
+  await openDetails(page);
   await expect(page.getByRole("complementary", { name: "Données du projet" })).toContainText(/1\s152 m²/);
 
   await page.goto("/projets");
@@ -253,6 +269,7 @@ test.describe("assistant", () => {
     await waitForSave(page);
     await page.reload(); // Les anciennes versions seront relues depuis le serveur.
 
+    await openDetails(page);
     await page.getByRole("tab", { name: "Historique" }).click();
     await expect(versions).toHaveCount(3);
     await expect(versions.first()).toContainText(/Version 3.*Actuelle.*3 T4 en plus.*Ajoute 3 T4/);
@@ -285,6 +302,7 @@ test.describe("assistant", () => {
     await send(page, "Ajoute un T5");
     await log.getByRole("button", { name: "Accepter" }).click();
     await expect(page.getByRole("banner")).toContainText("Version 4");
+    await openDetails(page);
     await page.getByRole("tab", { name: "Historique" }).click();
     await expect(versions.nth(1)).toContainText(/Version 3.*Annulée/);
 
@@ -338,7 +356,7 @@ test.describe("assistant", () => {
     await card.getByRole("button", { name: "Annuler cette modification" }).click();
     await expect(page.getByRole("banner")).toContainText("Version 1");
     await expect(card).toContainText("puis annulée");
-    await expect(card.getByRole("button")).toHaveCount(0);
+    await expect(card.getByRole("button", { name: "Annuler cette modification" })).toHaveCount(0);
     await expectMix(page, { T2: 10, T3: 20, T4: 10 });
   });
 

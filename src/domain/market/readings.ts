@@ -53,6 +53,20 @@ export function compareMix(social: SocialHousing, metrics: ProgramMetrics): MixR
   }));
 }
 
+/** Petits ménages (une ou deux personnes) et petits logements sociaux (T1, T2) : deux parts, de 0 à 1. */
+export interface SmallNeeds {
+  /** `null` : la source ne publie rien. */
+  households: number | null;
+  homes: number | null;
+}
+export function smallNeeds({ households, social }: Pick<MarketProfile, "households" | "social">): SmallNeeds {
+  const homes = social ? TYPOLOGIES.reduce((sum, t) => sum + social.rooms[t], 0) : 0;
+  return {
+    households: households && households.total > 0 ? shareOfSizes(households, 1, 2) : null,
+    homes: homes > 0 ? (social!.rooms.T1 + social!.rooms.T2) / homes : null,
+  };
+}
+
 /** En dessous de dix points, l'écart ne mérite pas une phrase. */
 const NOTABLE_GAP = 0.1;
 export const notableGaps = (rows: readonly MixRow[]) =>

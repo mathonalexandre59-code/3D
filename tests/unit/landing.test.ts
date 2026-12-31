@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { roomsOf } from "@/domain/interior";
+import { compareMix, shareOfSizes, smallNeeds } from "@/domain/market";
 import { computeMetrics } from "@/domain/program";
+import { measureProgram } from "@/domain/requirements";
 import { ask, askInside, followInside } from "@/features/landing/engine";
 import { DEMONSTRATION, FIRST_IDEAS, INSIDE_PHRASES } from "@/features/landing/phrases";
 import { SAMPLE, SAMPLE_UNIT } from "@/features/landing/sample";
 import { showcase } from "@/features/landing/showcase";
+import { findTowns, townNeeds } from "@/server/market/presentation";
+import { loadMarketProfile } from "@/server/market/files";
 
 /** La page de présentation montre de vraies réponses du moteur : chaque phrase écrite d'avance doit rester comprise. */
 describe("page de présentation", () => {
@@ -39,15 +43,27 @@ describe("page de présentation", () => {
   });
 
   it("compare trois implantations et refuse l'étage de trop", async () => {
-    const { options, notes, refusal } = await showcase();
+    const { options, notes, limits } = await showcase();
     expect(options).toHaveLength(3);
     for (const option of options) {
       expect(option.units).toBe(option.program.units.length);
-      expect(option.land).toBeCloseTo(2500, 0);
+      expect(measureProgram(option.program).site!.area).toBeCloseTo(2500, 0);
     }
     expect(notes.join(" ")).toContain("PLU");
-    expect(refusal.height).toBeLessThanOrEqual(refusal.limit);
-    expect(refusal.refused).toBeGreaterThan(refusal.limit);
-    expect(refusal.text).toContain("ne respecterait plus votre consigne");
+    expect(limits.height).toBeLessThanOrEqual(limits.limit);
+    expect(limits.refused).toBeGreaterThan(limits.limit);
+  });
+
+  it("montre les ménages et le parc social d'une commune, comme l'analyse de marché", async () => {
+    const [town] = (await findTowns("Roubaix"))!;
+    const needs = (await townNeeds(town.code))!;
+    const profile = (await loadMarketProfile(town.code))!;
+    const mix = compareMix(profile.social!, computeMetrics(SAMPLE));
+    expect(needs.households).toBeCloseTo(shareOfSizes(profile.households!, 1, 2));
+    expect(needs.homes).toBeCloseTo(mix[0].social + mix[1].social);
+    expect((await showcase()).france).toEqual(smallNeeds(profile.france));
+    // Une donnée absente reste absente, un code inconnu ne donne rien.
+    expect(smallNeeds({ households: null, social: null })).toEqual({ households: null, homes: null });
+    expect(await townNeeds("../france")).toBeNull();
   });
 });

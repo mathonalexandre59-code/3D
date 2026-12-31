@@ -1,41 +1,42 @@
 import type { Metadata } from "next";
 import { Atelier } from "@/features/landing/atelier";
+import { Benefits } from "@/features/landing/benefits";
 import { Closing } from "@/features/landing/closing";
+import { EntranceLinks } from "@/features/landing/entrance-links";
 import { Hero } from "@/features/landing/hero";
-import { Land } from "@/features/landing/land";
-import { Needs } from "@/features/landing/needs";
-import { LAND_REQUEST, LIMIT_REQUEST, REFUSED_REQUEST } from "@/features/landing/phrases";
-import { Problem } from "@/features/landing/problem";
 import { Questions } from "@/features/landing/questions";
-import { Refusal } from "@/features/landing/refusal";
+import { Rules } from "@/features/landing/rules";
 import { showcase } from "@/features/landing/showcase";
 import { SiteHeader } from "@/features/landing/site-header";
+import { Towns } from "@/features/landing/towns";
 import { entrance } from "@/server/auth/session";
 import "@/features/landing/landing.css";
 
 export const metadata: Metadata = {
-  title: { absolute: "ARCHI CHAT AI : parlez à vos plans" },
+  title: { absolute: "ARCHI CHAT AI, pour les bailleurs sociaux" },
   description:
-    "Écrivez ce que vous voulez changer : l'IA comprend la phrase, le moteur recalcule le programme, les plans et la maquette 3D. Pour les bailleurs sociaux et les promoteurs.",
+    "Testez votre prochaine opération en une réunion : écrivez ce que vous voulez changer, et les plans, la maquette 3D et les chiffres suivent.",
 };
 
-/** La page de présentation, publique, avant l'application. */
+/** La page de présentation, publique, avant l'application. Elle s'adresse aux bailleurs sociaux. */
 export default async function PresentationPage() {
-  const [way, { options, notes, refusal }] = await Promise.all([entrance(), showcase()]);
+  const [way, { options, notes, limits, france }] = await Promise.all([entrance(), showcase()]);
   return (
     <div className="lp" id="haut">
       <SiteHeader entrance={way} />
       <main>
         <Hero>
-          <p className="lp-lead max-w-[34ch] font-medium text-navy-deep">
-            Écrivez ce que vous voulez changer. L&apos;IA comprend la phrase, le moteur recalcule le programme, les plans et la maquette 3D. Vous validez.
+          <p className="lp-lead mt-6 max-w-[34ch] text-navy-deep">
+            L&apos;assistant IA des bailleurs sociaux. Écrivez ce que vous voulez changer : les plans, la maquette 3D et les chiffres suivent.
           </p>
+          <div className="mt-7 flex flex-wrap gap-3">
+            <EntranceLinks entrance={way} large />
+          </div>
         </Hero>
-        <Problem />
+        <Benefits options={options} notes={notes} />
         <Atelier />
-        <Land options={options} notes={notes} request={LAND_REQUEST} />
-        <Refusal option={options[0]} refusal={refusal} said={{ limit: LIMIT_REQUEST, tooMuch: REFUSED_REQUEST }} />
-        <Needs />
+        <Towns france={france} />
+        <Rules option={options[0]} limits={limits} />
         <Questions />
       </main>
       <Closing entrance={way} />

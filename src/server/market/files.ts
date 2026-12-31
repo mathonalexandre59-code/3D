@@ -6,6 +6,8 @@ import {
   COMMUNE_CODE,
   isFragileRent,
   plainName,
+  searchCommunes,
+  type Commune,
   type CommuneEntry,
   type Households,
   type MarketProfile,
@@ -92,7 +94,18 @@ export const loadCommunes = once(async (): Promise<ReadonlyMap<string, CommuneEn
     ]),
   );
 });
-const loadFrance = once(async () => franceSchema.parse(await readJson("france.json")));
+const readFrance = once(async () => franceSchema.parse(await readJson("france.json")));
+/** Les mêmes chiffres, pour tout le pays. */
+export async function loadFrance(): Promise<MarketProfile["france"]> {
+  const { v, s, m } = await readFrance();
+  return { sales: v, social: s, households: m };
+}
+
+/** Les communes dont le nom ou le code postal ressemble au texte. */
+export async function searchTowns(query: unknown): Promise<Commune[]> {
+  const parsed = z.string().max(120).safeParse(query);
+  return parsed.success ? searchCommunes([...(await loadCommunes()).values()], parsed.data) : [];
+}
 
 /** Les chiffres d'une commune. `null` si le code n'existe pas. */
 export async function loadMarketProfile(code: string): Promise<MarketProfile | null> {
@@ -108,6 +121,6 @@ export async function loadMarketProfile(code: string): Promise<MarketProfile | n
     sales: v ?? { apartment: null, house: null },
     social: s ?? null,
     households: m ?? null,
-    france: { sales: france.v, social: france.s, households: france.m },
+    france,
   };
 }

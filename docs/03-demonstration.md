@@ -20,9 +20,10 @@ Utilisez un ordinateur et une version récente de Chrome ou d'Edge. `F11` met le
 
 ## Avant le rendez-vous : la page de présentation
 
-L'adresse de l'application s'ouvre sur une page publique, que vous pouvez envoyer à votre interlocuteur. Il y essaie sans
-compte les phrases courantes sur un projet fictif : la maquette, un plan de logement, l'étude d'un terrain. C'est le vrai
-moteur, mais l'IA n'y est jamais appelée : la page ne coûte rien et n'enregistre rien.
+L'adresse de l'application s'ouvre sur une page publique, que vous pouvez envoyer à votre interlocuteur. Elle s'adresse
+aux bailleurs sociaux et tient en quelques bénéfices : répondre vite sur un terrain, ajuster la répartition en séance, montrer
+les logements au comité. Il y essaie sans compte les phrases courantes sur un projet fictif, et compare les ménages et le parc
+social de sa commune. C'est le vrai moteur, mais l'IA n'y est jamais appelée : la page ne coûte rien et n'enregistre rien.
 
 ## Le déroulé
 

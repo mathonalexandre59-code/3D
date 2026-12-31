@@ -84,7 +84,7 @@ qu'aucune vente précise ne puisse être retrouvée.
 
 | Où | Ce que l'on y fait |
 |---|---|
-| **La présentation**, à l'adresse principale (`/`) | Publique, sans compte. Elle utilise les composants et le moteur de l'application sur un projet fictif, dans le navigateur du visiteur ; elle n'appelle jamais l'IA et n'enregistre rien. L'application commence à `/projets`. |
+| **La présentation**, à l'adresse principale (`/`) | Publique, sans compte. Elle utilise les composants et le moteur de l'application sur un projet fictif, dans le navigateur du visiteur ; elle n'appelle jamais l'IA et n'enregistre rien. Seules les données publiques d'une commune sont lues sur le serveur, sans compte (`src/server/market/presentation.ts`). L'application commence à `/projets`. |
 | **Projets** | Tous les projets, le dernier ouvert en premier. |
 | **Nouveau projet**, en trois étapes | Projet (nom, ville, brief, plan), Terrain (facultatif), Programme. On revient en arrière sans rien perdre. |
 | **Le projet**, six écrans en haut | Terrain, Consignes, Bâtiment, Scénarios, Marché, Plans. L'écran ouvert est dans l'adresse (`?ecran=`). |

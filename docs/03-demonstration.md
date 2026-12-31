@@ -5,7 +5,7 @@ automatique (`tests/e2e/demonstration.spec.ts`) : écrivez-les telles quelles.
 
 ## La veille
 
-1. **Réveillez la base.** Ouvrez l'adresse de votre application et connectez-vous. Avec l'offre gratuite, Supabase
+1. **Réveillez la base.** Ouvrez l'adresse de votre application, cliquez sur **Se connecter** et connectez-vous. Avec l'offre gratuite, Supabase
    se met en pause après une semaine sans activité. Si la connexion échoue, ouvrez <https://supabase.com/dashboard>,
    choisissez votre projet, puis relancez-le (**Restore** ou **Resume**). Cela peut prendre quelques minutes.
 2. **Remettez la démonstration à zéro** : page **Paramètres**, bouton **Remettre la Résidence Horizon à zéro**.
@@ -15,6 +15,12 @@ automatique (`tests/e2e/demonstration.spec.ts`) : écrivez-les telles quelles.
    Pour montrer le relevé, redessinez un logement la veille dans un autre projet, car la Résidence Horizon repart de zéro.
 
 Utilisez un ordinateur et une version récente de Chrome ou d'Edge. `F11` met le navigateur en plein écran.
+
+## Avant le rendez-vous : la page de présentation
+
+L'adresse de l'application s'ouvre sur une page publique, que vous pouvez envoyer à votre interlocuteur. Il y essaie sans
+compte les phrases courantes sur un projet fictif : la maquette, un plan de logement, l'étude d'un terrain. C'est le vrai
+moteur, mais l'IA n'y est jamais appelée : la page ne coûte rien et n'enregistre rien.
 
 ## Le déroulé
 

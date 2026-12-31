@@ -60,7 +60,7 @@ async function seedDemoProject() {
 }
 
 export async function signIn(_: AuthState, form: FormData): Promise<AuthState> {
-  if (storageMode() !== "supabase") redirect("/");
+  if (storageMode() !== "supabase") redirect("/projets");
   const email = String(form.get("email") ?? "");
   const input = credentials.safeParse({ email, password: form.get("password") });
   if (!input.success) return { email, error: input.error.issues[0].message };
@@ -69,11 +69,11 @@ export async function signIn(_: AuthState, form: FormData): Promise<AuthState> {
   const { error } = await supabase.auth.signInWithPassword(input.data);
   if (error) return failure(error.code, email);
   await seedDemoProject();
-  redirect("/");
+  redirect("/projets");
 }
 
 export async function signUp(_: AuthState, form: FormData): Promise<AuthState> {
-  if (storageMode() !== "supabase") redirect("/");
+  if (storageMode() !== "supabase") redirect("/projets");
   const email = String(form.get("email") ?? "");
   const organization = String(form.get("organization") ?? "");
   const input = registration.safeParse({
@@ -104,7 +104,7 @@ export async function signUp(_: AuthState, form: FormData): Promise<AuthState> {
     };
   }
   await seedDemoProject();
-  redirect("/");
+  redirect("/projets");
 }
 
 export async function signOut() {

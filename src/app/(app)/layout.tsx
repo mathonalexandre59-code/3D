@@ -10,7 +10,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     <div className="flex min-h-dvh flex-col">
       <header className="border-b border-line bg-surface">
         <div className="mx-auto flex h-16 max-w-6xl items-center gap-4 px-4 sm:gap-8 sm:px-6">
-          <Link href="/" className="rounded-md">
+          <Link href="/projets" className="rounded-md">
             <Logo />
           </Link>
           <MainNav />

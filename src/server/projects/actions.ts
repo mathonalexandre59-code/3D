@@ -47,7 +47,7 @@ export async function createProject(input: unknown): Promise<ActionResult & { id
       // Le projet existe déjà : un échec ici ne doit pas inviter à le créer une seconde fois.
       await addStudiedScenarios(id, start).catch((e) => console.error("[projets] scénarios de l'étude non créés :", e));
     }
-    revalidatePath("/");
+    revalidatePath("/projets");
     return { id, open: start.drafts.length > 0 ? "scenarios" : program.site ? "terrain" : undefined };
   } catch (error) {
     return failure("création impossible", error);
@@ -77,7 +77,7 @@ export async function deleteProject(id: string): Promise<ActionResult> {
   } catch (error) {
     return failure("suppression impossible", error);
   }
-  revalidatePath("/");
+  revalidatePath("/projets");
   return {};
 }
 
@@ -92,12 +92,12 @@ export async function resetDemoProject(): Promise<ActionResult> {
     id = await repository.create(newDemoProject());
     const removed = await Promise.all(previous.map(removeProject));
     if (removed.includes(false)) {
-      revalidatePath("/");
+      revalidatePath("/projets");
       return { error: "Une démonstration neuve est créée, mais une ancienne n'a pas pu être supprimée. Seul un propriétaire de l'organisation peut le faire." };
     }
   } catch (error) {
     return failure("remise à zéro de la démonstration impossible", error);
   }
-  revalidatePath("/");
+  revalidatePath("/projets");
   redirect(`/projets/${id}`);
 }

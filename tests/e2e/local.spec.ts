@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { DEMO_REQUEST, createHorizonCopy, dataPanel, expectMix, nextStep, proposalBar, send, startProject, waitForSave } from "./assistant";
 
 async function openHorizon(page: Page) {
-  await page.goto("/");
+  await page.goto("/projets");
   await page.getByRole("link", { name: "Résidence Horizon" }).first().click();
   await expect(page.getByRole("heading", { level: 1, name: "Résidence Horizon" })).toBeVisible();
 }
@@ -119,7 +119,7 @@ test("créer, retrouver puis supprimer un projet", async ({ page }) => {
   await page.reload();
   await expect(page.getByRole("complementary", { name: "Données du projet" })).toContainText(/1\s152 m²/);
 
-  await page.goto("/");
+  await page.goto("/projets");
   await expect(page.getByRole("listitem").filter({ hasText: name })).toContainText("20 logements");
   await page.getByRole("button", { name: `Supprimer le projet ${name}` }).click();
   await page.getByRole("button", { name: "Supprimer le projet", exact: true }).click();

@@ -18,8 +18,9 @@ Les libellés des boutons peuvent changer légèrement : cherchez l'équivalent 
 4. Ne changez aucun réglage. Cliquez sur **Deploy**.
 5. Une fois le déploiement terminé, cliquez sur l'image de l'application pour l'ouvrir.
 
-Vous devez voir la Résidence Horizon et le message « Mode démonstration ». Rien n'est
-enregistré à ce stade : c'est normal. Si Supabase est déjà relié, c'est la page **Connexion** qui s'affiche.
+Vous devez voir la page de présentation, « Parlez à vos plans. ». Cliquez sur **Ouvrir l'application**, en haut à droite :
+la Résidence Horizon s'affiche avec le message « Mode démonstration ». Rien n'est enregistré à ce stade : c'est normal.
+Si Supabase est déjà relié, le bouton s'appelle **Se connecter** et mène à la page **Connexion**.
 
 Ensuite, chaque version envoyée sur GitHub met l'application en ligne à jour, sans rien faire. Elle
 s'exécute à Dublin, au plus près de la base de données (réglage `regions` du fichier `vercel.json`).
@@ -69,8 +70,8 @@ relancez pas `installation.sql`.
 
 ## Étape 4 — Vérifier
 
-1. Ouvrez l'application : la page **Connexion** doit s'afficher, sans message d'avertissement. Sinon, elle
-   nomme le fichier SQL qui manque.
+1. Ouvrez l'application, puis cliquez sur **Se connecter** en haut à droite : la page **Connexion** doit s'afficher,
+   sans message d'avertissement. Sinon, elle nomme le fichier SQL qui manque.
 2. Cliquez sur **Créer un compte**, avec l'adresse e-mail de votre compte Supabase.
 3. Ouvrez l'e-mail reçu et cliquez sur le lien, dans le même navigateur.
 4. La Résidence Horizon apparaît. Créez un projet, puis rechargez la page : il doit être encore là.

@@ -13,7 +13,7 @@ export async function GET(request: NextRequest) {
       await (await projectRepository())
         .seedDemo(newDemoProject())
         .catch((e) => console.error("[projets] création de la démonstration impossible :", e));
-      return NextResponse.redirect(new URL("/", request.url));
+      return NextResponse.redirect(new URL("/projets", request.url));
     }
   }
   // Lien ouvert dans un autre navigateur ou expiré : l'adresse est souvent déjà

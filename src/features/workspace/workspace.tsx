@@ -673,7 +673,7 @@ export function Workspace({
               }
         }
         onLeave={() => {
-          if (unsaved) setLeaving({ work: studio.dirty ? "interior" : survey.hasWork ? "survey" : "ground", next: () => router.push("/") });
+          if (unsaved) setLeaving({ work: studio.dirty ? "interior" : survey.hasWork ? "survey" : "ground", next: () => router.push("/projets") });
           return !unsaved;
         }}
         onOpenScenario={(id) => void openScenario(id)}

@@ -2,6 +2,8 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 const PUBLIC_PATHS = ["/connexion", "/auth/"];
+/** La page de présentation est ouverte à tous ; l'application commence à `/projets`. */
+const isPublicPage = (path: string) => path === "/" || PUBLIC_PATHS.some((start) => path.startsWith(start));
 
 /**
  * Exécuté avant chaque page : renouvelle la session et renvoie les visiteurs non
@@ -27,8 +29,7 @@ export async function proxy(request: NextRequest) {
   });
   const { data } = await supabase.auth.getClaims();
 
-  const isPublic = PUBLIC_PATHS.some((path) => request.nextUrl.pathname.startsWith(path));
-  if (!data?.claims && !isPublic) {
+  if (!data?.claims && !isPublicPage(request.nextUrl.pathname)) {
     const redirection = NextResponse.redirect(new URL("/connexion", request.url));
     response.cookies.getAll().forEach((cookie) => redirection.cookies.set(cookie));
     return redirection;

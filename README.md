@@ -39,8 +39,8 @@ npm install
 npm run dev
 ```
 
-Puis ouvrir <http://localhost:3000>. Aucun compte n'est nécessaire : les projets sont
-enregistrés dans le dossier `.data`.
+Puis ouvrir <http://localhost:3000> : la page de présentation s'affiche, et **Ouvrir l'application** mène aux projets.
+Aucun compte n'est nécessaire : les projets sont enregistrés dans le dossier `.data`.
 
 ## Données de marché
 

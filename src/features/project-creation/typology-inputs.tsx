@@ -1,4 +1,5 @@
 import { Minus, Plus } from "lucide-react";
+import { useState } from "react";
 import { Swatch } from "@/components/charts/swatch";
 import { FieldError, inputClass } from "@/components/ui/field";
 import { TYPOLOGIES, formatNumber, type Typology } from "@/domain/program";
@@ -18,15 +19,15 @@ export function TypologyInputs({
   onChange: (key: "mix" | "areas", typology: Typology, value: string) => void;
 }) {
   const { toStudy } = state;
+  /** Les surfaces se lisent d'abord ; on ne montre leurs cases que pour les changer. */
+  const [editsAreas, setEditsAreas] = useState(false);
+  const showsAreas = editsAreas || TYPOLOGIES.some((t) => errors[`areas.${t}`]);
   const counts = toStudy ? state.shares : state.mix;
   const step = toStudy ? 5 : 1;
   const total = TYPOLOGIES.reduce((sum, t) => sum + (parseFrenchNumber(counts[t]) || 0), 0);
   return (
     <fieldset>
       <legend className="text-sm font-medium">{toStudy ? "Répartition souhaitée" : "Logements par type"}</legend>
-      <p className="mt-1 text-xs text-ink-muted">
-        {toStudy ? "Répartition et surfaces de départ, à ajuster." : "Les surfaces proposées sont des hypothèses de départ, à ajuster."}
-      </p>
       <div className="mt-3 divide-y divide-line border-y border-line">
         {TYPOLOGIES.map((t) => {
           const count = parseFrenchNumber(counts[t]) || 0;
@@ -69,26 +70,38 @@ export function TypologyInputs({
                   </button>
                 </div>
                 {toStudy && <span className="-ml-1 text-sm text-ink-soft @md:-ml-4">%</span>}
-                <label className="ml-auto flex items-center gap-2 text-sm text-ink-soft">
-                  <span className="hidden @md:inline">Surface par logement</span>
-                  <input
-                    id={`areas.${t}`}
-                    inputMode="decimal"
-                    autoComplete="off"
-                    aria-label={`Surface d'un ${t} en m²`}
-                    aria-invalid={Boolean(areaError)}
-                    value={state.areas[t]}
-                    onChange={(e) => onChange("areas", t, e.target.value)}
-                    className={`${inputClass(Boolean(areaError))} max-w-18 text-right tabular-nums`}
-                  />
-                  m²
-                </label>
+                {showsAreas ? (
+                  <label className="ml-auto flex items-center gap-2 text-sm text-ink-soft">
+                    <span className="hidden @md:inline">Surface par logement</span>
+                    <input
+                      id={`areas.${t}`}
+                      inputMode="decimal"
+                      autoComplete="off"
+                      aria-label={`Surface d'un ${t} en m²`}
+                      aria-invalid={Boolean(areaError)}
+                      value={state.areas[t]}
+                      onChange={(e) => onChange("areas", t, e.target.value)}
+                      className={`${inputClass(Boolean(areaError))} max-w-18 text-right tabular-nums`}
+                    />
+                    m²
+                  </label>
+                ) : (
+                  <span className="ml-auto text-sm text-ink-muted tabular-nums">{state.areas[t]} m²</span>
+                )}
               </div>
               {(mixError ?? areaError) && <FieldError>{mixError ?? areaError}</FieldError>}
             </div>
           );
         })}
       </div>
+      <p className="mt-2 text-xs text-ink-muted">
+        Les surfaces sont des hypothèses de départ.{" "}
+        {!showsAreas && (
+          <button type="button" onClick={() => setEditsAreas(true)} className="font-semibold text-navy underline-offset-4 hover:underline">
+            Modifier les surfaces
+          </button>
+        )}
+      </p>
       {toStudy && Math.abs(total - 100) > 0.01 && total > 0 && (
         <p className="mt-1.5 text-xs text-ink-muted">Total : {formatNumber(total)} %. Les parts seront ramenées à 100 %.</p>
       )}

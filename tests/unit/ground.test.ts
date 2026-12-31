@@ -154,15 +154,15 @@ describe("maquette du terrain", () => {
   it("crée un projet à partir du seul terrain : ce qui est annoncé est ce qui est créé", () => {
     const [entry] = start.welcome;
     const text = entry.kind === "message" ? entry.text : "";
-    expect(text).toContain(`${start.program.units.length} logements`);
+    expect(text).toContain(`${start.drafts.length + 1} scénarios sont créés`);
     expect(checkRequirements(measureProgram(start.program)).filter((c) => c.state === "broken")).toEqual([]);
     expect(start.drafts.length).toBeGreaterThan(0);
     for (const { name, request } of start.drafts) {
       const result = applyChange(start.program, request!);
       expect(result.ok).toBe(true);
       if (!result.ok) continue;
-      const line = text.split("\n").find((l) => l.startsWith(name))!;
-      expect(line).toContain(` ${result.program.units.length} logements`);
+      expect(name).toMatch(/^Scénario [B-Z]$/);
+      expect(result.program.units.length).toBeGreaterThan(0);
       expect(checkRequirements(measureProgram(result.program)).filter((c) => c.state === "broken")).toEqual([]);
     }
   });

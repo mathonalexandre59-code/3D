@@ -72,11 +72,13 @@ export function ReadingPanel({ brief, plan, onKeep }: { brief: string; plan: Pen
   }
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap gap-2">
-        <Button variant="secondary" disabled={brief.trim() === "" || progress !== null} onClick={() => show(readBrief(brief, { source: { kind: "brief" } }), { kind: "brief", label: "Brief de départ" })}>
-          <TextSearch className="size-4" aria-hidden />
-          Lire mes consignes
-        </Button>
+      <div className="flex flex-wrap gap-2 empty:hidden">
+        {brief.trim() !== "" && (
+          <Button variant="secondary" disabled={progress !== null} onClick={() => show(readBrief(brief, { source: { kind: "brief" } }), { kind: "brief", label: "Brief de départ" })}>
+            <TextSearch className="size-4" aria-hidden />
+            Lire mes consignes
+          </Button>
+        )}
         {pdf && (
           <Button variant="secondary" disabled={progress !== null} onClick={() => void readPdf(pdf)}>
             <FileText className="size-4" aria-hidden />

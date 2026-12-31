@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { PNG_FILE } from "../files";
-import { DEMO_REQUEST, createHorizonCopy, dataPanel, expectMix, goTo, proposalBar, screen, send } from "./assistant";
+import { DEMO_REQUEST, compareAll, createHorizonCopy, dataPanel, expectMix, goTo, openDetails, openTool, proposalBar, scenarioCards, screen, send } from "./assistant";
 import { patience } from "./patience";
 
 /** Le déroulé de docs/03-demonstration.md, phrase par phrase. Si l'un change, l'autre aussi. */
@@ -54,7 +54,7 @@ test("la présentation se déroule comme le guide l'annonce", async ({ page }) =
   await studio.getByRole("button", { name: "Après", exact: true }).click();
   await studio.getByRole("button", { name: "Maquette", exact: true }).click();
   await expect(studio.getByText(/^Chambre 2\s*\d/)).toBeVisible();
-  await page.getByRole("tab", { name: /^Analyse/ }).click();
+  await openTool(page, "Analyse");
   await expect(page.getByRole("tabpanel")).toContainText(/« Chambre 1 » mesure .* moins que les 9\s*m²/);
   await studio.getByRole("button", { name: "Abandonner" }).click();
   await studio.getByRole("button", { name: "Bâtiment" }).click();
@@ -63,6 +63,7 @@ test("la présentation se déroule comme le guide l'annonce", async ({ page }) =
   await send(page, "Le prix est de 3 000 € par m²");
   await accept();
   await expect(banner).toContainText("Version 4");
+  await openDetails(page);
   await expect(dataPanel(page)).toContainText(/Budget et parties communes8\s040\s000\s€/);
   await send(page, "Réduis la surface des T2 à 45 m²");
   await expect(log.getByRole("region").last()).toContainText(/8\s010\s000\s€/);
@@ -72,7 +73,8 @@ test("la présentation se déroule comme le guide l'annonce", async ({ page }) =
   // 7. Les variantes
   await send(page, "Propose-moi trois variantes");
   await page.getByRole("button", { name: "Créer les 3 scénarios" }).click();
-  await expect(comparison.getByRole("columnheader")).toHaveCount(4);
+  await expect(scenarioCards(page)).toHaveCount(4);
+  await compareAll(page);
   await expect(comparison.getByRole("row", { name: /^Montant estimatif/ })).toBeVisible();
   await goTo(page, "Bâtiment");
 
@@ -100,7 +102,8 @@ test("la présentation se déroule comme le guide l'annonce", async ({ page }) =
   await comparison.getByRole("button", { name: /^Voir en 3D/ }).first().click();
   await expect(proposalBar(page)).toBeVisible();
   await log.getByRole("button", { name: "Créer les 3 scénarios" }).click();
-  await expect(comparison.getByRole("columnheader")).toHaveCount(7);
+  await expect(scenarioCards(page)).toHaveCount(7);
+  await compareAll(page);
   await expect(comparison.getByRole("row", { name: /^Espaces verts/ })).toBeVisible();
   await comparison.getByRole("button", { name: "Ouvrir Scénario E" }).click();
   await expect(banner).toContainText("Scénario E");
@@ -135,6 +138,11 @@ test("la présentation se déroule comme le guide l'annonce", async ({ page }) =
   await land.getByRole("tab", { name: "Parcelle" }).click();
   await expect(land.getByRole("button", { name: "Retrouver la parcelle" })).toBeVisible();
 
+  // 12. La conclusion
+  await goTo(page, "Bâtiment");
+  await page.getByRole("button", { name: "Agrandir la maquette" }).click();
+  await expect(log).toBeHidden();
+  await page.keyboard.press("Escape");
   await expect(log).not.toContainText("interprétée par l'IA");
   expect(errors).toEqual([]);
 });

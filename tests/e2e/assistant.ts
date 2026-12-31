@@ -6,7 +6,25 @@ export const DEMO_REQUEST =
 
 export const dataPanel = (page: Page) => page.getByRole("complementary", { name: "Données du projet" });
 
+/** Le détail du bâtiment (chiffres, contrôles, logements, historique) s'ouvre depuis la carte posée sur la maquette. */
+export async function openDetails(page: Page) {
+  const panel = dataPanel(page);
+  const opener = page.getByRole("region", { name: "En bref" }).getByRole("button", { name: "Voir le détail" });
+  // Pendant un changement d'écran, la carte peut disparaître entre le regard et le clic.
+  await expect(async () => {
+    if (!(await panel.isVisible())) await opener.click({ timeout: 2_000 });
+    await expect(panel).toBeVisible({ timeout: 2_000 });
+  }).toPass();
+}
+
+/** L'écran « Terrain » replie l'assistant pour laisser la place au plan. */
+export async function openAssistant(page: Page) {
+  const folded = page.getByRole("button", { name: /^Ouvrir l'assistant/ });
+  if (await folded.isVisible()) await folded.click();
+}
+
 export async function send(page: Page, text: string) {
+  await openAssistant(page);
   await page.getByLabel("Message à l'assistant").fill(text);
   await page.getByRole("button", { name: "Envoyer" }).click();
 }
@@ -17,16 +35,56 @@ export const proposalBar = (page: Page) => page.getByRole("region", { name: "Ape
 export const waitForSave = (page: Page) =>
   expect(page.getByRole("log", { name: "Conversation" })).toHaveAttribute("data-saved", "true");
 
-/** Les écrans d'un projet, dans la barre du haut. */
-type ScreenName = "Terrain" | "Consignes" | "Bâtiment" | "Scénarios" | "Marché" | "Plans";
-export const goTo = (page: Page, name: ScreenName) => page.getByRole("navigation", { name: "Écrans du projet" }).getByRole("button", { name, exact: true }).click();
+/** Les trois étapes d'un projet, dans la barre du haut, et ce qui est rangé dans « Dossier ». */
+const FOLDER = ["Consignes", "Marché", "Plans"] as const;
+type ScreenName = "Terrain" | "Bâtiment" | "Scénarios" | (typeof FOLDER)[number];
+export async function goTo(page: Page, name: ScreenName) {
+  const bar = page.getByRole("navigation", { name: "Écrans du projet" });
+  if ((FOLDER as readonly string[]).includes(name)) await bar.getByRole("button", { name: /^Dossier/ }).click();
+  await bar.getByRole("button", { name, exact: true }).click();
+}
 export const screen = (page: Page, name: ScreenName) => page.getByRole("region", { name, exact: true });
+/** Une carte par scénario, enregistré ou proposé. */
+export const scenarioCards = (page: Page) => page.getByRole("list", { name: "Scénarios à comparer" }).getByRole("listitem", { name: /./ });
+/** Déplie le tableau complet de l'écran « Scénarios ». */
+export async function compareAll(page: Page) {
+  const button = screen(page, "Scénarios").getByRole("button", { name: "Comparer tous les chiffres" });
+  if ((await button.getAttribute("aria-expanded")) === "false") await button.click();
+}
 /** Une ligne du menu « … » d'un scénario ou d'un plan. */
 export async function choose(page: Page, menu: string, item: string) {
   await page.getByRole("button", { name: `Actions sur ${menu}` }).click();
   await page.getByRole("group", { name: `Actions sur ${menu}` }).getByRole("button", { name: item, exact: true }).click();
 }
 
+/** Un outil du logement : dans la barre de droite, ou dans les onglets quand le panneau est ouvert. */
+export async function openTool(page: Page, name: "Meubler" | "Pièces" | "Variantes" | "Analyse") {
+  const pattern = new RegExp(`^${name}`);
+  const tab = page.getByRole("tab", { name: pattern });
+  const tool = page.getByRole("group", { name: "Outils du logement" }).getByRole("button", { name: pattern });
+  await tab.or(tool).first().click();
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  await settle(page);
+}
+
+/** Le plan change de taille quand un panneau s'ouvre : on attend qu'il ne bouge plus avant d'y viser un point. */
+async function settle(page: Page) {
+  const drawing = page.getByRole("region", { name: /^Intérieur du logement/ });
+  let last = "";
+  await expect.poll(async () => {
+    const box = JSON.stringify(await drawing.boundingBox());
+    const isStill = box === last;
+    last = box;
+    return isStill;
+  }, { intervals: [100] }).toBe(true);
+}
+
+/** Création d'un projet : ouvre une rubrique facultative. */
+export async function unfold(page: Page, title: RegExp) {
+  const button = page.getByRole("button", { name: title });
+  if ((await button.getAttribute("aria-expanded")) === "false") await button.click();
+}
+export const editAreas = (page: Page) => page.getByRole("button", { name: "Modifier les surfaces" }).click();
 /** Création d'un projet : passe à l'étape suivante. */
 export const nextStep = (page: Page) => page.getByRole("button", { name: /^(?:Continuer|Passer cette étape)$/ }).click();
 /** Première étape, puis le terrain laissé vide : on arrive au programme. */
@@ -39,6 +97,7 @@ export async function startProject(page: Page, name: string, city = "Ville de te
 }
 
 export async function expectMix(page: Page, mix: Record<string, number>) {
+  await openDetails(page);
   for (const [typology, count] of Object.entries(mix)) {
     await expect(dataPanel(page).getByRole("row", { name: new RegExp(`^${typology} ${count} `) })).toBeVisible();
   }
@@ -48,6 +107,7 @@ export async function expectMix(page: Page, mix: Record<string, number>) {
 export async function createHorizonCopy(page: Page) {
   await startProject(page, `Copie ${crypto.randomUUID()}`);
   await page.getByLabel("Nombre de niveaux").fill("3");
+  await editAreas(page);
   for (const [type, count, area] of [["T2", "10", "47"], ["T3", "20", "65"], ["T4", "10", "82"]]) {
     await page.getByLabel(`Nombre de ${type}`).fill(count);
     await page.getByLabel(`Surface d'un ${type} en m²`).fill(area);

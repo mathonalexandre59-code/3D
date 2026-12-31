@@ -87,13 +87,13 @@ qu'aucune vente précise ne puisse être retrouvée.
 | **La présentation**, à l'adresse principale (`/`) | Publique, sans compte. Elle utilise les composants et le moteur de l'application sur un projet fictif, dans le navigateur du visiteur ; elle n'appelle jamais l'IA et n'enregistre rien. Seules les données publiques d'une commune sont lues sur le serveur, sans compte (`src/server/market/presentation.ts`). L'application commence à `/projets`. |
 | **Projets** | Tous les projets, le dernier ouvert en premier. |
 | **Nouveau projet**, en trois étapes | Projet (nom, ville, brief, plan), Terrain (facultatif), Programme. On revient en arrière sans rien perdre. |
-| **Le projet**, six écrans en haut | Terrain, Consignes, Bâtiment, Scénarios, Marché, Plans. L'écran ouvert est dans l'adresse (`?ecran=`). |
-| **À gauche**, sur tous les écrans | L'assistant, que l'on peut replier. |
-| **À droite**, pour le bâtiment et le logement seulement | Les chiffres du programme, ou l'aménagement du logement ouvert. |
+| **Le projet**, trois étapes en haut | Terrain, Bâtiment, Scénarios. « Dossier » range les Consignes, le Marché et les Plans. L'écran ouvert est dans l'adresse (`?ecran=`). |
+| **À gauche**, sur tous les écrans | L'assistant, que l'on peut replier. Il l'est d'office sur « Terrain », où un point signale un message non lu. |
+| **À droite**, pour le bâtiment et le logement seulement | Le détail du programme, ou les outils du logement ouvert. Le panneau s'ouvre à la demande : l'essentiel est écrit sur la maquette. |
 
 Un écran traite un sujet, avec une action principale. Le détail se déplie, les actions rares sont dans un menu « … ».
 Annuler et rétablir sont toujours en haut à droite, un brouillon s'enregistre toujours en bas. Les hypothèses, les sources
-et les mentions « indicatif » ne sont jamais repliées : elles changent la lecture d'un chiffre.
+et les mentions « indicatif » restent annoncées sans rien ouvrir : elles changent la lecture d'un chiffre. Seule leur liste détaillée se replie.
 
 ## 4. Modèle de données
 
@@ -401,6 +401,7 @@ dépendent surtout de vos retours et de l'ouverture des comptes.
 | **10. Terrain et consignes** ✅ | Consignes suivies du départ à la dernière modification, lecture d'un texte ou d'un PDF, étude de faisabilité d'un terrain | « Je dispose d'un terrain de 2 500 m² à Lille » donne trois implantations comparées en 3D, et une demande hors consignes est refusée en citant la règle |
 | **11. Parcours et lisibilité** ✅ | Six écrans par projet, création en trois étapes, panneaux allégés, même place pour les mêmes gestes, version téléphone | Tout le parcours est rejoué par les essais automatiques. Le confort, lui, se juge avec de vrais utilisateurs |
 | **12. Parcelle réelle** ✅ | Recherche par adresse, cadastre, voisins, zone du PLU, servitudes, risques, lecture du règlement, gabarit en 3D, tracé sur un plan | Une adresse donne la vraie parcelle et ses contraintes sourcées, et les règles confirmées encadrent l'étude |
+| **13. L'essentiel d'abord** ✅ | Trois étapes et un « Dossier », détail sur demande, scénarios en cartes, création allégée | Tout ce qui était affiché reste accessible en un clic ou deux, et les essais automatiques le vérifient |
 
 Avant un pilote : réinitialisation du mot de passe, invitation de collègues, envoi d'e-mails
 professionnel, sauvegardes de la base **et des fichiers**, politique de confidentialité (RGPD).

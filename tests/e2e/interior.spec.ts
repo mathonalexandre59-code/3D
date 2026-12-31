@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { createHorizonCopy, dataPanel, expectMix, send, waitForSave } from "./assistant";
+import { createHorizonCopy, dataPanel, expectMix, openDetails, openTool, send, waitForSave } from "./assistant";
 import { patience } from "./patience";
 
 const studio = (page: Page) => page.getByRole("region", { name: /^Intérieur du logement/ });
@@ -9,11 +9,12 @@ const plan = (page: Page) => studio(page).getByRole("group", { name: /^Plan du l
 const log = (page: Page) => page.getByRole("log", { name: "Conversation" });
 /** La surface d'une pièce, lue dans l'onglet « Pièces ». */
 const room = (page: Page, name: string) => page.getByRole("tabpanel").getByRole("button", { name: new RegExp(`^${name}`) });
-const openRooms = (page: Page) => page.getByRole("tab", { name: "Pièces" }).click();
+const openRooms = (page: Page) => openTool(page, "Pièces");
 
 /** Ouvre un T3 d'une copie de la Résidence Horizon, depuis le tableau des logements. */
 async function enterT3(page: Page) {
   await createHorizonCopy(page);
+  await openDetails(page);
   await page.getByRole("tab", { name: "Logements" }).click();
   await page.getByRole("tabpanel").getByRole("button", { name: /^A104/ }).click();
   await page.getByRole("button", { name: "Entrer dans le logement" }).click();
@@ -36,7 +37,7 @@ test("le catalogue suit la pièce choisie, et reste au même rayon après un ajo
   await enterT3(page);
   await openRooms(page);
   await room(page, "Chambre 1").click();
-  await page.getByRole("tab", { name: "Meubler" }).click();
+  await openTool(page, "Meubler");
   const bedroom = page.getByRole("radio", { name: "Chambre", exact: true });
   await expect(bedroom).toBeChecked();
   await page.getByRole("tabpanel").getByRole("button", { name: /^Bureau/ }).click();
@@ -60,7 +61,7 @@ test("déplacer une cloison, meubler, enregistrer pour tous les T3 et tout retro
   await expect.poll(() => room(page, "Chambre 1").innerText()).not.toBe(before);
 
   // Un meuble du catalogue, puis « Annuler » et « Rétablir ».
-  await page.getByRole("tab", { name: "Meubler" }).click();
+  await openTool(page, "Meubler");
   const armchairs = plan(page).getByRole("button", { name: "Fauteuil", exact: true });
   const count = await armchairs.count();
   await page.getByRole("tabpanel").getByRole("button", { name: "Fauteuil", exact: true }).click();
@@ -93,6 +94,7 @@ test("déplacer une cloison, meubler, enregistrer pour tous les T3 et tout retro
   await studio(page).getByRole("button", { name: "Bâtiment" }).click();
   await expect(studio(page)).toBeHidden();
   await expectMix(page, { T2: 10, T3: 20, T4: 10 });
+  await openDetails(page);
   await page.getByRole("tab", { name: "Logements" }).click();
   await expect(page.getByRole("tabpanel").getByRole("button", { name: /intérieur aménagé/ })).toHaveCount(20);
   expect(errors).toEqual([]);
@@ -167,6 +169,7 @@ test("visiter le logement et le modifier en parlant à l'assistant", async ({ pa
   await send(page, "Remplace 2 T2 par 2 T3");
   await expect(log(page).getByRole("button", { name: "Accepter" })).toBeVisible();
   await expect(studio(page)).toBeHidden();
+  await openDetails(page);
   await expect(dataPanel(page)).toContainText("Chiffres de la proposition");
   await expect(log(page)).not.toContainText("interprétée par l'IA");
   expect(errors).toEqual([]);

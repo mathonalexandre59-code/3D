@@ -50,14 +50,13 @@ export function WorkspaceHeader({
         >
           <ArrowLeft className="size-5" aria-hidden />
         </Link>
-        <div className="min-w-0">
+        <div className="mr-1 min-w-0">
           <h1 className="font-display truncate text-[15px] leading-tight font-bold" title={project.name}>{project.name}</h1>
           <p className="truncate text-xs text-ink-muted">
             {project.city}
             {project.isDemo && " · Projet fictif"}
           </p>
         </div>
-        <span className="mx-1 h-6 w-px shrink-0 bg-line max-sm:hidden" aria-hidden />
         <ScenarioMenu scenarios={scenarios} active={active} busy={busy} onOpen={onOpenScenario} onCreate={onDuplicate} onCompare={onCompare} />
       </div>
       <WorkspaceNav {...nav} />

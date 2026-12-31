@@ -24,7 +24,7 @@ export function DocumentList({ documents: state, onOpen }: { documents: Document
 
   return (
     <PlanDropZone disabled={busy || isFull} onFiles={(files) => void add(files)} className="h-full">
-      <Screen title="Plans" lead="Consultez un plan, redessinez un logement par-dessus, ou lisez le texte d'un PDF dans « Consignes »." actions={documents.length > 0 && picker}>
+      <Screen title="Plans" lead="Ouvrez un plan pour le consulter, ou pour redessiner un logement par-dessus." actions={documents.length > 0 && picker}>
         <div className="max-w-3xl space-y-4">
           {isFull && <Notice>Un projet est limité à {MAX_DOCUMENTS} documents. Supprimez-en un pour en importer un autre.</Notice>}
           {upload && (

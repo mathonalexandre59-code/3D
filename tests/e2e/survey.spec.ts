@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { choose, createHorizonCopy, dataPanel, goTo, openPlans, planView, plansList, uploadPlans, waitForPlan, waitForSave } from "./assistant";
+import { choose, createHorizonCopy, dataPanel, goTo, openDetails, openPlans, openTool, planView, plansList, uploadPlans, waitForPlan, waitForSave } from "./assistant";
 import { patience } from "./patience";
 
 /** Le plan d'exemple : un T3 fictif de 9 × 7 m, dont le palier occupe un coin. Voir `scripts/build-sample-plan.mjs`. */
@@ -110,13 +110,13 @@ test("redessiner un logement sur un plan : échelle, contour, ouvertures, cloiso
   await expect(saveBar(page)).not.toContainText("à nommer");
 
   // Les surfaces viennent des tracés : 2,57 m × 3,77 m pour la première chambre.
-  await page.getByRole("tab", { name: "Pièces" }).click();
+  await openTool(page, "Pièces");
   const rooms = page.getByRole("tabpanel");
   await expect(rooms.getByRole("button", { name: /^Chambre 1\s*9,7 m²/ })).toBeVisible();
   await expect(rooms).toContainText("Surface mesurée sur le relevé57,7 m²");
 
   // Tant que le relevé n'est pas terminé, aucune variante : il n'y a pas encore d'état existant.
-  await page.getByRole("tab", { name: "Variantes" }).click();
+  await openTool(page, "Variantes");
   await page.getByRole("button", { name: "Séjour plus grand" }).click();
   await expect(rooms).toContainText("Terminez d'abord le relevé");
 
@@ -126,12 +126,12 @@ test("redessiner un logement sur un plan : échelle, contour, ouvertures, cloiso
   await expect(saveBar(page)).toBeHidden();
 
   // Terminé, le logement profite du reste : meubles et variantes.
-  await page.getByRole("tab", { name: "Meubler" }).click();
+  await openTool(page, "Meubler");
   await page.getByRole("button", { name: "Meubler tout le logement" }).click();
   await expect(drawing(page).getByRole("button", { name: /^Lit/ }).first()).toBeVisible();
   await saveBar(page).getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(saveBar(page)).toBeHidden();
-  await page.getByRole("tab", { name: "Variantes" }).click();
+  await openTool(page, "Variantes");
   await page.getByRole("button", { name: "Plus de rangements" }).click();
   await rooms.getByRole("button", { name: "Voir sur le plan" }).first().click();
   await expect(studio(page).getByRole("group", { name: "Avant ou après" })).toBeVisible();
@@ -141,6 +141,7 @@ test("redessiner un logement sur un plan : échelle, contour, ouvertures, cloiso
   await page.reload();
   await expect(drawing(page).getByRole("button", { name: /^Lit/ }).first()).toBeVisible();
   await studio(page).getByRole("button", { name: "Bâtiment" }).click();
+  await openDetails(page);
   await page.getByRole("tab", { name: "Logements" }).click();
   await expect(page.getByRole("tabpanel").getByRole("button", { name: /^A104/ })).toContainText("57,7");
   expect(errors).toEqual([]);
@@ -202,10 +203,11 @@ test("reprendre un relevé, l'abandonner, et le garder quand le plan est supprim
   await plansList(page).getByRole("button", { name: "Supprimer", exact: true }).click();
   await expect(plansList(page)).toBeHidden();
   await goTo(page, "Bâtiment");
+  await openDetails(page);
   await dataPanel(page).getByRole("tab", { name: "Logements" }).click();
   await page.getByRole("tabpanel").getByRole("button", { name: /^A104/ }).click();
   await page.getByRole("button", { name: "Entrer dans le logement" }).click();
   await expect(studio(page).getByRole("button", { name: "Plan supprimé" })).toBeDisabled();
-  await page.getByRole("tab", { name: "Pièces" }).click();
+  await openTool(page, "Pièces");
   await expect(page.getByRole("tabpanel")).toContainText("Surface mesurée sur le relevé59 m²");
 });

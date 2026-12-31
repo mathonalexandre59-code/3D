@@ -39,6 +39,8 @@ interface DataPanelProps {
   onSelectFloor: (floor: number | null) => void;
   onToggleFloor: (floor: number) => void;
   onLocateUnit: (unitId: string) => void;
+  /** Rend la place à la maquette, où l'essentiel reste affiché. */
+  onClose: () => void;
 }
 
 const TABS = [
@@ -47,12 +49,12 @@ const TABS = [
   ["history", "Historique"],
 ] as const;
 
-/** À droite de la maquette : l'essentiel d'abord, le détail à la demande. */
+/** Le détail du bâtiment, à droite de la maquette. Il s'ouvre à la demande : l'essentiel est écrit sur la maquette. */
 export function DataPanel(props: DataPanelProps) {
   const [tab, setTab] = useState<(typeof TABS)[number][0]>("summary");
   return (
     <div className="flex h-full flex-col">
-      <Tabs id="data" label="Données du projet" tabs={TABS} value={tab} onChange={setTab} />
+      <Tabs id="data" label="Données du projet" tabs={TABS} value={tab} onChange={setTab} onClose={props.onClose} />
       <div id={`data-panel-${tab}`} role="tabpanel" aria-labelledby={`data-tab-${tab}`} className="relative min-h-0 flex-1 overflow-y-auto">
         {props.previewNotice && tab !== "history" && (
           <p role="status" className="sticky top-0 z-20 border-b border-line bg-tint px-5 py-2.5 text-sm font-medium text-navy">

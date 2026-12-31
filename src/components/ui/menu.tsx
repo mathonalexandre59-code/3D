@@ -69,16 +69,19 @@ export function MenuItem({
   hint,
   label,
   pressed,
+  isHere,
   danger = false,
   disabled,
   onClick,
 }: {
   icon?: LucideIcon;
   children: ReactNode;
-  hint?: string;
+  hint?: ReactNode;
   /** Le nom complet, quand le texte affiché ne dit pas de quoi l'on parle. */
   label?: string;
   pressed?: boolean;
+  /** Vrai si cette ligne mène à l'écran où l'on est déjà. */
+  isHere?: boolean;
   danger?: boolean;
   disabled?: boolean;
   onClick: () => void;
@@ -88,10 +91,12 @@ export function MenuItem({
       type="button"
       aria-label={label}
       aria-pressed={pressed}
+      aria-current={isHere ? "page" : undefined}
       disabled={disabled}
       onClick={onClick}
       className={clsx(
         "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition-colors hover:bg-canvas disabled:opacity-50",
+        isHere && "bg-tint",
         danger ? "text-danger" : "text-ink",
       )}
     >

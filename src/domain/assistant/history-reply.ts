@@ -92,7 +92,7 @@ export async function replyToHistory(
         [
           `Le projet compte ${plural(history.length, "version")}.`,
           ...shown.map((r) => `Version ${r.number}${r.id === current.id ? " (actuelle)" : ""} : ${r.summary}`),
-          "L'onglet Historique permet de les consulter dans la maquette.",
+          "Pour les revoir dans la maquette : « Bâtiment », « Voir le détail », puis « Historique ».",
         ].join("\n"),
       );
     }

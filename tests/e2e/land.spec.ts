@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { PNG_FILE, pdfFile } from "../files";
-import { createHorizonCopy, goTo, nextStep, screen, send, waitForSave } from "./assistant";
+import { compareAll, createHorizonCopy, goTo, nextStep, screen, send, unfold, waitForSave } from "./assistant";
 
 // Le cadastre, le PLU et les risques de ces tests sont inventés : voir `tests/fake-land.mjs`.
 const REGULATION = pdfFile([
@@ -59,6 +59,7 @@ test("crée un projet à partir d'une adresse : parcelles, règlement, étude", 
   await expect(page.getByRole("img", { name: "Terrain de 3 720 m²" })).toBeVisible();
 
   // Le règlement se lit sans rien télécharger soi-même. Rien n'est repris sans un clic.
+  await unfold(page, /^Règles et stationnement/);
   await expect(page.getByLabel("Hauteur maximale (m)")).toHaveValue("");
   await page.getByRole("button", { name: "Lire le règlement de la zone UA" }).click();
   const rules = page.getByRole("dialog", { name: "Règles du PLU" });
@@ -75,6 +76,7 @@ test("crée un projet à partir d'une adresse : parcelles, règlement, étude", 
   // La parcelle dit la commune : la ville tapée au départ est corrigée.
   await expect(page).toHaveURL(/ecran=scenarios/);
   await expect(page.getByRole("banner")).toContainText("Lille");
+  await compareAll(page);
   await expect(screen(page, "Scénarios").getByText("Toutes respectées").first()).toBeVisible();
 
   await goTo(page, "Terrain");
@@ -156,4 +158,10 @@ test("retrace le terrain sur un plan : l'échelle vient de l'utilisateur", async
   await land(page).getByRole("tab", { name: "Parcelle" }).click();
   await expect(land(page)).not.toContainText("Forme supposée");
   await expect(land(page).getByLabel("Référence ou adresse")).toHaveValue(/Plan de masse/);
+
+  // Sur cet écran, l'assistant est replié : il signale son message, et le montre d'un clic.
+  await expect(conversation(page)).toBeHidden();
+  await land(page).getByRole("button", { name: "Enregistrer" }).click();
+  await page.getByRole("button", { name: "Ouvrir l'assistant. Un nouveau message" }).click();
+  await expect(conversation(page)).toContainText("C'est enregistré (version 2)");
 });

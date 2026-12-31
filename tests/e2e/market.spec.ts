@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { createHorizonCopy, dataPanel, goTo, nextStep, screen, send, waitForSave } from "./assistant";
+import { createHorizonCopy, dataPanel, goTo, nextStep, openDetails, screen, send, waitForSave } from "./assistant";
 
 const marketView = (page: Page) => screen(page, "Marché");
 const log = (page: Page) => page.getByRole("log", { name: "Conversation" });
@@ -22,6 +22,7 @@ test("choisir une commune affiche ses chiffres et leurs sources, et le projet s'
   await view.getByRole("button", { name: /^Loyers d'annonce, appliqués/ }).click();
   await expect(view.getByRole("row", { name: /^T3 65 m² ≈ 770 €/ })).toBeVisible();
   await expect(view).toContainText(/2\s106\s€\/m²/);
+  await view.getByRole("button", { name: "Taille des ménages" }).click();
   for (const name of [/Estimations ANIL/, /Statistiques DVF/, /RPLS/, /Insee/]) {
     await expect(view.getByRole("link", { name }).first()).toHaveAttribute("href", /^https:\/\/www\./);
   }
@@ -32,6 +33,7 @@ test("choisir une commune affiche ses chiffres et leurs sources, et le projet s'
   await expect(view.getByText("Roubaix (59), face à « Scénario A »")).toBeVisible();
   await goTo(page, "Bâtiment");
   await expect(view).toBeHidden();
+  await openDetails(page);
   await expect(dataPanel(page)).toBeVisible();
 });
 

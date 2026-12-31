@@ -1,7 +1,7 @@
 "use client";
 
 import { clsx } from "clsx";
-import { ArrowLeftRight, ChevronDown, Copy, Eraser, FlipHorizontal2, Layers, PenLine, RotateCw, Ruler, Sofa, SquareSplitHorizontal, Trash2, X } from "lucide-react";
+import { ArrowLeftRight, ChevronDown, ClipboardCheck, Copy, Eraser, FlipHorizontal2, Layers, LayoutPanelLeft, Lightbulb, PenLine, RotateCw, Ruler, Sofa, SquareSplitHorizontal, Trash2, X, type LucideIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Tabs } from "@/components/ui/tabs";
 import { ORIGINS } from "@/domain/design";
@@ -58,10 +58,45 @@ const TABS = [
   ["variants", "Variantes"],
   ["analysis", "Analyse"],
 ] as const satisfies readonly (readonly [StudioTab, string])[];
+const ICONS: Record<StudioTab, LucideIcon> = { furnish: Sofa, rooms: LayoutPanelLeft, variants: Lightbulb, analysis: ClipboardCheck };
+
+/** Le nombre de points à regarder dans « Analyse ». */
+function Warnings({ studio }: { studio: OpenStudio }) {
+  const count = studio.findings.filter((f) => f.level !== "info").length;
+  if (count === 0) return null;
+  return <span className={clsx("rounded-full px-1.5 text-xs tabular-nums", studio.blocking.length > 0 ? "bg-danger-tint text-danger" : "bg-warning-tint text-warning-ink")}>{count}</span>;
+}
+
+/** Le panneau refermé : quatre outils, à droite du plan. */
+export function StudioTools({ studio }: { studio: OpenStudio }) {
+  return (
+    <div role="group" aria-label="Outils du logement" className="flex h-full flex-col gap-1 p-1.5">
+      {TABS.map(([tab, name]) => {
+        const Icon = ICONS[tab];
+        return (
+          <button
+            key={tab}
+            type="button"
+            onClick={() => studio.setTab(tab)}
+            className="relative flex flex-col items-center gap-1.5 rounded-lg py-3 text-xs font-semibold text-ink-soft transition-colors hover:bg-tint hover:text-navy"
+          >
+            <Icon className="size-5" aria-hidden />
+            {name}
+            {tab === "analysis" && (
+              <span className="absolute top-1.5 right-1.5">
+                <Warnings studio={studio} />
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 /**
- * Le panneau de droite quand un logement est ouvert. Ce que l'on choisit sur le plan se règle en
- * haut de « Meubler » ou de « Pièces » ; les deux autres onglets le rappellent sur une ligne.
+ * Le panneau de droite d'un logement, ouvert à la demande. Ce que l'on choisit sur le plan se règle
+ * en haut de « Meubler » ou de « Pièces » ; les deux autres onglets le rappellent sur une ligne.
  */
 export function Inspector({
   studio,
@@ -84,7 +119,6 @@ export function Inspector({
   onReviseSurvey: (() => void) | null;
 }) {
   const { tab, setTab, selection } = studio;
-  const warnings = studio.findings.filter((f) => f.level !== "info").length;
   const edits = tab === "furnish" || tab === "rooms";
   // Un mur ou une porte n'a rien à voir avec les meubles : on ne montre que ses réglages.
   const showsCatalogue = selection === null || selection.type === "item" || selection.type === "room";
@@ -100,15 +134,8 @@ export function Inspector({
           if (next === "furnish" && !showsCatalogue) studio.select(null);
           setTab(next);
         }}
-        badges={
-          warnings > 0
-            ? {
-                analysis: (
-                  <span className={clsx("rounded-full px-1.5 text-xs tabular-nums", studio.blocking.length > 0 ? "bg-danger-tint text-danger" : "bg-warning-tint text-warning-ink")}>{warnings}</span>
-                ),
-              }
-            : undefined
-        }
+        badges={{ analysis: <Warnings studio={studio} /> }}
+        onClose={studio.closePanel}
       />
       <div id={`studio-panel-${tab}`} role="tabpanel" aria-labelledby={`studio-tab-${tab}`} className="relative min-h-0 flex-1 overflow-y-auto">
         {selection && (edits ? <SelectionCard studio={studio} /> : <SelectionLine studio={studio} />)}
@@ -125,7 +152,7 @@ export function Inspector({
 
 function Card({ title, detail, onClose, children }: { title: string; detail?: string; onClose: () => void; children: ReactNode }) {
   return (
-    <section aria-label="Sélection" className="border-b border-line px-5 pt-4 pb-5">
+    <section aria-label="Sélection" className="border-b border-line px-5 pt-4 pb-5 last:border-b-0">
       <div className="flex items-start justify-between gap-3">
         <h2 className="font-display font-semibold">{title}</h2>
         <button type="button" onClick={onClose} aria-label="Fermer la sélection" title="Fermer (Échap)" className="-mt-1 -mr-2 rounded-md p-1.5 text-ink-muted hover:bg-canvas hover:text-ink">
@@ -162,7 +189,8 @@ function SelectionLine({ studio }: { studio: OpenStudio }) {
   );
 }
 
-function SelectionCard({ studio }: { studio: OpenStudio }) {
+/** Les réglages de ce que l'on vient de choisir sur le plan. */
+export function SelectionCard({ studio }: { studio: OpenStudio }) {
   const { selection, plan, rooms, settled, shell, edit } = studio;
   if (!selection) return null;
   const close = () => studio.select(null);

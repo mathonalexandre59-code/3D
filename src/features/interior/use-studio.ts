@@ -65,7 +65,13 @@ export function useStudio(program: Program, layout: BuildingLayout, initialUnitI
   const [unitId, setUnitId] = useState(initialUnitId);
   const [mode, setMode] = useState<StudioMode>("plan");
   const [tool, setTool] = useState<Tool>("select");
-  const [tab, setTab] = useState<StudioTab>("furnish");
+  const [tab, setOwnTab] = useState<StudioTab>("furnish");
+  /** `null` : le panneau des outils ne s'ouvre qu'à la demande, sauf pendant un relevé, où chaque pièce tracée se nomme. */
+  const [panelChoice, setShowsPanel] = useState<boolean | null>(null);
+  const setTab = (next: StudioTab) => {
+    setOwnTab(next);
+    setShowsPanel(true);
+  };
   const [selection, setSelection] = useState<Selection | null>(null);
   /** La pièce que l'on demande à visiter. Un nouvel objet à chaque demande. */
   const [goal, setGoal] = useState<{ roomId: string } | null>(null);
@@ -110,6 +116,7 @@ export function useStudio(program: Program, layout: BuildingLayout, initialUnitI
   );
 
   const tracing = shell !== null && isTracing(shell);
+  const showsPanel = panelChoice ?? tracing;
   /** Vrai si l'avant et l'après se comparent. Faux tant que l'on relève l'existant. */
   const comparable = useMemo(() => dirty && saved !== null && shell !== null && isProject(saved.shell, shell), [dirty, saved, shell]);
 
@@ -189,6 +196,7 @@ export function useStudio(program: Program, layout: BuildingLayout, initialUnitI
     mode,
     tool,
     tab,
+    showsPanel,
     selection,
     goal,
     options,
@@ -201,7 +209,9 @@ export function useStudio(program: Program, layout: BuildingLayout, initialUnitI
     canRedo: (own?.future.length ?? 0) > 0,
     setMode,
     setTool,
+    /** Choisit un onglet du panneau, et l'ouvre. */
     setTab,
+    closePanel: () => setShowsPanel(false),
     setShowsBefore,
     select: setSelection,
     preview: setLive,

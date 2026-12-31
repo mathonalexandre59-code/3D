@@ -352,14 +352,14 @@ export function SiteCanvas({ site, tab, layout, measure, envelope, stale, highli
         })}
       </svg>
 
-      <div className="pointer-events-none absolute top-3 right-3 flex flex-col items-center gap-1 rounded-xl bg-surface/90 px-2.5 py-2 text-[11px] font-semibold shadow-float" aria-hidden>
-        <svg viewBox="-12 -12 24 24" className={clsx("size-9", north === null && "opacity-30")} style={{ transform: `rotate(${north ?? 0}deg)` }}>
+      <div className="pointer-events-none absolute top-3 right-3 flex h-9 min-w-9 items-center justify-center gap-1 rounded-xl bg-surface/90 px-1.5 text-[11px] font-semibold shadow-float" title="Nord" aria-hidden>
+        <svg viewBox="-12 -12 24 24" className={clsx("size-6", north === null && "opacity-30")} style={{ transform: `rotate(${north ?? 0}deg)` }}>
           <path d="M0 -10 L4.5 7 L0 3.5 L-4.5 7 Z" fill="#0e1b2e" />
         </svg>
-        {north === null ? "Nord ?" : "Nord"}
+        {north === null && "Nord ?"}
       </div>
       {site.land && (
-        <div role="radiogroup" aria-label="Fond du plan" className={clsx(floating, "absolute top-3 right-20 flex p-1 text-xs font-semibold")}>
+        <div role="radiogroup" aria-label="Fond du plan" className={clsx(floating, "absolute top-3 right-15 flex p-1 text-xs font-semibold")}>
           {([[false, "Plan"], [true, "Photo"]] as const).map(([value, label]) => (
             <button key={label} type="button" role="radio" aria-checked={photo === value} onClick={() => onPhoto(value)} className="h-7 rounded-lg px-2.5 text-ink-soft aria-checked:bg-navy aria-checked:text-white">
               {label}
@@ -371,41 +371,24 @@ export function SiteCanvas({ site, tab, layout, measure, envelope, stale, highli
       {/* En haut : le bas de l'écran est pris par la barre d'enregistrement. */}
       <div className="pointer-events-none absolute top-3 left-3 flex flex-col items-start gap-2">
         <ScaleBar scale={scale} />
-        <p className="hidden gap-3 rounded-lg bg-surface/90 px-2.5 py-1.5 text-[11px] text-ink-soft shadow-float sm:flex">
-          {tab === "layout" && (
-            <>
-              <Key color="#42526a" text="V" label="Véhicules" />
-              <Key color="#8a6a1f" text="P" label="Piétons" />
-            </>
-          )}
-          {hasRules ? (
-            <span className="flex items-center gap-1.5">
-              <span className="size-3 rounded-sm border border-dashed border-[#b4530a] bg-[#b4530a]/20" aria-hidden />
-              Non constructible
-            </span>
-          ) : (
-            tab !== "layout" && "Retraits à renseigner"
-          )}
-          {tab !== "plot" && wrong.length > 0 && (
-            <span className="flex items-center gap-1.5 font-semibold text-danger">
-              <span className="size-3 rounded-sm bg-danger" aria-hidden />
-              Hors zone
-            </span>
-          )}
-        </p>
+        {(hasRules || (tab !== "plot" && wrong.length > 0)) && (
+          <p className="hidden gap-3 rounded-lg bg-surface/90 px-2.5 py-1.5 text-[11px] text-ink-soft shadow-float sm:flex">
+            {hasRules && (
+              <span className="flex items-center gap-1.5">
+                <span className="size-3 rounded-sm border border-dashed border-[#b4530a] bg-[#b4530a]/20" aria-hidden />
+                Non constructible
+              </span>
+            )}
+            {tab !== "plot" && wrong.length > 0 && (
+              <span className="flex items-center gap-1.5 font-semibold text-danger">
+                <span className="size-3 rounded-sm bg-danger" aria-hidden />
+                Hors zone
+              </span>
+            )}
+          </p>
+        )}
       </div>
     </div>
-  );
-}
-
-function Key({ color, text, label }: { color: string; text: string; label: string }) {
-  return (
-    <span className="flex items-center gap-1.5">
-      <span className="grid size-4 place-items-center rounded-full text-[9px] font-bold text-white" style={{ background: color }} aria-hidden>
-        {text}
-      </span>
-      {label}
-    </span>
   );
 }
 

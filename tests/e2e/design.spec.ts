@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { createHorizonCopy, dataPanel, expectMix, send, waitForSave } from "./assistant";
+import { createHorizonCopy, dataPanel, expectMix, openDetails, openTool, send, waitForSave } from "./assistant";
 import { patience } from "./patience";
 
 const studio = (page: Page) => page.getByRole("region", { name: /^Intérieur du logement/ });
@@ -7,7 +7,6 @@ const saveBar = (page: Page) => page.getByRole("region", { name: "Enregistrement
 const selection = (page: Page) => page.getByRole("region", { name: "Sélection" });
 const plan = (page: Page) => studio(page).getByRole("group", { name: /^Plan du logement/ });
 const log = (page: Page) => page.getByRole("log", { name: "Conversation" });
-const tab = (page: Page, name: RegExp) => page.getByRole("tab", { name });
 const panel = (page: Page) => page.getByRole("tabpanel");
 const version = (page: Page, n: number) => expect(page.getByRole("banner")).toContainText(`Version ${n}`);
 const centerOf = async (target: ReturnType<Page["locator"]>) => {
@@ -41,7 +40,7 @@ test("transformer un T2 en T3 : variante, avant et après, enregistrement, alert
   await expect(studio(page).getByText(/^Chambre\s*12,9/)).toBeVisible();
   await page.getByRole("button", { name: "Après", exact: true }).click();
   await expect(studio(page).getByText(/^Chambre 2\s*6,8/)).toBeVisible();
-  await tab(page, /^Analyse/).click();
+  await openTool(page, "Analyse");
   await expect(panel(page)).toContainText("Avant et après : T2 → T3");
   await expect(panel(page)).toContainText(/« Chambre 1 » mesure 7,9\s*m², moins que les 9\s*m² fixés pour ce projet\./);
   await version(page, 1);
@@ -62,7 +61,7 @@ test("transformer un T2 en T3 : variante, avant et après, enregistrement, alert
   await studio(page).getByRole("button", { name: "Bâtiment" }).click();
   await page.getByRole("button", { name: "Annuler la dernière modification" }).click();
   await expectMix(page, { T2: 10, T3: 20, T4: 10 });
-  await expect(dataPanel(page)).toContainText("Aucune alerte dans les logements");
+  await expect(dataPanel(page)).toContainText("Programme cohérent, aucune alerte dans les logements");
   expect(errors).toEqual([]);
 });
 
@@ -71,7 +70,7 @@ test("un mur porteur et une gaine indiqués ne bougent plus", async ({ page }) =
   page.on("pageerror", (e) => errors.push(e.message));
   await createHorizonCopy(page);
   await send(page, "Entre dans le A104");
-  await tab(page, /^Analyse/).click();
+  await openTool(page, "Analyse");
   await expect(panel(page)).toContainText("Ce que l'application ne vérifie pas");
   await panel(page).getByRole("button", { name: /^Éléments du plan/ }).click();
   const group = (name: string) => panel(page).locator("details", { hasText: name });
@@ -103,7 +102,7 @@ test("un mur porteur et une gaine indiqués ne bougent plus", async ({ page }) =
   await page.mouse.click(bath.x + bath.width / 2, bath.y + bath.height + 6);
   await expect(selection(page)).toContainText("Gaine technique");
   await expect(plan(page).getByRole("button", { name: /^Gaine technique/ })).toBeVisible();
-  await tab(page, /^Analyse/).click();
+  await openTool(page, "Analyse");
   await panel(page).getByRole("button", { name: /^Éléments du plan/ }).click();
   await expect(group("Murs porteurs")).toContainText("Confirmé");
   await expect(group("Gaines techniques")).toContainText("1 élément");
@@ -122,6 +121,7 @@ test("un mur porteur et une gaine indiqués ne bougent plus", async ({ page }) =
 
 test("les règles du projet se règlent, et une règle bloquante empêche l'enregistrement", async ({ page }) => {
   await createHorizonCopy(page);
+  await openDetails(page);
   await dataPanel(page).getByRole("button", { name: "Règles du projet" }).click();
   const dialog = page.getByRole("dialog", { name: "Règles du projet" });
   await expect(dialog.getByRole("link", { name: /^Texte/ }).first()).toHaveAttribute("href", /^https:\/\/www\.legifrance\.gouv\.fr\//);

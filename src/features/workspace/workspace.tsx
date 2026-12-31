@@ -3,7 +3,7 @@
 import { clsx } from "clsx";
 import { ChartColumn, Columns3, DoorOpen, FileText, ListChecks, Box, Map, MessageSquare, PanelLeftOpen, Sofa, type LucideIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   applyInteriorSteps,
@@ -46,7 +46,7 @@ import { DocumentList } from "../documents/document-list";
 import { DocumentView } from "../documents/document-view";
 import type { SheetChoice } from "../documents/plan-viewer";
 import { useDocuments } from "../documents/use-documents";
-import { Inspector } from "../interior/inspector";
+import { Inspector, StudioTools } from "../interior/inspector";
 import { MarketView } from "../market/market-view";
 import { useMarket } from "../market/use-market";
 import { StudioPanel } from "../interior/studio";
@@ -138,7 +138,14 @@ export function Workspace({
   const [overlay, setOverlay] = useState<Overlay | null>(
     documentId ? { type: "document", id: documentId } : initialPlace === "building" ? null : { type: initialPlace },
   );
-  const [folded, setFolded] = useState(false);
+  /** L'assistant se replie séparément sur « Terrain », où le plan et ses réglages prennent toute la place. */
+  const [folds, setFolds] = useState(() => ({
+    // Juste après la création, il reste ouvert : il dit où le bâtiment a été posé, et ce qui manque.
+    site: !(initialPlace === "site" && initialEntries.length > 0 && !initialEntries.some((e) => e.kind === "user")),
+    others: false,
+  }));
+  /** Le détail du bâtiment s'ouvre à la demande : l'essentiel est écrit sur la maquette. */
+  const [showsDetails, setShowsDetails] = useState(false);
   const market = useMarket(project.id, initialMarket);
   const [scenarioError, setScenarioError] = useState<string | null>(null);
 
@@ -163,6 +170,8 @@ export function Workspace({
   const surveying = surveyDocument !== null && (overlay?.type === "survey" || (overlay === null && surveyDraft!.unitId !== null && view.type === "current"));
   /** L'écran où l'on se trouve, tel que la barre du haut l'indique. */
   const place: Place = surveying ? (surveyDraft!.unitId ? "building" : "plans") : overlay === null || overlay.type === "survey" ? "building" : overlay.type === "document" ? "plans" : overlay.type;
+  const folded = folds[place === "site" ? "site" : "others"];
+  const fold = (isFolded: boolean) => setFolds((f) => ({ ...f, [place === "site" ? "site" : "others"]: isFolded }));
   /** Vrai quand la maquette est visible. */
   const showsModel = place === "building" && !surveying;
   /** Les données accompagnent le bâtiment et ses logements. Les autres écrans contiennent déjà les leurs. */
@@ -267,7 +276,7 @@ export function Workspace({
     canSave,
     // Sur téléphone, la conversation reste à l'écran : la carte propose d'aller voir.
     onDecision: (kind, isSingle) => {
-      setFolded(false);
+      setFolds((f) => ({ ...f, others: false }));
       setView(kind === "proposal" ? { type: "preview", id: PROPOSAL } : CURRENT);
       setOverlay(isSingle ? null : { type: "comparison" });
     },
@@ -282,12 +291,18 @@ export function Workspace({
     onFindLand: (query) => {
       setLandSearch(({ id }) => ({ query, id: id + 1 }));
       showGround("site");
+      // La demande vient de la conversation : la réponse reste à l'écran, à côté de la carte.
+      setFolds((f) => ({ ...f, site: false }));
     },
     openUnit: openUnit && { id: openUnit.shell.unitId, describe: () => describeOpenUnit(openUnit) },
     onInteriorSteps: (answer, unitId) => latestSteps.current(answer, unitId),
     interiorExamples: interior && interiorExamples(interior),
   });
   const { pending, busy } = conversation;
+  /** Replié, l'assistant signale ce qui n'a pas encore été lu. */
+  const [readCount, setReadCount] = useState(initialEntries.length);
+  if (!folded && readCount !== conversation.entries.length) setReadCount(conversation.entries.length);
+  const waiting = pending ? "Une proposition attend votre réponse" : folded && conversation.entries.length > readCount ? "Un nouveau message" : null;
 
   // Le programme affiché, et ce qui le distingue du programme actuel.
   const previews = usePreviews(pending, state);
@@ -310,6 +325,8 @@ export function Workspace({
   const alerts = useMemo(() => scanProgram(program, layout), [program, layout]);
   const checks = useMemo(() => (program.site || program.requirements.length > 0 ? checkRequirements(measureProgram(program)) : []), [program]);
   const gaps = checks.filter((c) => c.state === "broken").length;
+  /** Ce qui mérite un regard dans le bâtiment. Zéro ne veut pas dire « conforme » : rien d'autre n'a été vérifié. */
+  const points = warnings.length + gaps + alerts.length;
   const arrangedUnitIds = useMemo(() => new Set(program.plans.flatMap((p) => p.unitIds)), [program]);
   const savedUnitIds = useMemo(() => new Set(revision.program.plans.flatMap((p) => p.unitIds)), [revision.program]);
   const activeIds = useMemo(() => activeRevisionIds(history, revision), [history, revision]);
@@ -351,13 +368,13 @@ export function Workspace({
 
   /** Un refus ou une panne s'explique dans la conversation : on la déplie. */
   const warn = (message: string) => {
-    setFolded(false);
+    fold(false);
     conversation.note(message);
   };
   /** Une question toute prête, posée à l'assistant depuis un autre écran. */
   const ask = (text: string) => {
     setTab("assistant");
-    setFolded(false);
+    fold(false);
     void conversation.send(text);
   };
   /** Annuler, rétablir ou revenir à une version, par un bouton : le clic vaut validation. */
@@ -657,6 +674,8 @@ export function Workspace({
     (() => void goTo(undo, `Modification annulée : « ${revision.summary} ». Le programme est revenu à la version ${undo.number}.`));
   const redo = redoTarget(history, revision);
   const changeText = changes && describeUnitChanges(changes);
+  /** À droite, sur grand écran : un panneau ouvert, ou les outils d'un logement quand il est refermé. */
+  const aside = !showsModel ? null : interior ? (interior.showsPanel ? "panel" : "tools") : showsDetails ? "panel" : null;
 
   return (
     <div className="flex h-dvh flex-col">
@@ -697,26 +716,20 @@ export function Workspace({
       />
 
       <div
-        className={clsx(
-          "grid min-h-0 flex-1",
-          expanded
-            ? "lg:grid-cols-1"
-            : folded
-              ? showsModel ? "lg:grid-cols-[3.25rem_minmax(0,1fr)_21.5rem]" : "lg:grid-cols-[3.25rem_minmax(0,1fr)]"
-              : showsModel ? "lg:grid-cols-[20.5rem_minmax(0,1fr)_21.5rem]" : "lg:grid-cols-[20.5rem_minmax(0,1fr)]",
-        )}
+        className="grid min-h-0 flex-1 lg:grid-cols-(--columns)"
+        style={{ "--columns": expanded ? "minmax(0,1fr)" : `${folded ? "3.25rem" : "20.5rem"} minmax(0,1fr) ${aside === null ? "" : aside === "panel" ? "21.5rem" : "5rem"}` } as CSSProperties}
       >
         {folded && !expanded && (
           <button
             type="button"
-            onClick={() => setFolded(false)}
-            aria-label="Ouvrir l'assistant"
-            title="Ouvrir l'assistant"
+            onClick={() => fold(false)}
+            aria-label={waiting ? `Ouvrir l'assistant. ${waiting}` : "Ouvrir l'assistant"}
+            title={waiting ?? "Ouvrir l'assistant"}
             className="group hidden flex-col items-center gap-3 border-r border-line bg-surface pt-3.5 text-ink-soft transition-colors hover:bg-canvas hover:text-navy lg:flex"
           >
             <PanelLeftOpen className="size-[18px]" aria-hidden />
             <span className="text-sm font-semibold [writing-mode:vertical-rl]">Assistant</span>
-            {pending && <span className="size-2 rounded-full bg-navy" title="Une proposition attend votre réponse" />}
+            {waiting && <span className="size-2 rounded-full bg-navy" aria-hidden />}
           </button>
         )}
         <aside aria-label="Assistant" className={clsx("min-h-0 border-line bg-surface lg:border-r", expanded || folded ? "lg:hidden" : "lg:block", shownTab !== "assistant" && "hidden")}>
@@ -733,7 +746,7 @@ export function Workspace({
             onShowProposal={() => showModel({ type: "preview", id: PROPOSAL })}
             onShowVariant={(id) => showModel({ type: "preview", id })}
             onCompare={showComparison}
-            onFold={() => setFolded(true)}
+            onFold={() => fold(true)}
           />
         </aside>
         <main className={clsx("min-h-0 min-w-0 flex-col lg:flex", shownTab === "model" ? "flex" : "hidden")}>
@@ -897,15 +910,23 @@ export function Workspace({
                 onEnterUnit={showsOther ? null : (id) => leaveStudio(id)}
                 showsEnvelope={showsEnvelope}
                 onShowEnvelope={setShowsEnvelope}
+                points={points}
+                onShowDetails={aside === null ? () => setShowsDetails(true) : null}
                 expanded={expanded}
                 onToggleExpanded={() => setExpanded(!expanded)}
               />
             </div>
           </div>
         </main>
+        {aside === "tools" && !expanded && (
+          <div className="hidden min-h-0 border-l border-line bg-surface lg:block">
+            <StudioTools studio={interior!} />
+          </div>
+        )}
+        {/* Sur téléphone, le panneau a son propre écran : il est toujours prêt. */}
         <aside
           aria-label="Données du projet"
-          className={clsx("min-h-0 border-line bg-surface lg:border-l", !showsModel || expanded ? "lg:hidden" : "lg:block", shownTab !== "data" && "hidden")}
+          className={clsx("min-h-0 border-line bg-surface lg:border-l", aside !== "panel" || expanded ? "lg:hidden" : "lg:block", shownTab !== "data" && "hidden")}
         >
           {interior ? (
             <Inspector
@@ -953,6 +974,7 @@ export function Workspace({
               onSelectFloor={selectFloor}
               onToggleFloor={toggleFloor}
               onLocateUnit={locateUnit}
+              onClose={() => setShowsDetails(false)}
             />
           )}
         </aside>
@@ -987,7 +1009,7 @@ export function Workspace({
           interior
             ? { id: "model" as const, label: "Logement", icon: DoorOpen }
             : { id: "model" as const, label: place === "building" ? "Maquette" : PLACES.find((p) => p.id === place)!.label, icon: PLACE_ICONS[place] },
-          ...(!showsModel ? [] : [interior ? { id: "data" as const, label: "Aménager", icon: Sofa } : { id: "data" as const, label: "Données", icon: ChartColumn }]),
+          ...(!showsModel ? [] : [interior ? { id: "data" as const, label: "Aménager", icon: Sofa } : { id: "data" as const, label: "Détails", icon: ChartColumn }]),
         ].map(({ id, label, icon: Icon }) => (
           <button
             key={id}

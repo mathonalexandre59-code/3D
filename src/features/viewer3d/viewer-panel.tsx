@@ -1,18 +1,19 @@
 "use client";
 
 import { clsx } from "clsx";
-import { BoxSelect, Building2, ChevronDown, DoorOpen, Maximize2, Minimize2, Minus, PanelTop, Plus, Rotate3d, Sofa, Sun, X } from "lucide-react";
+import { BoxSelect, Building2, ChevronDown, ChevronRight, DoorOpen, Maximize2, Minimize2, Minus, PanelTop, Plus, Rotate3d, Sofa, Sun, TriangleAlert, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import { Component, useMemo, useRef, useState, type ReactNode } from "react";
 import { ProgramElevation } from "@/components/charts/program-elevation";
 import { Swatch } from "@/components/charts/swatch";
+import { TypologyCounts } from "@/components/charts/typology-counts";
 import type { BuildingLayout, PlacedUnit } from "@/domain/building";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuItem, MenuLine } from "@/components/ui/menu";
 import { floating } from "@/components/ui/floating";
 import { envelopeOf } from "@/domain/changes";
 import { interiorOf } from "@/domain/interior";
-import { TYPOLOGIES, floorLabel, formatArea, formatNumber, type Program, type ProgramMetrics } from "@/domain/program";
+import { floorLabel, formatArea, formatNumber, formatRoundArea, plural, type Program, type ProgramMetrics } from "@/domain/program";
 import { measureProgram } from "@/domain/requirements";
 import { sunlightOf } from "@/domain/site";
 import { COMMON_COLOR } from "@/components/typology-colors";
@@ -59,13 +60,17 @@ export interface ViewerPanelProps {
   /** Le gabarit permis par les consignes, superposé à la maquette. */
   showsEnvelope: boolean;
   onShowEnvelope: (shows: boolean) => void;
+  /** Ce qui mérite un regard : écarts, incohérences, plans à revoir. */
+  points: number;
+  /** Ouvre le détail, à droite. `null` quand il est déjà ouvert : il reprend les mêmes chiffres. */
+  onShowDetails: (() => void) | null;
   /** Vrai quand les panneaux latéraux sont masqués. */
   expanded: boolean;
   onToggleExpanded: () => void;
 }
 
 export function ViewerPanel(props: ViewerPanelProps) {
-  const { program, layout, metrics, activeFloor, hiddenFloors, selectedUnitId } = props;
+  const { program, layout, activeFloor, hiddenFloors, selectedUnitId } = props;
   const viewer = useRef<ViewerHandle>(null);
   const webgl = useWebgl();
   const selected = layout.units.find((u) => u.unitId === selectedUnitId);
@@ -128,22 +133,7 @@ export function ViewerPanel(props: ViewerPanelProps) {
         fallback
       )}
 
-      {/* Sur grand écran, le tableau des types de logements, à côté, donne déjà les couleurs. */}
-      <ul aria-label="Légende" className={clsx(floating, "absolute top-3 left-3 z-30 flex flex-col gap-1.5 px-3 py-2.5 text-xs", !props.expanded && "lg:hidden")}>
-        {TYPOLOGIES.filter((t) => metrics.byTypology[t].count > 0).map((t) => (
-          <li key={t} className="flex items-center gap-2">
-            <Swatch typology={t} />
-            <span className="font-medium">{t}</span>
-            <span className="ml-auto pl-3 text-ink-muted tabular-nums">{metrics.byTypology[t].count}</span>
-          </li>
-        ))}
-        {hasResidual && (
-          <li className="flex items-center gap-2 text-ink-soft">
-            <span className="size-2.5 rounded-[3px]" style={{ background: COMMON_COLOR }} aria-hidden />
-            Communs
-          </li>
-        )}
-      </ul>
+      <Brief {...props} hasCommons={hasResidual && activeFloor !== null} />
 
       <FloorPicker
         floorCount={layout.floorCount}
@@ -158,9 +148,10 @@ export function ViewerPanel(props: ViewerPanelProps) {
 
       {webgl && (
         <div className="pointer-events-none absolute inset-x-3 bottom-3 z-30 flex items-end justify-between gap-3">
-          <p className="hidden max-w-md text-xs text-ink-muted sm:block">
+          <p className="hidden max-w-xl rounded-md bg-surface/70 px-2 py-1 text-xs text-ink-soft sm:block">
+            {props.onEnterUnit && !selected && !envelope && "Cliquez sur un logement pour y entrer. "}
             {envelope && `${envelope.hasHeight ? "En vert, le gabarit permis par vos règles" : "En vert, la zone constructible : aucune règle de hauteur n'est renseignée"}. Ce n'est pas un droit à construire. `}
-            {shownSite ? "Maquette indicative. Places et voies posées par l'application, arbres et voitures décoratifs." : "Maquette indicative, générée à partir du programme."}
+            {shownSite ? "Maquette indicative : places, voies, arbres et voitures sont posés par l'application." : "Maquette indicative, générée à partir du programme."}
             {closed > 0 && ` ${closed === 1 ? "Un logement redessiné reste fermé ici : ouvrez-le" : `${closed} logements redessinés restent fermés ici : ouvrez-les`} pour les vraies dimensions.`}
           </p>
           <div role="group" aria-label="Commandes de la maquette" className={clsx(floating, "pointer-events-auto ml-auto flex p-1")}>
@@ -297,14 +288,49 @@ function FloorPicker({
   );
 }
 
+/** L'essentiel du programme affiché, posé sur la maquette. Les couleurs y servent de légende. */
+function Brief({ metrics, points, hasCommons, expanded, onShowDetails }: Pick<ViewerPanelProps, "metrics" | "points" | "expanded" | "onShowDetails"> & { hasCommons: boolean }) {
+  return (
+    <section
+      aria-label="En bref"
+      className={clsx(floating, "absolute top-3 left-3 z-30 max-w-52 px-3 py-2.5 sm:w-52 sm:px-4 sm:py-3.5", !onShowDetails && !expanded && "lg:hidden")}
+    >
+      <p className="leading-none">
+        <span className="font-display text-2xl font-semibold tabular-nums sm:text-3xl">{formatNumber(metrics.totalUnits)}</span>{" "}
+        <span className="text-sm font-medium">{metrics.totalUnits > 1 ? "logements" : "logement"}</span>
+      </p>
+      <p className="mt-1.5 text-sm text-ink-soft tabular-nums max-sm:hidden">
+        {formatRoundArea(metrics.habitableArea)} habitables, {floorLabel(metrics.floorCount - 1)}
+      </p>
+      <TypologyCounts metrics={metrics} className="mt-2.5 sm:mt-3">
+        {hasCommons && (
+          <li className="flex items-center gap-1.5 text-ink-soft">
+            <span className="size-2.5 rounded-[3px]" style={{ background: COMMON_COLOR }} aria-hidden />
+            Communs
+          </li>
+        )}
+      </TypologyCounts>
+      {points > 0 && !expanded && (
+        <p className="mt-3 flex items-center gap-1.5 text-sm font-medium max-lg:hidden">
+          <TriangleAlert className="size-4 shrink-0 text-[#b7791f]" aria-hidden />
+          {plural(points, "point")} à vérifier
+        </p>
+      )}
+      {onShowDetails && !expanded && (
+        <button
+          type="button"
+          onClick={onShowDetails}
+          className="-mx-4 mt-3.5 -mb-3.5 flex w-[calc(100%+2rem)] items-center gap-2 rounded-b-xl border-t border-line px-4 py-2.5 text-left text-sm font-semibold text-navy transition-colors hover:bg-tint max-lg:hidden"
+        >
+          Voir le détail
+          <ChevronRight className="ml-auto size-4 text-ink-muted" aria-hidden />
+        </button>
+      )}
+    </section>
+  );
+}
+
 function UnitCard({ unit, sunHours, onEnter, onClose }: { unit: PlacedUnit; sunHours: number | null; onEnter: ViewerPanelProps["onEnterUnit"]; onClose: () => void }) {
-  const rows = [
-    ["Surface habitable", formatArea(unit.area)],
-    ["Niveau", floorLabel(unit.floor)],
-    ["Cage", unit.cage],
-    ["Façade", unit.side === "front" ? "Avant" : "Arrière"],
-    ...(sunHours === null ? [] : [["Soleil le 21 décembre", `${formatNumber(Math.round(sunHours * 10) / 10)} h`]]),
-  ];
   return (
     <section
       aria-label={`Logement ${unit.label}`}
@@ -319,16 +345,12 @@ function UnitCard({ unit, sunHours, onEnter, onClose }: { unit: PlacedUnit; sunH
           <X className="size-4" aria-hidden />
         </button>
       </div>
-      <dl className="mt-3 space-y-1.5 text-sm">
-        {rows.map(([label, value]) => (
-          <div key={label} className="flex justify-between gap-4">
-            <dt className="text-ink-soft">{label}</dt>
-            <dd className="font-medium tabular-nums">{value}</dd>
-          </div>
-        ))}
-      </dl>
+      <p className="mt-1 text-sm text-ink-soft tabular-nums">
+        {formatArea(unit.area)}, {floorLabel(unit.floor)}, façade {unit.side === "front" ? "avant" : "arrière"}
+      </p>
+      {sunHours !== null && <p className="mt-0.5 text-sm text-ink-soft tabular-nums">{formatNumber(Math.round(sunHours * 10) / 10)} h de soleil le 21 décembre</p>}
       {onEnter && (
-        <Button className="mt-4 w-full" onClick={() => onEnter(unit.unitId)}>
+        <Button className="mt-3.5 w-full" onClick={() => onEnter(unit.unitId)}>
           <DoorOpen className="size-4" aria-hidden />
           Entrer dans le logement
         </Button>

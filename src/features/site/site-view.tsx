@@ -12,11 +12,12 @@ import { layoutBuilding } from "@/domain/building";
 import { envelopeOf, workingAssumptions } from "@/domain/changes";
 import { TOPICS, requirementsOn, type Topic } from "@/domain/land";
 import { formatNumber, plural } from "@/domain/program";
-import { describeExpected, measureProgram, requirementLabel, type Requirement } from "@/domain/requirements";
+import { measureProgram, type Requirement } from "@/domain/requirements";
 import { SITE_LIMITS, assumedOutline, newSite, rectangle, siteArea, type Site } from "@/domain/site";
 import type { Documents } from "../documents/use-documents";
 import { ParcelPicker, type PickedLand } from "../land/parcel-picker";
 import { RegulationView } from "../land/regulation-view";
+import { AssumptionsNote } from "../requirements/assumptions-note";
 import { ConstraintsTab } from "./constraints-tab";
 import { LayoutTab } from "./layout-tab";
 import { PlotTab } from "./plot-tab";
@@ -318,19 +319,13 @@ function StudyBox({ ground, overflows, freeScenarios, busy, onStudy, onOpenRules
     <section aria-label="Étude de faisabilité" className="shrink-0 border-t border-line px-5 py-4">
       <h3 className="font-semibold">Que peut-on construire ici ?</h3>
       {overflows && <p className="mt-1 text-xs text-ink-soft">Le bâtiment actuel dépasse du terrain : l&apos;étude cherche ce qui y tient.</p>}
-      {missing.length > 0 && (
-        <div className="mt-2 text-xs leading-relaxed text-ink-soft">
-          <label className="flex items-start gap-2">
-            <input type="checkbox" checked={assumes} onChange={(event) => setAssumes(event.target.checked)} className="mt-0.5 size-4 shrink-0 accent-navy" />
-            <span>
-              <span className="font-medium text-ink">Hypothèses de travail pour les règles manquantes</span> : {missing.map((r) => `${requirementLabel(r).toLocaleLowerCase("fr")} ${describeExpected(r)}`).join(", ")}. Elles ne viennent pas du PLU.
-            </span>
-          </label>
-          <button type="button" onClick={onOpenRules} className="mt-1 ml-6 font-semibold text-navy underline-offset-4 hover:underline">
+      <div className="mt-1.5">
+        <AssumptionsNote missing={missing} checked={assumes} onChange={setAssumes}>
+          <button type="button" onClick={onOpenRules} className="font-semibold text-navy underline-offset-4 hover:underline">
             Saisir les vraies règles
           </button>
-        </div>
-      )}
+        </AssumptionsNote>
+      </div>
       <div className="mt-3 flex gap-2">
         <label>
           <span className="sr-only">Nombre d&apos;implantations</span>

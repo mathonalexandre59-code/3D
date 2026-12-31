@@ -191,45 +191,24 @@ function Analysis({
         .
       </p>
 
-      <Disclosure flush startsOpen title="Votre programme face à la commune">
-        <div className="grid gap-x-10 gap-y-8 @2xl:grid-cols-2">
-          <div>
-            <h4 className="mb-2 text-sm font-semibold">Types de logements</h4>
-            {social ? (
-              <ShareBars
-                caption="Part de chaque type de logement"
-                series={[{ id: "program", label: "Votre programme" }, { id: "commune", label: "Parc social de la commune" }]}
-                rows={compareMix(social, metrics).map((r) => ({
-                  label: r.typology === "T5" ? "T5 et plus" : r.typology,
-                  hint: `${r.typology} : ${plural(metrics.byTypology[r.typology].count, "logement")} dans le programme, ${formatNumber(social.rooms[r.typology])} dans le parc social`,
-                  values: [r.program, r.social],
-                }))}
-              />
-            ) : (
-              <Missing>{MISSING_SOCIAL}</Missing>
-            )}
-            <Source id="social" />
-          </div>
-          <div>
-            <h4 className="mb-2 text-sm font-semibold">Taille des ménages</h4>
-            {households ? (
-              <ShareBars
-                caption="Part des ménages selon leur taille"
-                series={[{ id: "commune", label: "Commune" }, { id: "france", label: "France" }]}
-                rows={HOUSEHOLD_ROWS.map(({ label, from, to }) => ({
-                  label,
-                  values: [shareOfSizes(households, from, to), shareOfSizes(france.households, from, to)],
-                }))}
-              />
-            ) : (
-              <Missing>{MISSING_HOUSEHOLDS}</Missing>
-            )}
-            <Source id="households" />
-          </div>
-        </div>
-        <div className="mt-5 rounded-xl bg-canvas px-4 py-3.5">
-          <p className="text-sm leading-relaxed text-ink-soft">{GAP_CAUTION}</p>
-          <div className="mt-3 flex flex-wrap gap-2">
+      <Disclosure flush startsOpen title="Vos types de logements, face au parc social">
+        <div className="max-w-2xl">
+          {social ? (
+            <ShareBars
+              caption="Part de chaque type de logement"
+              series={[{ id: "program", label: "Votre programme" }, { id: "commune", label: "Parc social de la commune" }]}
+              rows={compareMix(social, metrics).map((r) => ({
+                label: r.typology === "T5" ? "T5 et plus" : r.typology,
+                hint: `${r.typology} : ${plural(metrics.byTypology[r.typology].count, "logement")} dans le programme, ${formatNumber(social.rooms[r.typology])} dans le parc social`,
+                values: [r.program, r.social],
+              }))}
+            />
+          ) : (
+            <Missing>{MISSING_SOCIAL}</Missing>
+          )}
+          <p className="mt-3 text-xs leading-relaxed text-ink-muted">{GAP_CAUTION}</p>
+          <Source id="social" />
+          <div className="mt-4 flex flex-wrap gap-2">
             <Ask text="Quel programme construire ici ?" busy={busy} onAsk={onAsk} />
             {typology && <Ask text={`Propose trois variantes avec plus de ${typology}`} busy={busy} onAsk={onAsk} />}
           </div>
@@ -318,6 +297,23 @@ function Analysis({
           <Source id="social" />
       </Disclosure>
 
+      <Disclosure flush title="Taille des ménages">
+        <div className="max-w-2xl">
+          {households ? (
+            <ShareBars
+              caption="Part des ménages selon leur taille"
+              series={[{ id: "commune", label: "Commune" }, { id: "france", label: "France" }]}
+              rows={HOUSEHOLD_ROWS.map(({ label, from, to }) => ({
+                label,
+                values: [shareOfSizes(households, from, to), shareOfSizes(france.households, from, to)],
+              }))}
+            />
+          ) : (
+            <Missing>{MISSING_HOUSEHOLDS}</Missing>
+          )}
+          <Source id="households" />
+        </div>
+      </Disclosure>
       <Disclosure flush title="Ce que ces données ne disent pas">
         <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-ink-soft marker:text-line-strong">
           {MARKET_LIMITS.map((limit) => (

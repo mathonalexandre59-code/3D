@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { pdfFile } from "../files";
-import { DEMO_REQUEST, choose, expectMix, goTo, nextStep, openPlans, planView, plansList, screen, send, startProject, uploadPlans, waitForPlan, waitForSave } from "./assistant";
+import { DEMO_REQUEST, choose, compareAll, expectMix, goTo, nextStep, openPlans, planView, plansList, scenarioCards, screen, send, startProject, unfold, uploadPlans, waitForPlan, waitForSave } from "./assistant";
 
 const password = "un-mot-de-passe-de-test";
 
@@ -161,10 +161,11 @@ test("créer des scénarios et choisir le principal, dans la base réelle", asyn
   const comparison = screen(page, "Scénarios");
   await expect(comparison.getByRole("button", { name: /^Ouvrir / })).toHaveCount(3);
   await choose(page, "Scénario D", "Définir comme principal");
+  await compareAll(page);
   await expect(comparison).toContainText("Écarts calculés par rapport à « Scénario D »");
   await choose(page, "Scénario C", "Supprimer");
   await comparison.getByRole("button", { name: "Supprimer", exact: true }).click();
-  await expect(comparison.getByRole("columnheader")).toHaveCount(3);
+  await expect(scenarioCards(page)).toHaveCount(3);
   await comparison.getByRole("button", { name: "Ouvrir Scénario B" }).click();
   await send(page, "Ajoute 3 T4");
   await page.getByRole("button", { name: "Accepter" }).click();
@@ -246,11 +247,11 @@ test("étudier un terrain, garder ses scénarios et ses consignes dans la base r
   await page.getByLabel("Ville").fill("Lille");
   await page.getByRole("option", { name: /^Lille/ }).first().click();
   await nextStep(page);
+  await unfold(page, /^Je connais seulement sa surface/);
   await page.getByLabel("Surface (m²)").fill("2 500");
   await nextStep(page);
   await page.getByRole("button", { name: "Étudier le terrain et créer le projet" }).click();
-  const comparison = screen(page, "Scénarios");
-  await expect(comparison.getByRole("columnheader", { name: /^Scénario/ })).toHaveCount(3);
+  await expect(scenarioCards(page)).toHaveCount(3);
 
   await send(page, "La hauteur maximale est de 13 m");
   await page.getByRole("log").getByRole("button", { name: "Accepter" }).click();

@@ -4,7 +4,7 @@ import { Menu, MenuItem, MenuLine } from "@/components/ui/menu";
 import { describeMix } from "@/domain/assistant";
 import { MAX_SCENARIOS, type Scenario } from "@/domain/projects";
 
-/** Dans l'en-tête : le scénario affiché, et la liste pour en changer. */
+/** Dans l'en-tête : le scénario affiché, et la liste pour en changer. Avec un seul scénario, il n'y a rien à choisir. */
 export function ScenarioMenu({
   scenarios,
   active,
@@ -21,21 +21,26 @@ export function ScenarioMenu({
   onCompare: () => void;
 }) {
   const isFull = scenarios.length >= MAX_SCENARIOS;
+  // Le numéro de version se lit dans l'historique : ici, il ne sert qu'aux lecteurs d'écran.
+  const version = <span className="sr-only">Version {active.revision.number}</span>;
+  if (scenarios.length === 1) {
+    return (
+      <p className="sr-only">
+        {active.name}
+        {version}
+      </p>
+    );
+  }
   return (
     <Menu
       label="Scénarios du projet"
       title="Changer de scénario"
-      triggerClassName="flex max-w-36 items-center gap-1.5 rounded-lg px-2.5 py-1 text-left transition-colors hover:bg-canvas sm:max-w-56"
+      triggerClassName="flex max-w-36 items-center gap-1.5 rounded-lg bg-canvas px-2.5 py-1.5 text-left transition-colors hover:bg-tint sm:max-w-56"
       className="top-full right-0 mt-1.5 w-[min(20rem,calc(100vw-1rem))] max-sm:fixed max-sm:top-14 max-sm:right-2 sm:right-auto sm:left-0"
       trigger={(open) => (
         <>
-          <span className="min-w-0">
-            <span className="block truncate text-sm leading-tight font-semibold">{active.name}</span>
-            <span className="block truncate text-xs text-ink-muted">
-              Version {active.revision.number}
-              {active.isMain && scenarios.length > 1 && <span className="hidden sm:inline"> · Principal</span>}
-            </span>
-          </span>
+          <span className="truncate text-sm font-semibold">{active.name}</span>
+          {version}
           <ChevronDown className={clsx("size-4 shrink-0 text-ink-muted transition-transform", open && "rotate-180")} aria-hidden />
         </>
       )}
@@ -68,17 +73,15 @@ export function ScenarioMenu({
             ))}
           </ul>
           <MenuLine />
-          {scenarios.length > 1 && (
-            <MenuItem
-              icon={Columns3}
-              onClick={() => {
-                close();
-                onCompare();
-              }}
-            >
-              Comparer les scénarios
-            </MenuItem>
-          )}
+          <MenuItem
+            icon={Columns3}
+            onClick={() => {
+              close();
+              onCompare();
+            }}
+          >
+            Comparer les scénarios
+          </MenuItem>
           <MenuItem
             icon={Plus}
             disabled={busy || isFull}

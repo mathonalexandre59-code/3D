@@ -2,18 +2,16 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { COMMUNE_CODE, searchCommunes, type Commune, type MarketProfile } from "@/domain/market";
+import { COMMUNE_CODE, type Commune, type MarketProfile } from "@/domain/market";
 import { requireSession } from "../auth/session";
 import { projectRepository } from "../projects";
-import { loadCommunes, loadMarketProfile } from "./files";
+import { loadMarketProfile, searchTowns } from "./files";
 
 /** Les communes dont le nom ou le code postal ressemble au texte. `null` si la recherche a échoué. */
 export async function findCommunes(query: string): Promise<Commune[] | null> {
   await requireSession();
-  const parsed = z.string().max(120).safeParse(query);
-  if (!parsed.success) return [];
   try {
-    return searchCommunes([...(await loadCommunes()).values()], parsed.data);
+    return await searchTowns(query);
   } catch (error) {
     console.error("[marché] recherche impossible :", error);
     return null;

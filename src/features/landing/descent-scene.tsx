@@ -64,7 +64,7 @@ function shotsOf(layout: BuildingLayout, unit: PlacedUnit, street: number, aspec
 /** Suit le défilement : caméra, étages qui se posent, toit qui se soulève, échelle graphique. */
 function Director({ shots, scrollRef, still, floorsRef, lidRef, openedRef, ruleRef, wide }: {
   shots: Shot[];
-  /** L'avancement demandé par le défilement, de 0 (terrain) à 3 (logement). */
+  /** L'avancement demandé par le défilement : de -1 (terrain nu) à 0 (vu d'en haut), puis jusqu'à 3 (logement). */
   scrollRef: RefObject<{ progress: number; changed: () => void }>;
   still: boolean;
   floorsRef: RefObject<(Group | null)[]>;
@@ -94,7 +94,7 @@ function Director({ shots, scrollRef, still, floorsRef, lidRef, openedRef, ruleR
   }, [get, size, wide, invalidate, shots]);
 
   useFrame(({ camera, gl }, delta) => {
-    const wanted = still ? Math.round(scrollRef.current.progress) : scrollRef.current.progress;
+    const wanted = still ? Math.max(0, Math.round(scrollRef.current.progress)) : scrollRef.current.progress;
     const from = now.current ?? wanted;
     const next = still || Math.abs(wanted - from) < 0.0008 ? wanted : from + (wanted - from) * Math.min(1, Math.min(delta, 0.05) * 9);
     now.current = next;
@@ -102,7 +102,7 @@ function Director({ shots, scrollRef, still, floorsRef, lidRef, openedRef, ruleR
     // Les étages bougent : leurs ombres aussi.
     if (next !== from && next < 2.05) gl.shadowMap.needsUpdate = true;
 
-    const index = Math.min(shots.length - 2, Math.floor(next));
+    const index = Math.min(shots.length - 2, Math.max(0, Math.floor(next)));
     const t = during(next - index, 0.12, 0.88);
     const [a, b] = [shots[index], shots[index + 1]];
     const direction = a.direction.clone().lerp(b.direction, t).normalize();
@@ -114,7 +114,7 @@ function Director({ shots, scrollRef, still, floorsRef, lidRef, openedRef, ruleR
 
     floorsRef.current.forEach((group, floor) => {
       if (!group) return;
-      const landed = during(next, 0.2 + floor * 0.11, 0.55 + floor * 0.11);
+      const landed = during(next, -0.72 + floor * 0.09, -0.42 + floor * 0.09);
       group.position.y = (1 - landed) * DROP;
       group.visible = landed > 0;
     });

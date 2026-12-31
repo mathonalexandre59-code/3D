@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type KeyboardEvent } from "react";
 import { TextInput } from "@/components/ui/field";
 import type { Commune } from "@/domain/market";
 import { findCommunes } from "@/server/market/actions";
@@ -17,6 +17,7 @@ export function CommuneField({
   onType,
   onSelect,
   searchFirst = false,
+  search: find = findCommunes,
   disabled = false,
   ...props
 }: {
@@ -26,7 +27,10 @@ export function CommuneField({
   onSelect: (commune: Commune) => void;
   /** Cherche dès l'affichage avec le texte présent, et dit quand rien ne correspond. */
   searchFirst?: boolean;
+  /** Où chercher : la page de présentation est ouverte sans compte. */
+  search?: (query: string) => Promise<Commune[] | null>;
   disabled?: boolean;
+  placeholder?: string;
   "aria-invalid"?: boolean;
   "aria-describedby"?: string;
 }) {
@@ -41,7 +45,7 @@ export function CommuneField({
 
   const search = async (text: string) => {
     wanted.current = text;
-    const found = text.trim().length < 2 ? [] : await findCommunes(text).catch(() => null);
+    const found = text.trim().length < 2 ? [] : await find(text).catch(() => null);
     if (wanted.current !== text) return;
     setResults(found ?? []);
     setActive(-1);
@@ -54,8 +58,9 @@ export function CommuneField({
     );
   };
   const first = useRef(searchFirst ? value : null);
+  const searchNow = useEffectEvent((text: string) => search(text).then(() => setOpen(true)));
   useEffect(() => {
-    if (first.current) void search(first.current).then(() => setOpen(true));
+    if (first.current) void searchNow(first.current);
     first.current = null;
     return () => clearTimeout(timer.current);
   }, []);

@@ -21,16 +21,19 @@ export const pill = (tone: "navy" | "white" | "line" | "ghost", large = false) =
 
 export function EntranceLinks({ entrance, large = false }: { entrance: Entrance; large?: boolean }) {
   const { main, second } = WAYS_IN[entrance];
+  const other = second && (
+    <Link href={second.href} className={pill(large ? "line" : "ghost", large)}>
+      {second.label}
+    </Link>
+  );
+  // Dans la page, l'action principale vient en premier ; dans l'en-tête, elle ferme la ligne.
   return (
     <>
-      {second && (
-        <Link href={second.href} className={pill(large ? "line" : "ghost", large)}>
-          {second.label}
-        </Link>
-      )}
+      {!large && other}
       <Link href={main.href} className={pill("navy", large)}>
         {main.label}
       </Link>
+      {large && other}
     </>
   );
 }

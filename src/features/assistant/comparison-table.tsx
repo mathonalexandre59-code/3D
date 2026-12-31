@@ -3,8 +3,7 @@ import { Swatch } from "@/components/charts/swatch";
 import { COMPARED_FORMATS, type ComparisonRow } from "@/domain/changes";
 import { TYPOLOGIES } from "@/domain/program";
 
-/** Une valeur comparée, telle qu'elle s'écrit ; un tiret quand elle n'existe pas. */
-export const show = (row: ComparisonRow, value: number | null) => (value === null ? "–" : COMPARED_FORMATS[row.unit](value));
+const show = (row: ComparisonRow, value: number | null) => (value === null ? "–" : COMPARED_FORMATS[row.unit](value));
 
 /** Tableau « avant → après », limité aux données qui changent. */
 export function ComparisonRows({

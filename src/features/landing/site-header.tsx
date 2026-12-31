@@ -6,9 +6,9 @@ import type { Entrance } from "@/server/auth/session";
 import { EntranceLinks } from "./entrance-links";
 
 const SECTIONS = [
+  { href: "#benefices", label: "Bénéfices" },
   { href: "#plans", label: "Plans" },
-  { href: "#projet", label: "Du terrain au logement" },
-  { href: "#limites", label: "Ce que l'IA ne fait pas" },
+  { href: "#commune", label: "Votre commune" },
   { href: "#questions", label: "Questions" },
 ];
 
@@ -32,7 +32,7 @@ export function SiteHeader({ entrance }: { entrance: Entrance }) {
             <Logo compact />
           </span>
         </a>
-        <nav aria-label="Sections de la page" className="mx-auto max-lg:hidden">
+        <nav aria-label="Sections de la page" className="ml-auto max-lg:hidden">
           <ul className="flex gap-7 text-sm font-medium text-navy-deep">
             {SECTIONS.map(({ href, label }) => (
               <li key={href}>
@@ -43,7 +43,7 @@ export function SiteHeader({ entrance }: { entrance: Entrance }) {
             ))}
           </ul>
         </nav>
-        <div className="flex items-center gap-1.5 max-lg:ml-auto">
+        <div className="flex items-center gap-1.5 max-lg:ml-auto lg:ml-4">
           <EntranceLinks entrance={entrance} />
         </div>
       </div>

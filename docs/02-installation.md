@@ -18,7 +18,7 @@ Les libellés des boutons peuvent changer légèrement : cherchez l'équivalent 
 4. Ne changez aucun réglage. Cliquez sur **Deploy**.
 5. Une fois le déploiement terminé, cliquez sur l'image de l'application pour l'ouvrir.
 
-Vous devez voir la page de présentation, « Parlez à vos plans. ». Cliquez sur **Ouvrir l'application**, en haut à droite :
+Vous devez voir la page de présentation, « Votre prochaine opération, testée en une réunion. ». Cliquez sur **Ouvrir l'application**, en haut à droite :
 la Résidence Horizon s'affiche avec le message « Mode démonstration ». Rien n'est enregistré à ce stade : c'est normal.
 Si Supabase est déjà relié, le bouton s'appelle **Se connecter** et mène à la page **Connexion**.
 

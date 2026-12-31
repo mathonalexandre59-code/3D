@@ -7,9 +7,10 @@ import { french } from "@/components/ui/french";
 import { ProsAndCons } from "@/components/ui/pros-and-cons";
 import type { Variant } from "@/domain/design";
 import { roomsOf, type Interior, type Shell } from "@/domain/interior";
-import { formatArea } from "@/domain/program";
+import { formatArea, plural } from "@/domain/program";
 import { Composer, Suggestions } from "./chat";
 import type { InsideAnswer } from "./engine";
+import { pill } from "./entrance-links";
 import { INSIDE_PHRASES, type InsidePhrase } from "./phrases";
 import { SAMPLE, SAMPLE_UNIT } from "./sample";
 import { useInView } from "./scene";
@@ -80,40 +81,17 @@ export function Atelier() {
 
   const listed = INSIDE_PHRASES.some((p) => p.said === turn?.said);
   return (
-    <section id="plans" aria-labelledby="plans-titre" className="bg-white px-(--lp-gutter) py-[clamp(4.5rem,10vw,9rem)]">
-      <h2 id="plans-titre" className="lp-title text-navy-deep">
-        Écrivez ce qui vous gêne. <span className="lg:block">Le plan se redessine.</span>
-      </h2>
-      <div className="mt-[clamp(2rem,4vw,4rem)] grid items-start gap-x-[clamp(2rem,5vw,6rem)] gap-y-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.12fr)]">
-        <div className="order-2 lg:order-1">
-          <p className="lp-lead max-w-[46ch] text-ink-soft">
-            Changez de type, déplacez une cloison, choisissez entre plusieurs plans : chaque avantage et chaque inconvénient est mesuré sur le dessin. Choisissez une phrase, ou écrivez la vôtre.
+    <section id="plans" aria-labelledby="plans-titre" className="bg-white px-(--lp-gutter) py-(--lp-space)">
+      <div className="grid items-start gap-x-[clamp(2rem,6vw,7rem)] gap-y-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:grid-rows-[auto_1fr]">
+        <div className="lg:col-start-1">
+          <h2 id="plans-titre" className="lp-title text-navy-deep">
+            Un autre plan&nbsp;? Demandez-le.
+          </h2>
+          <p className="lp-lead mt-6 max-w-[40ch] text-ink-soft">
+            En neuf comme en réhabilitation, écrivez ce qu&apos;il vous faut. Le plan se redessine, avantages et inconvénients mesurés.
           </p>
-          <ul className="mt-8 border-t border-navy-deep/15" aria-live="polite">
-            {INSIDE_PHRASES.map((phrase) => {
-              const active = turn?.said === phrase.said;
-              return (
-                <li key={phrase.said} className="border-b border-navy-deep/15">
-                  <button type="button" aria-expanded={active} onClick={() => pick(phrase)} className={clsx("lp-phrase", active && "text-[#1d5bbf]")}>
-                    {french(phrase.said)}
-                  </button>
-                  {active && <InsideReply turn={turn} onChoose={(i) => choose(i)} onPick={say} />}
-                </li>
-              );
-            })}
-          </ul>
-          {turn && !listed && (
-            <div className="border-b border-navy-deep/15" aria-live="polite">
-              <p className="lp-phrase text-[#1d5bbf]">{french(turn.said)}</p>
-              <InsideReply turn={turn} onChoose={(i) => choose(i)} onPick={say} />
-            </div>
-          )}
-          <div className="mt-5">
-            <Composer id="demande-plan" label="Écrivez une modification du logement" value={draft} placeholder="Peins la chambre en bleu…" onChange={setDraft} onSend={() => say(draft.trim())} />
-          </div>
         </div>
-
-        <div ref={stage} className="order-1 lg:sticky lg:top-20 lg:order-2">
+        <div ref={stage} className="lg:sticky lg:top-20 lg:col-start-2 lg:row-span-2 lg:row-start-1">
           <UnitStage
             shell={sheet.shell}
             plan={sheet.plan}
@@ -146,10 +124,34 @@ export function Atelier() {
                 </SmallButton>
               </span>
             )}
-            <VisitButton program={SAMPLE} unitId={SAMPLE_UNIT.shell.unitId} shell={sheet.shell} plan={sheet.plan} rooms={rooms} className="inline-flex h-11 items-center gap-2 rounded-full bg-navy-deep px-5 text-sm font-semibold text-white transition-colors hover:bg-[#1d5bbf]">
+            <VisitButton program={SAMPLE} unitId={SAMPLE_UNIT.shell.unitId} shell={sheet.shell} plan={sheet.plan} rooms={rooms} className={pill("navy")}>
               <Footprints className="size-4" aria-hidden />
               Visiter ce logement
             </VisitButton>
+          </div>
+        </div>
+        <div className="lg:col-start-1">
+          <ul className="border-t border-navy-deep/15" aria-live="polite">
+            {INSIDE_PHRASES.map((phrase) => {
+              const active = turn?.said === phrase.said;
+              return (
+                <li key={phrase.said} className="border-b border-navy-deep/15">
+                  <button type="button" aria-expanded={active} onClick={() => pick(phrase)} className={clsx("lp-phrase", active && "text-[#1d5bbf]")}>
+                    {french(phrase.said)}
+                  </button>
+                  {active && <InsideReply turn={turn} onChoose={(i) => choose(i)} onPick={say} />}
+                </li>
+              );
+            })}
+          </ul>
+          {turn && !listed && (
+            <div className="border-b border-navy-deep/15" aria-live="polite">
+              <p className="lp-phrase text-[#1d5bbf]">{french(turn.said)}</p>
+              <InsideReply turn={turn} onChoose={(i) => choose(i)} onPick={say} />
+            </div>
+          )}
+          <div className="mt-5">
+            <Composer id="demande-plan" label="Écrivez une modification du logement" value={draft} placeholder="Ferme la cuisine…" onChange={setDraft} onSend={() => say(draft.trim())} />
           </div>
         </div>
       </div>
@@ -172,12 +174,26 @@ function SmallButton({ icon: Icon, onClick, children }: { icon: typeof Undo2; on
   );
 }
 
+/** Combien d'avantages, et combien d'inconvénients, sont écrits en entier. */
+const SHOWN = 2;
+
+/** L'essentiel d'une variante. Ce qui n'est pas écrit est compté : rien n'est passé sous silence. */
+function Measured({ pros, cons }: Pick<Variant, "pros" | "cons">) {
+  const hidden = Math.max(0, pros.length - SHOWN) + Math.max(0, cons.length - SHOWN);
+  return (
+    <div className="[&_li]:text-sm">
+      <ProsAndCons pros={pros.slice(0, SHOWN)} cons={cons.slice(0, SHOWN)} />
+      {hidden > 0 && <span className="mt-1.5 block text-[13px] text-ink-muted">et {plural(hidden, "autre point mesuré", "autres points mesurés")} dans l&apos;application</span>}
+    </div>
+  );
+}
+
 function InsideReply({ turn: { steps, answer, chosen }, onChoose, onPick }: { turn: Turn; onChoose: (index: number) => void; onPick: (text: string) => void }) {
   return (
     <div className="lp-rise pb-6">
       {steps && (
         <>
-          <p className="text-[15px] text-ink-soft">L&apos;IA traduit cette phrase en consignes simples, et le moteur les exécute :</p>
+          <p className="text-[15px] text-ink-soft">L&apos;IA traduit la phrase, le moteur dessine :</p>
           <ol className="mt-2.5 space-y-1.5">
             {steps.map((step, i) => (
               <li key={step} className="lp-rise w-fit rounded-lg bg-tint px-3 py-1.5 text-[15px] font-medium text-navy" style={{ animationDelay: `${180 + i * 160}ms` }}>
@@ -185,7 +201,7 @@ function InsideReply({ turn: { steps, answer, chosen }, onChoose, onPick }: { tu
               </li>
             ))}
           </ol>
-          <p className="mt-3 text-xs text-ink-muted">Traduction préparée d&apos;avance : cette page n&apos;appelle pas l&apos;IA. L&apos;application, si.</p>
+          <p className="mt-3 text-xs text-ink-muted">Traduction préparée d&apos;avance pour cette page. Un repère, pas un contrôle d&apos;accessibilité.</p>
         </>
       )}
       {!steps && answer.kind !== "variants" && <p className="max-w-[52ch] text-[15px] leading-relaxed whitespace-pre-line text-ink-soft">{french(answer.text)}</p>}
@@ -195,18 +211,17 @@ function InsideReply({ turn: { steps, answer, chosen }, onChoose, onPick }: { tu
         </div>
       )}
       {answer.kind === "variants" && (
-        <ul className="grid gap-2">
+        <ul className="-mx-4 grid gap-1">
           {answer.variants.map((variant, i) => (
             <li key={variant.id}>
               <button
                 type="button"
                 aria-pressed={i === chosen}
                 onClick={() => onChoose(i)}
-                className="block w-full rounded-xl bg-canvas px-4 py-3 text-left transition-colors hover:bg-tint aria-pressed:bg-tint aria-pressed:ring-2 aria-pressed:ring-[#1d5bbf]"
+                className="block w-full rounded-lg px-4 py-3 text-left transition-colors hover:bg-canvas aria-pressed:bg-tint"
               >
                 <span className="block font-semibold">{french(variant.title)}</span>
-                <span className="block text-sm text-ink-soft">{french(variant.summary)}</span>
-                {i === chosen && <ProsAndCons pros={variant.pros.slice(0, 3)} cons={variant.cons.slice(0, 3)} />}
+                {i === chosen && <Measured {...variant} />}
               </button>
             </li>
           ))}

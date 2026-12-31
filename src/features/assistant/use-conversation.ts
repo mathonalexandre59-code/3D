@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   exampleRequests,
+  exportRequested,
   interpretDecision,
   interpretLocally,
   isDecision,
@@ -15,6 +16,7 @@ import {
   replyToVariants,
   type DecisionEntry,
   type Entry,
+  type ExportRequest,
   type InteriorSteps,
   type Interpretation,
   type ProposalEntry,
@@ -69,6 +71,7 @@ export function useConversation({
   market,
   onMissingCommune,
   onInterior,
+  onExport,
   onFindLand,
   openUnit,
   onInteriorSteps,
@@ -90,6 +93,8 @@ export function useConversation({
   onMissingCommune: () => void;
   /** Traite une demande sur l'intérieur d'un logement. `null` si ce n'en est pas une. */
   onInterior: (text: string) => { text: string; suggestions: string[] } | null;
+  /** L'utilisateur veut un document à remettre à un client. Rend la réponse à écrire. */
+  onExport: (request: ExportRequest) => string;
   /** L'utilisateur donne l'adresse ou la référence de son terrain : la carte s'ouvre dessus. */
   onFindLand: (query: string) => void;
   /** Le logement ouvert, tel qu'on le décrit à l'IA. `null` si l'on regarde le bâtiment. */
@@ -184,6 +189,8 @@ export function useConversation({
     setError(null);
     const decision = interpretDecision(text);
     if (decision) return decide(decision);
+    const wanted = exportRequested(text);
+    if (wanted) return note(onExport(wanted));
     // L'intérieur des logements : les phrases simples se traitent dans le navigateur, sans IA.
     const interior = onInterior(text);
     if (interior) return note(interior.text, interior.suggestions);

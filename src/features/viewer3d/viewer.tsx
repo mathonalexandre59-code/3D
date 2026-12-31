@@ -14,64 +14,18 @@ import {
 } from "react";
 import type { PerspectiveCamera } from "three";
 import { TYPOLOGY_COLORS } from "@/components/typology-colors";
-import { GEOMETRY, cornersOnSite, toSite, type BuildingLayout } from "@/domain/building";
+import { toSite, type BuildingLayout } from "@/domain/building";
 import { formatArea } from "@/domain/program";
-import { BuildingModel, type BuildingModelProps } from "./building-model";
-import { SLAB, WALL_HEIGHT, fitFrame, floorBase } from "./geometry";
-import { LabelLayer, LabelProjector, type Label } from "./labels";
-import { mainStreet, siteEdges, type Site, type SiteMeasure } from "@/domain/site";
 import type { Envelope } from "@/domain/changes";
-import { EnvelopeVolume } from "./envelope-volume";
-import { ABOUT_WITH_NEIGHBOURS } from "./ground";
-import { SiteGround } from "./site-ground";
-import { Surroundings } from "./surroundings";
+import type { BuildingModelProps } from "./building-model";
+import { SLAB, WALL_HEIGHT, floorBase } from "./geometry";
+import { LabelLayer, LabelProjector, type Label } from "./labels";
+import { Scene, streetAngleOf, viewpointOf, type CameraView, type ShownSite, type SunDirection } from "./scene";
 import { pixelRatio } from "./use-webgl";
-
-/** Le terrain à dessiner sous les bâtiments, et ses mesures. */
-export interface ShownSite {
-  site: Site;
-  measure: SiteMeasure;
-}
-/** Vers le soleil (vecteur de longueur 1), ou la nuit. */
-export type SunDirection = [number, number, number] | "night";
-
-export type CameraView = "perspective" | "facade" | "top";
 
 export interface ViewerHandle {
   show: (view: CameraView) => void;
   zoom: (direction: "in" | "out") => void;
-}
-
-/** Direction depuis laquelle on regarde le bâtiment (vecteurs de longueur 1). */
-const DIRECTIONS: Record<CameraView, [number, number, number]> = {
-  perspective: normalize([1.12, 0.52, 1]),
-  facade: normalize([0, 0.06, 1]),
-  top: normalize([0, 1, 0.02]),
-};
-
-/** Entouré de ses voisins, le projet se regarde de plus haut. */
-const OVER_NEIGHBOURS = normalize([0.8, 0.92, 1]);
-/** Plus plongeante, pour lire le plan de l'étage étudié. */
-const FLOOR_DIRECTION = normalize([0.5, 1.15, 1]);
-
-function normalize([x, y, z]: [number, number, number]): [number, number, number] {
-  const length = Math.hypot(x, y, z);
-  return [x / length, y / length, z / length];
-}
-
-/** Tourne une direction de regard pour faire face à un bâtiment. */
-function facing([x, y, z]: [number, number, number], angle: number): [number, number, number] {
-  const [cos, sin] = [Math.cos((angle * Math.PI) / 180), Math.sin((angle * Math.PI) / 180)];
-  return [x * cos - z * sin, y, x * sin + z * cos];
-}
-
-/** Ce que la caméra cadre : tout le terrain, ou seulement les bâtiments quand on étudie un étage. */
-function frameOf(layout: BuildingLayout, activeFloor: number | null) {
-  if (activeFloor === null) return { x: 0, z: 0, width: layout.size.width, depth: layout.size.depth };
-  const corners = layout.buildings.flatMap((b) => layout.cages.filter((c) => c.building === b.index).flatMap((c) => cornersOnSite(b, c.footprint)));
-  const [xs, zs] = [corners.map((c) => c.x), corners.map((c) => c.z)];
-  const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
-  return { x: (x0 + x1) / 2 - layout.center.x, z: (z0 + z1) / 2 - layout.center.z, width: x1 - x0, depth: z1 - z0 };
 }
 
 function CameraRig({
@@ -96,36 +50,24 @@ function CameraRig({
   const moved = useRef(false);
   const framedFloor = useRef(activeFloor);
   const { width, depth, height } = layout.size;
-  const frame = useMemo(() => frameOf(layout, activeFloor), [layout, activeFloor]);
-  const front = layout.buildings[0]?.angle ?? 0;
 
   const show = useCallback(
     (next: CameraView) => {
       view.current = next;
       moved.current = false;
-      const visibleHeight =
-        activeFloor === null ? height : (activeFloor + 1) * GEOMETRY.floorHeight;
-      const local = next !== "perspective" ? DIRECTIONS[next] : activeFloor !== null ? FLOOR_DIRECTION : hasNeighbours ? OVER_NEIGHBOURS : DIRECTIONS.perspective;
-      // Vu de dessus, le terrain reste dans le même sens que sur son plan.
-      const direction = next === "top" ? local : facing(local, next === "perspective" ? (streetAngle ?? front) : front);
-      const half: [number, number, number] = [frame.width / 2 + 4, visibleHeight / 2 + 1, frame.depth / 2 + 4];
-      const fit = fitFrame(half, direction, camera.fov, aspect);
-      const distance = fit.distance * 1.06;
-      const target = [frame.x + fit.offset[0], visibleHeight / 2 + fit.offset[1], frame.z + fit.offset[2]] as const;
+      const { position, target } = viewpointOf(layout, { view: next, activeFloor, streetAngle, hasNeighbours }, camera.fov, aspect);
       const smooth =
         !isFirst.current && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       isFirst.current = false;
       void controls.current?.setLookAt(
-        target[0] + direction[0] * distance,
-        target[1] + direction[1] * distance,
-        target[2] + direction[2] * distance,
+        ...position,
         ...target,
         smooth,
       );
       // Sans animation, rien d'autre ne demande une nouvelle image.
       invalidate();
     },
-    [activeFloor, front, hasNeighbours, streetAngle, aspect, camera, frame, height, invalidate],
+    [layout, activeFloor, hasNeighbours, streetAngle, aspect, camera, invalidate],
   );
 
   // Recadre au démarrage, quand l'étage étudié change, et quand le bâtiment ou l'écran change
@@ -217,9 +159,6 @@ function buildingLabels(
   return labels;
 }
 
-/** Sans heure choisie : une lumière d'atelier, douce et toujours du même côté. */
-const STUDIO: [number, number, number] = normalize([-0.55, 1.15, 0.9]);
-
 export default function Viewer({
   ref,
   onClearSelection,
@@ -233,21 +172,16 @@ export default function Viewer({
   ref?: Ref<ViewerHandle>; onClearSelection: () => void; shownSite: ShownSite | null; sun: SunDirection | null }) {
   const { layout, activeFloor, highlightedUnitIds } = model;
   const isOpen = model.interiors !== null;
-  const { width, depth, height } = layout.size;
   const hasNeighbours = shownSite?.site.land != null;
-  const reach = Math.hypot(width, depth, height) / 2 + (hasNeighbours ? ABOUT_WITH_NEIGHBOURS : 14);
   const [hoveredUnitId, setHoveredUnitId] = useState<string | null>(null);
   const labelElements = useRef(new Map<string, HTMLElement>());
   // Le logement sélectionné a déjà sa fiche : pas de bulle en double.
   const bubbleUnitId = hoveredUnitId === model.selectedUnitId ? null : hoveredUnitId;
-  const streetAngle = useMemo(() => shownSite && mainStreet(siteEdges(shownSite.site)).angle, [shownSite]);
+  const streetAngle = useMemo(() => streetAngleOf(shownSite), [shownSite]);
   const labels = useMemo(
     () => buildingLabels(layout, activeFloor, bubbleUnitId, highlightedUnitIds, isOpen),
     [layout, activeFloor, bubbleUnitId, highlightedUnitIds, isOpen],
   );
-  const isNight = sun === "night";
-  const light = sun === null || isNight ? STUDIO : sun;
-  const far = reach * 1.6;
 
   return (
     <div className="relative h-full" style={{ cursor: hoveredUnitId ? "pointer" : "grab" }}>
@@ -263,26 +197,7 @@ export default function Viewer({
         role="img"
         aria-label="Maquette 3D du bâtiment. Le tableau « Logements » donne accès aux mêmes informations au clavier."
       >
-        <hemisphereLight args={["#fbfdff", "#ccd6d6", isNight ? 1.1 : 1.75]} />
-        <directionalLight
-          position={[light[0] * far, light[1] * far, light[2] * far]}
-          color="#fff7ea"
-          intensity={isNight ? 0 : 2.15}
-          castShadow={!isNight}
-          shadow-mapSize={hasNeighbours ? [4096, 4096] : [2048, 2048]}
-          shadow-camera-left={-reach}
-          shadow-camera-right={reach}
-          shadow-camera-top={reach}
-          shadow-camera-bottom={-reach}
-          shadow-camera-far={reach * 4}
-          shadow-bias={-0.0004}
-          shadow-normalBias={0.06}
-        />
-        <group position={[-layout.center.x, 0, -layout.center.z]}>
-          {shownSite ? <SiteGround {...shownSite} layout={layout} /> : <Surroundings layout={layout} />}
-          {envelope && <EnvelopeVolume envelope={envelope} />}
-          <BuildingModel {...model} hoveredUnitId={hoveredUnitId} onHoverUnit={setHoveredUnitId} />
-        </group>
+        <Scene {...model} shownSite={shownSite} sun={sun} envelope={envelope} hoveredUnitId={hoveredUnitId} onHoverUnit={setHoveredUnitId} />
         <CameraRig ref={ref} layout={layout} activeFloor={activeFloor} streetAngle={streetAngle} hasNeighbours={hasNeighbours} />
         <LabelProjector labels={labels} elements={labelElements} />
       </Canvas>

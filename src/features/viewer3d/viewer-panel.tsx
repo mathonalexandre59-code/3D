@@ -19,7 +19,8 @@ import { sunlightOf } from "@/domain/site";
 import { COMMON_COLOR } from "@/components/typology-colors";
 import { NOON, SunControl, sunDirection, type SunMoment } from "./sun-control";
 import { useWebgl } from "./use-webgl";
-import type { CameraView, ViewerHandle } from "./viewer";
+import type { CameraView } from "./scene";
+import type { ViewerHandle } from "./viewer";
 
 const Loading = () => (
   <p className="grid h-full place-items-center text-sm text-ink-muted">Construction de la maquette…</p>

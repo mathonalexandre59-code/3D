@@ -142,6 +142,6 @@ export const UNSUPPORTED_ANSWERS: Record<UnsupportedTopic, string> = {
   building:
     "Je ne modifie pas encore les façades, balcons ou ascenseurs : la maquette montre une volumétrie indicative, générée à partir du programme. Je sais changer les typologies, les surfaces, le nombre de niveaux, la place des bâtiments sur le terrain et le stationnement (« 1 place par logement »). Rien n'a été modifié.",
   documents:
-    "Je ne sais pas lire un plan : je n'en devine ni surface, ni nombre de logements. Vous pouvez redessiner un logement par-dessus : importez le plan (PDF ou image) dans l'écran « Plans », puis cliquez sur « Redessiner un logement ». Ses dimensions viennent alors de votre échelle et de vos tracés. Pour le reste du programme, donnez-moi les chiffres que vous relevez.",
+    "Je ne sais pas lire un plan : je n'en devine ni surface, ni nombre de logements. Vous pouvez redessiner un logement par-dessus : importez le plan (PDF ou image) dans l'écran « Plans », puis cliquez sur « Redessiner un logement ». Ses dimensions viennent alors de votre échelle et de vos tracés. Pour le reste du programme, donnez-moi les chiffres que vous relevez. Pour remettre un plan à un client, cliquez sur « Exporter », en haut à droite : le document est un PDF, pas encore un fichier IFC ou DXF.",
   other: "Je ne peux pas traiter cette demande. Je sais modifier les typologies, les surfaces et les niveaux, et répondre aux questions sur le programme et sur le marché de la commune.",
 };

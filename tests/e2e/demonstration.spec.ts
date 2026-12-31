@@ -138,8 +138,19 @@ test("la présentation se déroule comme le guide l'annonce", async ({ page }) =
   await land.getByRole("tab", { name: "Parcelle" }).click();
   await expect(land.getByRole("button", { name: "Retrouver la parcelle" })).toBeVisible();
 
-  // 12. La conclusion
+  // 12. Le document pour le client
   await goTo(page, "Bâtiment");
+  await page.getByRole("button", { name: "Exporter", exact: true }).click();
+  const exported = page.getByRole("dialog", { name: "Exporter pour un client" });
+  await expect(exported.getByRole("img", { name: /^Page 1 sur / })).toBeVisible();
+  const [pdf] = await Promise.all([
+    page.waitForEvent("download", { timeout: 60_000 * patience }),
+    exported.getByRole("button", { name: "Télécharger le PDF" }).click({ timeout: 40_000 * patience }),
+  ]);
+  expect(pdf.suggestedFilename()).toMatch(/\.pdf$/);
+  await exported.getByRole("button", { name: "Fermer l'export" }).click();
+
+  // 13. La conclusion
   await page.getByRole("button", { name: "Agrandir la maquette" }).click();
   await expect(log).toBeHidden();
   await page.keyboard.press("Escape");

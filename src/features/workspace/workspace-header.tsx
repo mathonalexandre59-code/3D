@@ -1,4 +1,4 @@
-import { ArrowLeft, Redo2, Undo2 } from "lucide-react";
+import { ArrowLeft, FileDown, Redo2, Undo2 } from "lucide-react";
 import Link from "next/link";
 import type { ComponentProps, ReactNode } from "react";
 import type { Project, Scenario } from "@/domain/projects";
@@ -14,6 +14,7 @@ export function WorkspaceHeader({
   nav,
   undo,
   redo,
+  onExport,
   onLeave,
   onOpenScenario,
   onDuplicate,
@@ -30,6 +31,8 @@ export function WorkspaceHeader({
    */
   undo: HistoryAction;
   redo: HistoryAction;
+  /** Prépare le document à remettre à un client. */
+  onExport: () => void;
   /** Appelé avant de quitter le projet. `false` retient l'utilisateur. */
   onLeave: () => boolean;
   onOpenScenario: (id: string) => void;
@@ -67,6 +70,16 @@ export function WorkspaceHeader({
         <HistoryButton {...redo}>
           <Redo2 className="size-[18px]" aria-hidden />
         </HistoryButton>
+        <button
+          type="button"
+          onClick={onExport}
+          aria-label="Exporter"
+          title="Exporter le plan en PDF, pour un client"
+          className="ml-1 flex h-9 items-center gap-2 rounded-lg border border-line-strong px-2.5 text-sm font-semibold text-navy transition-colors hover:bg-tint xl:px-3"
+        >
+          <FileDown className="size-[18px]" aria-hidden />
+          <span className="max-xl:hidden">Exporter</span>
+        </button>
       </div>
     </header>
   );

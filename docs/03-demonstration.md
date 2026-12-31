@@ -1,6 +1,6 @@
 # Présenter l'application
 
-Un déroulé de dix-sept minutes environ, à dire et à montrer. Chaque phrase de ce guide est vérifiée par un test
+Un déroulé de dix-huit minutes environ, à dire et à montrer. Chaque phrase de ce guide est vérifiée par un test
 automatique (`tests/e2e/demonstration.spec.ts`) : écrivez-les telles quelles.
 
 ## La veille
@@ -131,9 +131,17 @@ Cliquez sur **Terrain**, puis sur l'onglet **Parcelle** et sur **Retrouver la pa
 > « L'application trouve la zone du PLU et ouvre son règlement à la bonne page. Mais elle ne retient aucune règle à votre place :
 > vous lisez la phrase, et vous confirmez. »
 
-### 12. La conclusion (30 secondes)
+### 12. Le document pour le client (1 minute)
 
-Revenez sur **Bâtiment**. En bas à droite de la maquette, cliquez sur **Agrandir la maquette**. `Échap` rend les panneaux.
+Revenez sur **Bâtiment**. En haut à droite, cliquez sur **Exporter**. L'aperçu montre les pages : la présentation avec la
+maquette, le terrain, les plans des niveaux et un plan par type de logement. Cliquez sur **Télécharger le PDF**.
+**Un logement**, à droite, ne garde que la page d'un appartement.
+
+> « Vous repartez avec un document à l'échelle, prêt à joindre à un e-mail. Les prix et le budget n'y figurent jamais. »
+
+### 13. La conclusion (30 secondes)
+
+Fermez l'aperçu. En bas à droite de la maquette, cliquez sur **Agrandir la maquette**. `Échap` rend les panneaux.
 
 > « La question que je vous pose : sur lequel de vos programmes aimeriez-vous l'essayer ? »
 
@@ -151,6 +159,7 @@ Revenez sur **Bâtiment**. En bas à droite de la maquette, cliquez sur **Agrand
 | Vérifie-t-elle le PLU, l'accessibilité, l'incendie ? | Elle contrôle les règles d'urbanisme que vous avez données, pas le PLU lui-même, ni l'incendie. Dans les logements, quelques repères sont contrôlés (surfaces, largeur des portes et des couloirs, fenêtres), avec un lien vers le texte officiel quand il y en a un. Ils se règlent par projet et aident à concevoir : ils ne valent jamais conformité. |
 | Sait-elle où sont les murs porteurs ? | Non, et elle le dit. Vous les indiquez sur le plan, avec les poteaux et les gaines. Ensuite, elle ne les déplace plus. |
 | Connaît-elle les prix du marché ? | Oui, à l'échelle de la commune : loyers d'annonce, ventes, parc social et taille des ménages, d'après des données publiques citées et datées. Elle ne connaît ni le quartier, ni les programmes concurrents, ni le nombre de demandeurs, et elle le dit. |
+| Que peut-on remettre à un client ? | Un PDF au format A4, à l'échelle : la maquette, les surfaces, le terrain et les plans. Il est créé sur votre appareil, et c'est vous qui l'envoyez. Il porte la mention « indicatif, non contractuel ». L'export vers un logiciel d'architecte (IFC, DXF) n'existe pas encore. |
 | Où sont nos données ? | Dans une base hébergée en Irlande. Chaque organisation ne voit que ses projets ; cette séparation est testée à chaque modification du code. |
 | Peut-on l'utiliser demain ? | Pour un essai avec un projet fictif, oui. Avant un pilote sur des données réelles, il reste les invitations, le mot de passe oublié, les sauvegardes et le cadrage RGPD. |
 

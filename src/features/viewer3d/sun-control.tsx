@@ -4,7 +4,7 @@ import { clsx } from "clsx";
 import { X } from "lucide-react";
 import { DEFAULT_LATITUDE, SUN_DAYS, sunPosition, towardSun, type Site, type SunDay } from "@/domain/site";
 import { plural } from "@/domain/program";
-import type { SunDirection } from "./viewer";
+import type { SunDirection } from "./scene";
 
 export interface SunMoment {
   day: SunDay;

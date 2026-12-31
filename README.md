@@ -23,6 +23,7 @@ inconvénients mesurés, à comparer avant et après, en 2D et en 3D. Un moteur 
 ce qui est à vérifier. Il aide à concevoir ; il ne vaut jamais conformité à la réglementation.
 L'analyse de marché met le programme en face des données publiques de la commune : loyers d'annonce, ventes, parc
 social et taille des ménages, chacune avec sa source et sa date. L'application n'estime jamais une donnée absente.
+Le bouton « Exporter » prépare un PDF A4 à l'échelle pour un client : maquette, surfaces, terrain et plans, ou un seul logement.
 L'IA d'OpenAI, facultative, traduit les demandes plus libres, pour le programme comme pour les logements. Le bouton
 « Tester l'IA » des Paramètres vérifie la connexion, la qualité et le coût.
 
@@ -64,6 +65,8 @@ navigateur, comme en consultant ces sites. Les essais automatiques utilisent un 
 
 Les meubles et les matières des logements (`public/interior`) sont fabriqués par le projet : aucun modèle ni aucune photo
 de tiers. Pour les refaire : `node scripts/build-furniture.mjs` (l'en-tête du fichier dit quoi installer).
+
+La police du PDF (`public/fonts`, Archivo, licence libre OFL) est préparée par `scripts/build-plan-fonts.py`.
 
 ## Vérifier que tout fonctionne
 

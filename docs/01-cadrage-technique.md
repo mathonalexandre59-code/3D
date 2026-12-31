@@ -58,6 +58,7 @@ src/
     changes/              Instructions structurées : vérification, calcul, comparaison, variantes, étude du terrain
     assistant/            Compréhension des phrases sans IA, lecture d'un brief, réponses, conversation
     documents/            Formats acceptés, reconnaissance d'un fichier à son contenu, noms
+    sheets/               Document pour un client : pages, échelles, niveaux identiques réunis, place des textes
   server/                 Exécuté uniquement sur le serveur
     projects/             Enregistrement (Supabase, fichiers locaux ou démonstration), scénarios et versions
     auth/                 Connexion, inscription, session
@@ -67,6 +68,7 @@ src/
   features/               Les écrans, un dossier par fonction
     dashboard/  project-creation/  workspace/  viewer3d/  interior/  assistant/
     scenarios/  site/  requirements/  documents/  survey/  auth/
+    export/               Le document pour un client : dessin des pages, aperçu, fichier PDF
     landing/              La page de présentation, publique
   components/             Boutons, champs, graphiques, couleurs
   app/                    Les adresses (pages) de l'application
@@ -305,6 +307,26 @@ après un jour, au prochain import dans ce projet.
 DXF, DWG et IFC sont refusés avec une explication. Pour en ajouter un : le décrire dans
 `src/domain/documents/formats.ts`, l'autoriser dans la base, puis apprendre à la visionneuse à le dessiner.
 
+### Le document pour un client
+
+Le bouton **Exporter**, en haut à droite, prépare un PDF A4 à l'échelle : la présentation avec la maquette, le terrain, les
+plans des niveaux et un plan par type de logement, ou la page d'un seul logement.
+
+- `src/domain/sheets` décide des pages, des échelles et de ce qui se répète. Il ne calcule aucun chiffre : les pages lisent
+  `measureProgram` et `roomsOf`, comme les écrans.
+- `src/features/export` dessine chaque page une seule fois, en SVG et en millimètres. L'aperçu et le PDF sont ce même
+  dessin : ce que l'on voit est ce que l'on envoie. Les plans restent nets à l'impression, et les textes se copient.
+- Le fichier est créé dans le navigateur par deux bibliothèques libres et gratuites, `jspdf` et `svg2pdf.js`, chargées à la
+  demande. Rien n'est envoyé ni enregistré : l'utilisateur joint lui-même le PDF à son message. Sur un téléphone, **Envoyer**
+  ouvre la liste de ses applications.
+- Le document montre la version affichée, jamais une proposition en attente ni un brouillon, et l'écran le dit. Le prix, le
+  budget, les échanges avec l'assistant et la liste des points à vérifier n'y figurent pas ; leur nombre est rappelé à l'utilisateur avant l'envoi.
+- Chaque page porte « Document indicatif, non contractuel », la version, la date et son échelle. Les hypothèses de travail sont
+  annoncées comme telles, les données publiques gardent leur source et leur date.
+- Un bâtiment trop long pour rester lisible au 1:200 est coupé entre deux cages d'escalier.
+
+La police des pages (Archivo, licence libre) est dans `public/fonts`, réduite aux signes utiles par `scripts/build-plan-fonts.py`.
+
 ### Redessiner un logement sur un plan importé
 
 L'utilisateur trace par-dessus le plan, comme sur un calque (« relevé »). L'application ne reconnaît rien toute seule :
@@ -402,6 +424,7 @@ dépendent surtout de vos retours et de l'ouverture des comptes.
 | **11. Parcours et lisibilité** ✅ | Six écrans par projet, création en trois étapes, panneaux allégés, même place pour les mêmes gestes, version téléphone | Tout le parcours est rejoué par les essais automatiques. Le confort, lui, se juge avec de vrais utilisateurs |
 | **12. Parcelle réelle** ✅ | Recherche par adresse, cadastre, voisins, zone du PLU, servitudes, risques, lecture du règlement, gabarit en 3D, tracé sur un plan | Une adresse donne la vraie parcelle et ses contraintes sourcées, et les règles confirmées encadrent l'étude |
 | **13. L'essentiel d'abord** ✅ | Trois étapes et un « Dossier », détail sur demande, scénarios en cartes, création allégée | Tout ce qui était affiché reste accessible en un clic ou deux, et les essais automatiques le vérifient |
+| **14. Document pour un client** ✅ | PDF A4 à l'échelle : maquette, terrain, niveaux et logements, aperçu, envoi depuis un téléphone | Le PDF téléchargé contient les chiffres du projet, au bon format, sans aucun montant |
 
 Avant un pilote : réinitialisation du mot de passe, invitation de collègues, envoi d'e-mails
 professionnel, sauvegardes de la base **et des fichiers**, politique de confidentialité (RGPD).
@@ -460,6 +483,7 @@ personne, et le plafond bloquant à régler chez OpenAI (voir le guide d'install
 | Terrain : contour, rues, accès, orientation, zone constructible, gabarit, étude de une à quatre implantations, bâtiments déplaçables, maquette et soleil | Pertinence des implantations, à juger avec un architecte | Terrain en pente, conservation d'un bâtiment existant, bilan financier |
 | Plans PDF et images : importer, consulter, renommer, télécharger, supprimer | | |
 | Relevé : redessiner un logement par-dessus un plan, à l'échelle donnée par l'utilisateur ; surface recalculée par le serveur | Confort et précision sur de vrais plans d'architecte : seuls des plans d'exemple ont été essayés | Murs obliques ou courbes, balcons, escaliers, parties communes, étage entier |
+| Document pour un client : PDF A4 à l'échelle, du projet entier ou d'un logement, avec aperçu | Envoi depuis un vrai téléphone : essayé dans un navigateur réglé comme un téléphone, avec une messagerie simulée | Export IFC ou DXF, logo de l'entreprise, envoi d'e-mails par l'application |
 
 Le prix au m², le budget et les parties
 communes sont toujours donnés par l'utilisateur, à la création ou dans la conversation (« Le prix est de

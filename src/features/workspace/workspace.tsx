@@ -2,6 +2,7 @@
 
 import { clsx } from "clsx";
 import { ChartColumn, Columns3, DoorOpen, FileText, ListChecks, Box, Map, MessageSquare, PanelLeftOpen, Sofa, type LucideIcon } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -13,6 +14,7 @@ import {
   openUnitFirst,
   studyItems,
   type Entry,
+  type ExportRequest,
   type InteriorSteps,
   type OpenUnit,
 } from "@/domain/assistant";
@@ -66,6 +68,9 @@ import { useScenarios } from "./use-scenarios";
 import { useUrlParam } from "./use-url-param";
 import { WorkspaceHeader } from "./workspace-header";
 import { PLACES, type Place } from "./workspace-nav";
+
+// L'export ne sert qu'à la demande : il n'est téléchargé qu'à ce moment-là.
+const ExportDialog = dynamic(() => import("../export/export-dialog").then((m) => m.ExportDialog), { ssr: false });
 
 /** Sur téléphone, un seul panneau à la fois. */
 type Tab = "assistant" | "model" | "data";
@@ -217,6 +222,8 @@ export function Workspace({
   const [hiddenFloors, setHiddenFloors] = useState<ReadonlySet<number>>(new Set());
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
   const [leaving, setLeaving] = useState<Leaving | null>(null);
+  /** Le document en préparation pour un client. `null` : la fenêtre est fermée. */
+  const [exporting, setExporting] = useState<{ unitId: string | null } | null>(null);
   const router = useRouter();
   const [studioError, setStudioError] = useState<string | null>(null);
 
@@ -288,6 +295,7 @@ export function Workspace({
     market: market.market,
     onMissingCommune: showMarket,
     onInterior: (text) => answerInterior(text),
+    onExport: (request) => answerExport(request),
     onFindLand: (query) => {
       setLandSearch(({ id }) => ({ query, id: id + 1 }));
       showGround("site");
@@ -298,6 +306,13 @@ export function Workspace({
     onInteriorSteps: (answer, unitId) => latestSteps.current(answer, unitId),
     interiorExamples: interior && interiorExamples(interior),
   });
+  /** « Exporte le plan » : ouvre le document sur ce que l'on regarde, ou sur le logement nommé. */
+  function answerExport({ scope, label }: ExportRequest): string {
+    const unit = label === null ? null : currentLayout.units.find((u) => u.label === label);
+    if (unit === undefined) return `Je ne trouve pas le logement ${label} dans ce scénario. Vérifiez son numéro dans « Bâtiment », « Voir le détail ».`;
+    setExporting({ unitId: unit?.unitId ?? (scope === "project" ? null : (interior?.unitId ?? (scope === "unit" ? (selectedUnitId ?? currentLayout.units[0].unitId) : null))) });
+    return "J'ouvre le document. Vérifiez l'aperçu, puis téléchargez le PDF : vous pourrez le joindre à votre message.";
+  }
   const { pending, busy } = conversation;
   /** Replié, l'assistant signale ce qui n'a pas encore été lu. */
   const [readCount, setReadCount] = useState(initialEntries.length);
@@ -309,6 +324,8 @@ export function Workspace({
   const viewed = view.type === "version" && view.revision.id !== revision.id ? view.revision : null;
   const preview = view.type === "preview" ? previews.find((p) => p.id === view.id) : undefined;
   const program = (viewed ?? preview ?? revision).program;
+  /** Ce que l'on remet à un client : la version affichée, jamais une proposition qui n'est pas acceptée. */
+  const exported = viewed ?? revision;
   const showsOther = program !== revision.program;
   // Une seule proposition : ses effets sont visibles aussi sur le programme actuel.
   const compared = showsOther ? program : previews.length === 1 ? previews[0].program : null;
@@ -706,6 +723,7 @@ export function Workspace({
                 onClick: busy || !redo ? undefined : () => void goTo(redo, `Modification rétablie : « ${redo.summary} » (version ${redo.number}).`),
               }
         }
+        onExport={() => setExporting({ unitId: interior?.unitId ?? null })}
         onLeave={() => {
           if (unsaved) setLeaving({ work: studio.dirty ? "interior" : survey.hasWork ? "survey" : "ground", next: () => router.push("/projets") });
           return !unsaved;
@@ -1000,6 +1018,18 @@ export function Workspace({
             ? "Vos changements sur le terrain ou les consignes ne sont pas enregistrés. Ils seront perdus."
             : `Les modifications faites dans le logement ${shell?.label} ne sont pas enregistrées. Elles seront perdues.`}
       </ConfirmDialog>
+
+      {exporting && (
+        <ExportDialog
+          project={project}
+          program={exported.program}
+          version={`${scenarios.length > 1 ? `${active.name}, ` : ""}version ${exported.number}`}
+          start={{ unitId: exported.program.units.some((u) => u.id === exporting.unitId) ? exporting.unitId : null }}
+          points={exported.program === program ? points : 0}
+          leftOut={studio.dirty || ground.dirty ? "draft" : preview && !viewed ? "proposal" : null}
+          onClose={() => setExporting(null)}
+        />
+      )}
 
       <RulesDialog open={editsRules} design={revision.program.design} onClose={() => setEditsRules(false)} onSave={saveRules} />
 

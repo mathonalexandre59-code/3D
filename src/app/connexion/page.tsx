@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Image from "next/image";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Logo } from "@/components/ui/logo";
 import { Notice } from "@/components/ui/notice";
@@ -13,14 +14,16 @@ export const metadata: Metadata = { title: "Connexion" };
 export const dynamic = "force-dynamic";
 
 export default async function LoginPage({ searchParams }: PageProps<"/connexion">) {
-  if (storageMode() !== "supabase") redirect("/");
-  const { lien } = await searchParams;
+  if (storageMode() !== "supabase") redirect("/projets");
+  const { lien, compte } = await searchParams;
   const missing = await filesToInstall(await createSupabaseClient());
   const project = linkedProject(supabaseConfig()?.url ?? "");
   return (
     <main className="grid min-h-dvh lg:grid-cols-[minmax(26rem,2fr)_3fr]">
       <div className="mx-auto w-full max-w-sm self-center px-4 py-10 sm:px-0">
-        <Logo />
+        <Link href="/" aria-label="ARCHI CHAT AI, retour à la présentation" className="inline-block rounded-md">
+          <Logo />
+        </Link>
         {lien === "a-verifier" && (
           <Notice className="mt-8">
             Ce lien a expiré ou a été ouvert dans un autre navigateur. Essayez de vous connecter :
@@ -48,7 +51,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/connexion"
             )}
           </Notice>
         )}
-        <AuthForm />
+        <AuthForm initialMode={compte === "nouveau" ? "signUp" : "signIn"} />
       </div>
       <section
         aria-label="Présentation"

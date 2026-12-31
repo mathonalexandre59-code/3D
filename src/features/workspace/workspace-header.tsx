@@ -40,7 +40,7 @@ export function WorkspaceHeader({
     <header className="flex shrink-0 flex-wrap items-center border-b border-line bg-surface lg:h-14 lg:flex-nowrap">
       <div className="flex h-14 min-w-0 flex-1 items-center gap-2 pl-2 sm:pl-3">
         <Link
-          href="/"
+          href="/projets"
           aria-label="Retour aux projets"
           title="Retour aux projets"
           onNavigate={(event) => {

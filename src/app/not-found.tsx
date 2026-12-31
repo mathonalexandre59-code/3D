@@ -8,7 +8,7 @@ export default function NotFound() {
         <p className="mt-2 text-ink-soft">
           Ce projet n&apos;existe pas, a été supprimé ou appartient à une autre organisation.
         </p>
-        <ButtonLink href="/" className="mt-6">Voir mes projets</ButtonLink>
+        <ButtonLink href="/projets" className="mt-6">Voir mes projets</ButtonLink>
       </div>
     </main>
   );

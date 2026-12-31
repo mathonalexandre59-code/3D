@@ -6,7 +6,7 @@ const password = "un-mot-de-passe-de-test";
 
 async function signUp(page: Page, organization: string) {
   const email = `${crypto.randomUUID()}@example.com`;
-  await page.goto("/");
+  await page.goto("/projets");
   await expect(page).toHaveURL(/\/connexion$/);
   await page.getByRole("button", { name: "Créer un compte" }).click();
   await page.getByLabel("Organisation").fill(organization);
@@ -22,6 +22,23 @@ async function signUp(page: Page, organization: string) {
   await expect(page.getByRole("heading", { name: "Projets", exact: true })).toBeVisible();
   return email;
 }
+
+test("la présentation est publique et mène à la connexion ou à la création d'un compte", async ({ page }) => {
+  await page.goto("/");
+  const header = page.getByRole("banner");
+  await expect(page.getByRole("heading", { level: 1, name: "Parlez à vos plans." })).toBeVisible();
+  await header.getByRole("link", { name: "Se connecter" }).click();
+  await expect(page).toHaveURL(/\/connexion$/);
+  await expect(page.getByRole("button", { name: "Se connecter" })).toBeVisible();
+  await page.goto("/");
+  await header.getByRole("link", { name: "Créer un compte" }).click();
+  await expect(page.getByLabel("Organisation")).toBeVisible();
+  // Une fois connecté, la présentation mène directement aux projets.
+  await signUp(page, "Bailleur de passage");
+  await page.goto("/");
+  await header.getByRole("link", { name: "Mes projets" }).click();
+  await expect(page.getByRole("heading", { name: "Projets", exact: true })).toBeVisible();
+});
 
 test("inscription, démonstration, création, déconnexion et reconnexion", async ({ page }) => {
   const email = await signUp(page, "Bailleur A");
@@ -52,7 +69,7 @@ test("inscription, démonstration, création, déconnexion et reconnexion", asyn
   await expect(page.getByRole("main")).toContainText(email);
   await page.getByRole("button", { name: "Se déconnecter" }).click();
   await expect(page).toHaveURL(/\/connexion$/);
-  await page.goto("/");
+  await page.goto("/projets");
   await expect(page).toHaveURL(/\/connexion$/);
 
   await page.getByLabel("Adresse e-mail").fill(email);
@@ -101,7 +118,7 @@ test("modifier le programme par conversation, puis suivre la consommation de l'I
   await page.getByRole("button", { name: "Tester l'IA" }).click();
   await expect(page.getByRole("status")).toContainText("L'IA fonctionne : 5 sur 5");
   await expect(page.getByRole("main")).toContainText("Ce mois-ci : 6 demandes à l'IA");
-  await page.goto("/");
+  await page.goto("/projets");
   await expect(page.getByRole("listitem").filter({ hasText: "Résidence Horizon" })).toContainText("40");
 });
 
@@ -126,7 +143,7 @@ test("remettre la démonstration à zéro avant une présentation", async ({ pag
   await expect(page.getByRole("banner")).toContainText("Version 1");
   await expectMix(page, { T2: 10, T3: 20, T4: 10 });
   await expect(page.getByRole("log")).toBeEmpty();
-  await page.goto("/");
+  await page.goto("/projets");
   await expect(page.getByRole("listitem").filter({ hasText: "Résidence Horizon" })).toHaveCount(1);
   await expect(page.getByRole("listitem").filter({ hasText: "Projet à garder" })).toBeVisible();
   expect((await page.goto(url))!.status()).toBe(404);
@@ -152,7 +169,7 @@ test("créer des scénarios et choisir le principal, dans la base réelle", asyn
   await page.reload();
   await expectMix(page, { T2: 5, T3: 25, T4: 13 });
 
-  await page.goto("/");
+  await page.goto("/projets");
   await expect(page.getByRole("listitem").filter({ hasText: "Résidence Horizon" })).toContainText("3 scénarios");
   await page.getByRole("link", { name: "Résidence Horizon" }).first().click();
   await expect(page.getByRole("banner")).toContainText("Scénario DVersion 1");
@@ -205,7 +222,7 @@ test("un plan va directement dans l'espace privé, et disparaît avec le projet"
   await signUp(other, "Bailleur B");
   expect((await other.goto(address))!.status()).toBe(404);
 
-  await page.goto("/");
+  await page.goto("/projets");
   const row = page.getByRole("listitem").filter({ hasText: "Projet depuis un plan" });
   await row.getByRole("button", { name: /Supprimer/ }).click();
   await page.getByRole("dialog").getByRole("button", { name: /Supprimer/ }).click();

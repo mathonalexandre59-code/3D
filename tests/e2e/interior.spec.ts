@@ -135,7 +135,7 @@ test("tracer et supprimer une cloison, sans perdre son travail par erreur", asyn
   await expect(saveBar(page)).toBeHidden();
   await expect(page.getByRole("banner")).toContainText("Version 1");
   await page.getByRole("link", { name: "Retour aux projets" }).click();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/projets$/);
 });
 
 test("visiter le logement et le modifier en parlant à l'assistant", async ({ page }) => {

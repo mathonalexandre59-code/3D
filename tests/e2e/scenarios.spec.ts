@@ -50,7 +50,7 @@ test("trois variantes : voir, choisir, comparer, retenir la principale", async (
   await expectMix(page, { T2: 5, T3: 25, T4: 10 });
 
   // Tout est conservé, et la liste des projets montre le scénario principal.
-  await page.goto("/");
+  await page.goto("/projets");
   const project = page.getByRole("listitem").filter({ hasText: name });
   await expect(project).toContainText("3 scénarios");
   await project.getByRole("link", { name }).click();

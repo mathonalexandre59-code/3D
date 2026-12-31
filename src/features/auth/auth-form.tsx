@@ -6,8 +6,8 @@ import { Field, TextInput } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { signIn, signUp } from "@/server/auth/actions";
 
-export function AuthForm() {
-  const [mode, setMode] = useState<"signIn" | "signUp">("signIn");
+export function AuthForm({ initialMode = "signIn" }: { initialMode?: "signIn" | "signUp" }) {
+  const [mode, setMode] = useState(initialMode);
   return (
     <>
       <h1 className="font-display mt-8 text-2xl font-bold">

@@ -143,7 +143,8 @@ test("reprendre un relevé, l'abandonner, et le garder quand le plan est supprim
   await openSample(page);
 
   // Un plan tourné avant de commencer le reste, et se redresse tant que rien n'est tracé.
-  const isUpright = () => planView(page).locator("canvas").evaluate((sheet) => sheet.clientWidth < sheet.clientHeight);
+  // La page entière est la première image ; une seconde, plus nette, s'y superpose ensuite.
+  const isUpright = () => planView(page).locator("canvas").first().evaluate((sheet) => sheet.clientWidth < sheet.clientHeight);
   const turn = page.getByRole("button", { name: "Tourner d'un quart de tour" });
   await tracing(page).getByRole("button", { name: "Fermer" }).click();
   await turn.click();

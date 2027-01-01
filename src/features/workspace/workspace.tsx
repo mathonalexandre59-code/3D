@@ -458,7 +458,7 @@ export function Workspace({
       setGroundError(result.status === "error" ? result.message : "Le programme vient d'être modifié ailleurs. Vérifiez vos changements, puis enregistrez à nouveau.");
       return null;
     }
-    ground.discard();
+    ground.settle(result.revision.program);
     // La parcelle dit dans quelle commune se trouve le projet : ses données de marché suivent.
     const parcel = operations.find((o) => o.action === "set_site")?.site?.land?.commune;
     const linked = parcel && !market.market && (await market.choose({ code: communeOfParcel(parcel.code) }));
@@ -602,7 +602,8 @@ export function Workspace({
     const request = { operations: [{ action: "set_unit_plan" as const, unitIds, plan, ...type }], preserveTotalUnits: false };
     const result = await commit({ type: "change", request }, null);
     if (result.status === "saved") {
-      studio.discard();
+      if (plan) studio.settle();
+      else studio.discard();
       conversation.note(`${result.revision.summary}. C'est enregistré (version ${result.revision.number}) ; vous pouvez annuler à tout moment.`);
     } else if (result.status === "conflict") {
       setStudioError("Le programme vient d'être modifié ailleurs. Vérifiez votre aménagement, puis enregistrez à nouveau.");

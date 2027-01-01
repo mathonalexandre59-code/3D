@@ -57,6 +57,13 @@ export async function choose(page: Page, menu: string, item: string) {
   await page.getByRole("group", { name: `Actions sur ${menu}` }).getByRole("button", { name: item, exact: true }).click();
 }
 
+/** Un réseau lent : chaque envoi au serveur attend, le temps de faire un autre geste. */
+export const slowServer = (page: Page) =>
+  page.route("**/projets/**", async (route) => {
+    if (route.request().method() === "POST") await new Promise((resolve) => setTimeout(resolve, 1200));
+    await route.continue();
+  });
+
 /** Une ligne du menu « … » d'un projet, dans la liste des projets. */
 export async function projectAction(page: Page, project: string, item: "Renommer" | "Télécharger une sauvegarde" | "Supprimer") {
   await page.getByRole("button", { name: `Actions du projet ${project}`, exact: true }).click();

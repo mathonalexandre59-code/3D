@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { PNG_FILE, pdfFile } from "../files";
-import { compareAll, createHorizonCopy, goTo, nextStep, screen, send, unfold, waitForSave } from "./assistant";
+import { compareAll, createHorizonCopy, goTo, nextStep, screen, send, slowServer, unfold, waitForSave } from "./assistant";
 
 // Le cadastre, le PLU et les risques de ces tests sont inventés : voir `tests/fake-land.mjs`.
 const REGULATION = pdfFile([
@@ -138,10 +138,18 @@ test("interroge de nouveau un service qui était en panne, sans toucher au terra
   await land(page).getByRole("tab", { name: "Contraintes" }).click();
   await expect(land(page)).toContainText("Les risques : Géorisques n'a pas répondu.");
   await expect(land(page)).not.toContainText("Retrait gonflement des argiles");
+  await land(page).getByRole("button", { name: /^Prescriptions du plan/ }).click();
+
+  // Ce que l'on fait pendant un enregistrement qui dure reste à enregistrer, et rien ne se perd.
+  await slowServer(page);
   await land(page).getByRole("button", { name: "Enregistrer" }).click();
+  await land(page).getByRole("button", { name: "Ne pas y construire" }).click();
   await land(page).getByRole("button", { name: "Lire de nouveau" }).click();
+  await expect(conversation(page)).toContainText("version 2");
   await expect(land(page)).toContainText("Retrait gonflement des argiles");
   await expect(land(page)).not.toContainText("n'a pas répondu");
+  await expect(land(page).getByRole("button", { name: "Voir sur le plan" })).toBeVisible();
+  await expect(land(page).getByRole("button", { name: "Ne pas y construire" })).toHaveCount(0);
   await land(page).getByRole("button", { name: "Enregistrer" }).click();
   await expect(conversation(page)).toContainText("version 3");
 });

@@ -260,6 +260,19 @@ export function useStudio(program: Program, layout: BuildingLayout, initialUnitI
       setDraft(null);
       reset();
     },
+    /**
+     * Le brouillon de ce rendu vient d'être enregistré. Un geste fait pendant l'enregistrement
+     * n'est pas perdu : il reste à enregistrer, et s'annule jusqu'au plan enregistré.
+     */
+    settle: () => {
+      setDraft((d) => {
+        if (d === null || d === draft) return null;
+        if (draft === null || d.unitId !== draft.unitId) return d;
+        const from = d.past.indexOf(draft.now);
+        return { ...d, typology: draft.now.typology, base: draft.now, past: from < 0 ? [] : d.past.slice(from) };
+      });
+      reset();
+    },
   };
 }
 export type Studio = ReturnType<typeof useStudio>;

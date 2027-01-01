@@ -164,7 +164,7 @@ export function ConstraintsTab({ site, ground, selection, shownId, onShow, onSel
           <Notice tone="warning" className="text-xs">
             <p className="font-semibold">{canReadAgain(land) ? "Non lu" : "Non lu, à demander à la mairie"}</p>
             <ul className="mt-1 space-y-1">{land.missing.map((text) => <li key={text}>{text}</li>)}</ul>
-            {canReadAgain(land) && <ReadAgain land={land} onRead={(next) => change({ ...site, land: next })} />}
+            {canReadAgain(land) && <ReadAgain land={land} onRead={(next) => ground.change(({ site }) => (site?.land && isSamePlot(site.land, next) ? { site: { ...site, land: next } } : null))} />}
           </Notice>
         )}
         <p className="text-xs leading-relaxed text-ink-muted">
@@ -175,6 +175,8 @@ export function ConstraintsTab({ site, ground, selection, shownId, onShow, onSel
     </div>
   );
 }
+
+const isSamePlot = (a: Land, b: Land) => a.parcels.map((p) => p.id).join() === b.parcels.map((p) => p.id).join();
 
 /** Un service public était en panne : on l'interroge de nouveau, sans toucher au terrain ni aux bâtiments. */
 function ReadAgain({ land, onRead }: { land: Land; onRead: (land: Land) => void }) {

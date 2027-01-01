@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
-import { createHorizonCopy, expectMix, goTo, openTool, projectAction, scenarioCards, screen, send, startProject, waitForSave } from "./assistant";
+import { createHorizonCopy, expectMix, goTo, openTool, projectAction, scenarioCards, screen, send, slowServer, startProject, waitForSave } from "./assistant";
 
 /*
  * Ce que l'audit du MVP a ajouté : renommer, sauvegarder et restaurer un projet, revenir à l'écran
@@ -116,6 +116,37 @@ test("la flèche « Précédent » revient à l'écran d'avant, sans quitter le 
   await page.goBack();
   await page.waitForURL((url) => url.href !== address);
   expect(page.url()).not.toContain("/nouveau");
+});
+
+test("un geste fait pendant un enregistrement lent n'est pas perdu", async ({ page }) => {
+  await createHorizonCopy(page);
+  await send(page, "Entre dans le A104");
+  const plan = page.getByRole("region", { name: "Intérieur du logement A104" }).getByRole("group", { name: /^Plan du logement/ });
+  const bar = page.getByRole("region", { name: "Enregistrement" });
+  const item = (name: string) => plan.getByRole("button", { name, exact: true });
+  await openTool(page, "Meubler");
+  const [armchairs, tables] = [await item("Fauteuil").count(), await item("Table basse").count()];
+  const add = (name: string) => page.getByRole("tabpanel").getByRole("button", { name, exact: true }).click();
+  await slowServer(page);
+  await add("Fauteuil");
+  await bar.getByRole("button", { name: "Enregistrer" }).click();
+  await add("Table basse");
+  await expect(page.getByRole("banner")).toContainText("Version 2");
+  await expect(item("Fauteuil")).toHaveCount(armchairs + 1);
+  await expect(item("Table basse")).toHaveCount(tables + 1);
+
+  // Il reste à enregistrer. « Annuler » revient au plan enregistré, pas plus loin.
+  await expect(bar).toBeVisible();
+  await page.keyboard.press("Control+z");
+  await expect(bar).toBeHidden();
+  await expect(item("Fauteuil")).toHaveCount(armchairs + 1);
+  await page.keyboard.press("Control+y");
+  await bar.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(page.getByRole("banner")).toContainText("Version 3");
+  await expect(bar).toBeHidden();
+  await waitForSave(page);
+  await page.reload();
+  await expect(item("Table basse")).toHaveCount(tables + 1);
 });
 
 test("regarder un niveau ou changer de point de vue se demande en une phrase, sans IA", async ({ page }) => {

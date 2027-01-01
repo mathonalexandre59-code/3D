@@ -7,6 +7,7 @@ import {
   distributeByFloor,
   formatArea,
   formatEuros,
+  floorLabel,
   formatNumber,
   plural,
   programSchema,
@@ -178,6 +179,78 @@ const withoutUnits = (plans: readonly SavedPlan[], removed: (unitId: string) => 
     return unitIds.length > 0 ? [{ ...p, unitIds }] : [];
   });
 
+/** Ajoute un logement en dernier à son niveau : les autres gardent leur rang, donc leur place. */
+function placeUnit(units: readonly Unit[], unit: Unit): Unit[] {
+  const after = units.findLastIndex((u) => u.floor <= unit.floor) + 1;
+  return [...units.slice(0, after), unit, ...units.slice(after)];
+}
+
+/** Les changements de logements précis. Chacun garde sa place, et le même identifiant. */
+function changeChosenUnits(origin: Program, request: ChangeRequest, createId: () => string): ChangeResult {
+  const notes: string[] = [];
+  let { units, plans } = origin;
+  const labels = new Map<string, string>();
+  const namesOf = (ids: readonly string[]) => {
+    if (labels.size === 0) for (const u of layoutBuilding(origin).units) labels.set(u.unitId, u.label);
+    const known = ids.flatMap((id) => labels.get(id) ?? []).sort();
+    return known.length === 0 ? null : known.length > 4 ? plural(known.length, "logement") : known.join(", ").replace(/, ([^,]*)$/, " et $1");
+  };
+  const areaFor = (typology: Typology) => {
+    const usual = usualArea(origin.units, typology);
+    if (usual === null) notes.push(`Aucun ${typology} n'existait : une surface de départ de ${formatArea(DEFAULT_AREAS[typology])} est utilisée. C'est une hypothèse à ajuster.`);
+    return usual ?? DEFAULT_AREAS[typology];
+  };
+  const hasFloor = (floor: number) => floor < origin.floorCount;
+  const noFloor = (floor: number) => refuse("limit", `Le bâtiment n'a pas de niveau ${floorLabel(floor)} : il va du RDC au ${floorLabel(origin.floorCount - 1)}.`);
+
+  for (const operation of request.operations) {
+    if (operation.action === "add_units") {
+      const { typology, count, floor } = operation;
+      if (!hasFloor(floor)) return noFloor(floor);
+      const area = areaFor(typology);
+      for (let i = 0; i < count; i++) units = placeUnit(units, { id: createId(), floor, typology, area });
+      continue;
+    }
+    if (operation.action !== "change_units") continue;
+    const { change } = operation;
+    const chosen = new Set(operation.unitIds);
+    const own = units.filter((u) => chosen.has(u.id));
+    if (own.length < chosen.size) return refuse("invalid_plan", "Ce logement n'existe plus dans le programme.");
+    const names = namesOf([...chosen]);
+    if (change.type === "remove") {
+      units = units.filter((u) => !chosen.has(u.id));
+      plans = withoutUnits(plans, (id) => chosen.has(id));
+    } else if (change.type === "typology") {
+      const converted = own.filter((u) => u.typology !== change.typology);
+      if (converted.length === 0) return refuse("no_change", `${own.length > 1 ? "Ces logements sont déjà des" : "Ce logement est déjà un"} ${change.typology}.`);
+      const area = areaFor(change.typology);
+      const ids = new Set(converted.map((u) => u.id));
+      if (plans.some((p) => p.unitIds.some((id) => ids.has(id)))) notes.push("L'aménagement que vous aviez dessiné ne convient plus : le plan de départ du nouveau type le remplace.");
+      plans = withoutUnits(plans, (id) => ids.has(id));
+      units = units.map((u) => (ids.has(u.id) ? { id: u.id, floor: u.floor, typology: change.typology, area } : u));
+      notes.push(`${names ?? (ids.size > 1 ? "Ils" : "Il")} ${ids.size > 1 ? "prennent" : "prend"} la surface courante des ${change.typology} : ${formatArea(area)}. ${ids.size > 1 ? "Leur niveau ne change pas." : "Son niveau ne change pas."}`);
+    } else if (change.type === "area") {
+      const surveyed = surveyedUnits({ plans });
+      const free = own.filter((u) => !surveyed.has(u.id));
+      if (free.length === 0) return refuse("limit", `${own.length > 1 ? "Ces logements ont été redessinés" : "Ce logement a été redessiné"} sur un plan importé : la surface vient du relevé, et non d'une demande.`);
+      if (free.length < own.length) notes.push("Les logements redessinés sur un plan importé gardent leur surface relevée.");
+      const ids = new Set(free.map((u) => u.id));
+      units = units.map((u) => (ids.has(u.id) ? { ...u, area: roundTo2(change.area) } : u));
+    } else {
+      if (!hasFloor(change.floor)) return noFloor(change.floor);
+      const moved = own.filter((u) => u.floor !== change.floor);
+      if (moved.length === 0) return refuse("no_change", `${own.length > 1 ? "Ces logements sont déjà" : "Ce logement est déjà"} au ${floorLabel(change.floor)}.`);
+      for (const unit of moved) units = placeUnit(units.filter((u) => u !== unit), { ...unit, floor: change.floor });
+    }
+  }
+  if (units.length === 0) return refuse("limit", "Le programme doit garder au moins un logement.");
+  const empty = units === origin.units ? undefined : Array.from({ length: origin.floorCount }, (_, floor) => floor).find((floor) => origin.units.some((u) => u.floor === floor) && !units.some((u) => u.floor === floor));
+  if (empty !== undefined) {
+    return refuse("limit", `Il ne resterait aucun logement au ${floorLabel(empty)}. Pour supprimer un niveau, demandez par exemple « Passe le bâtiment à ${plural(Math.max(1, origin.floorCount - 1), "niveau", "niveaux")} ».`);
+  }
+  return { ok: true, program: units === origin.units ? origin : { ...origin, units, plans }, notes };
+}
+
 /**
  * Vérifie une demande et calcule le programme qui en résulte.
  *
@@ -185,12 +258,15 @@ const withoutUnits = (plans: readonly SavedPlan[], removed: (unitId: string) => 
  * PROPOSITION, que l'utilisateur accepte ou refuse.
  */
 export function applyChange(
-  program: Program,
+  origin: Program,
   request: ChangeRequest,
   createId: () => string = () => crypto.randomUUID(),
 ): ChangeResult {
+  // 0. Les logements désignés un par un. Le reste de la demande s'applique ensuite.
+  const precise = changeChosenUnits(origin, request, createId);
+  if (!precise.ok) return precise;
+  const { program, notes } = precise;
   const metrics = computeMetrics(program);
-  const notes: string[] = [];
 
   const requirements = find(request, "set_requirements").at(-1)?.requirements ?? program.requirements;
   const sites = find(request, "set_site");
@@ -221,10 +297,10 @@ export function applyChange(
   const total = sum(mix);
   const locks = find(request, "lock_total_units");
   const lockedTotalUnits = locks.length > 0 ? locks.at(-1)!.totalUnits : program.lockedTotalUnits;
-  if (request.preserveTotalUnits && total !== metrics.totalUnits) {
+  if (request.preserveTotalUnits && total !== origin.units.length) {
     return refuse(
       "total_changed",
-      `Vous voulez conserver ${plural(metrics.totalUnits, "logement")}, mais cette demande donnerait un total de ${formatNumber(total)}. Précisez quels logements retirer ou ajouter en contrepartie.`,
+      `Vous voulez conserver ${plural(origin.units.length, "logement")}, mais cette demande donnerait un total de ${formatNumber(total)}. Précisez quels logements retirer ou ajouter en contrepartie.`,
     );
   }
   if (lockedTotalUnits !== null && total !== lockedTotalUnits) {
@@ -373,7 +449,7 @@ export function applyChange(
     const all = checkRequirements(measureProgram(next));
     notes.push(...describeGaps(newBreaches(checkRequirements(measureProgram(program)), all), all));
   } else if (requirements.length > 0 || site) {
-    const before = checkRequirements(measureProgram({ ...program, requirements, site: build || !site ? site : (program.site ?? site) }));
+    const before = checkRequirements(measureProgram({ ...origin, requirements, site: build || !site ? site : (program.site ?? site) }));
     let broken = newBreaches(before, checkRequirements(measureProgram(next)));
     if (next.site && !build && sites.length === 0 && broken.some((c) => c.requirement === INSIDE || c.requirement === KEEP_OUT || PLACEMENT_RULES.has(c.requirement.subject))) {
       const buildings = settleBuildings(next, layoutBuilding(next));
@@ -396,7 +472,7 @@ export function applyChange(
     notes.push(...withoutEchoes(broken).map((c) => `Écart avec un souhait. ${describeBreach(c)}.`));
   }
 
-  if (isSameProgram(program, next)) {
+  if (isSameProgram(origin, next)) {
     return refuse(
       "no_change",
       mustRedistribute
@@ -404,7 +480,18 @@ export function applyChange(
         : "Le programme correspond déjà à cette demande : rien à modifier.",
     );
   }
-  return { ok: true, program: next, notes };
+  const renumbered = describeNewNumbers(origin, next, request);
+  return { ok: true, program: next, notes: renumbered ? [...notes, renumbered] : notes };
+}
+
+/** Le numéro d'un logement suit sa place dans l'étage : on dit le nouveau, pour ne pas le perdre de vue. */
+function describeNewNumbers(before: Program, after: Program, request: ChangeRequest): string | null {
+  const ids = new Set(find(request, "change_units").flatMap((o) => o.unitIds));
+  if (ids.size === 0 || ids.size > 4) return null;
+  const numbers = (program: Program) => new Map(layoutBuilding(program).units.map((u) => [u.unitId, u.label]));
+  const [was, is] = [numbers(before), numbers(after)];
+  const changed = [...ids].filter((id) => is.has(id) && is.get(id) !== was.get(id)).map((id) => `${was.get(id)} devient ${is.get(id)}`);
+  return changed.length > 0 ? `Les numéros suivent la place dans l'étage : ${changed.join(", ")}.` : null;
 }
 
 /** Les consignes que l'on peut retrouver en déplaçant un bâtiment. */

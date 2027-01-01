@@ -14,7 +14,7 @@ import {
 } from "react";
 import type { PerspectiveCamera } from "three";
 import { TYPOLOGY_COLORS } from "@/components/typology-colors";
-import { toSite, type BuildingLayout } from "@/domain/building";
+import { isInSight, toSite, type BuildingLayout } from "@/domain/building";
 import { formatArea } from "@/domain/program";
 import type { Envelope } from "@/domain/changes";
 import type { BuildingModelProps } from "./building-model";
@@ -32,10 +32,11 @@ export interface ViewerHandle {
 function CameraRig({
   layout,
   activeFloor,
+  highlightedUnitIds,
   streetAngle,
   hasNeighbours,
   ref,
-}: Pick<BuildingModelProps, "layout" | "activeFloor"> & {
+}: Pick<BuildingModelProps, "layout" | "activeFloor" | "highlightedUnitIds"> & {
   hasNeighbours: boolean;
   /** Avec un terrain, on le regarde toujours depuis sa rue : les implantations se comparent d'un coup d'œil. */
   streetAngle: number | null;
@@ -46,17 +47,24 @@ function CameraRig({
   const invalidate = useThree((s) => s.invalidate);
   const aspect = useThree((s) => s.size.width / Math.max(s.size.height, 1));
   const view = useRef<CameraView>("perspective");
+  /** Vrai quand la vue d'ensemble est prise de l'autre côté du bâtiment. */
+  const behind = useRef(false);
   const isFirst = useRef(true);
   /** Vrai dès que l'utilisateur a choisi son propre point de vue. */
   const moved = useRef(false);
   const framedFloor = useRef(activeFloor);
   const { width, depth, height } = layout.size;
 
+  const pointOf = useCallback(
+    (next: CameraView, fromBehind: boolean) => viewpointOf(layout, { view: next, activeFloor, streetAngle, hasNeighbours, fromBehind }, camera.fov, aspect),
+    [layout, activeFloor, streetAngle, hasNeighbours, camera, aspect],
+  );
   const show = useCallback(
-    (next: CameraView) => {
+    (next: CameraView, fromBehind = false) => {
       view.current = next;
+      behind.current = fromBehind;
       moved.current = false;
-      const { position, target } = viewpointOf(layout, { view: next, activeFloor, streetAngle, hasNeighbours }, camera.fov, aspect);
+      const { position, target } = pointOf(next, fromBehind);
       const smooth =
         !isFirst.current && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       isFirst.current = false;
@@ -68,7 +76,7 @@ function CameraRig({
       // Sans animation, rien d'autre ne demande une nouvelle image.
       invalidate();
     },
-    [layout, activeFloor, hasNeighbours, streetAngle, aspect, camera, invalidate],
+    [pointOf, invalidate],
   );
 
   // Recadre au démarrage, quand l'étage étudié change, et quand le bâtiment ou l'écran change
@@ -76,8 +84,17 @@ function CameraRig({
   useEffect(() => {
     const sameFloor = framedFloor.current === activeFloor;
     framedFloor.current = activeFloor;
-    if (!(moved.current && sameFloor)) show(view.current);
+    if (!(moved.current && sameFloor)) show(view.current, behind.current);
   }, [show, activeFloor]);
+
+  // Une proposition dont aucun logement ne se voit d'ici : on passe de l'autre côté du bâtiment.
+  useEffect(() => {
+    if (!highlightedUnitIds?.size || activeFloor !== null || view.current !== "perspective") return;
+    const sees = ([x, , z]: readonly [number, number, number]) => isInSight(layout, highlightedUnitIds, { x: x + layout.center.x, z: z + layout.center.z });
+    if (sees(moved.current ? camera.position.toArray() : pointOf("perspective", behind.current).position)) return;
+    const side = [false, true].find((fromBehind) => sees(pointOf("perspective", fromBehind).position));
+    if (side !== undefined) show("perspective", side);
+  }, [highlightedUnitIds, layout, activeFloor, camera, pointOf, show]);
 
   useImperativeHandle(
     ref,
@@ -198,7 +215,7 @@ export default function Viewer({
         aria-label="Maquette 3D du bâtiment. Le tableau « Logements » donne accès aux mêmes informations au clavier."
       >
         <Scene {...model} shownSite={shownSite} sun={sun} envelope={envelope} hoveredUnitId={hoveredUnitId} onHoverUnit={setHoveredUnitId} />
-        <CameraRig ref={ref} layout={layout} activeFloor={activeFloor} streetAngle={streetAngle} hasNeighbours={hasNeighbours} />
+        <CameraRig ref={ref} layout={layout} activeFloor={activeFloor} highlightedUnitIds={highlightedUnitIds} streetAngle={streetAngle} hasNeighbours={hasNeighbours} />
         <LabelProjector labels={labels} elements={labelElements} />
       </Canvas>
       <LabelLayer labels={labels} elements={labelElements} />

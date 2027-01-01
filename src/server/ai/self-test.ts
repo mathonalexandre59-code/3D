@@ -1,5 +1,5 @@
 import "server-only";
-import { applyInteriorSteps, describeOpenUnit, replyTo, replyToBrief, replyToMarket, type BriefLines, type Interpretation, type OpenUnit } from "@/domain/assistant";
+import { applyInteriorSteps, describeOpenUnit, interpretUnitSteps, NOTHING_POINTED, replyTo, replyToBrief, replyToMarket, type BriefLines, type Interpretation, type OpenUnit } from "@/domain/assistant";
 import { layoutBuilding } from "@/domain/building";
 import { applyChange } from "@/domain/changes";
 import { interiorOf, roomsOf } from "@/domain/interior";
@@ -40,7 +40,9 @@ export function testCases(): { program: ReturnType<typeof programFromBrief>; ope
         ? replyToMarket(interpretation, null, program)
         : interpretation.kind === "brief"
           ? studyReply(interpretation)
-          : replyTo(interpretation, program);
+          : interpretation.kind === "units"
+            ? replyTo(interpretUnitSteps(interpretation.steps, program, NOTHING_POINTED), program)
+            : replyTo(interpretation, program);
     if (reply.kind === "variants") return reply.items.map((i) => `${i.title} : ${i.summary}`).join(" ; ");
     return reply.kind === "proposal" ? reply.proposal.summary : reply.kind === "message" ? reply.text : "";
   };

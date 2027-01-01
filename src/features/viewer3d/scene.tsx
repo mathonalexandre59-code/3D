@@ -59,12 +59,14 @@ type Triple = [number, number, number];
 /** D'où regarder, et vers où, pour que tout tienne dans l'image. */
 export function viewpointOf(
   layout: BuildingLayout,
-  { view, activeFloor, streetAngle, hasNeighbours }: {
+  { view, activeFloor, streetAngle, hasNeighbours, fromBehind = false }: {
     view: CameraView;
     activeFloor: number | null;
     /** Avec un terrain, on le regarde toujours depuis sa rue : les implantations se comparent d'un coup d'œil. */
     streetAngle: number | null;
     hasNeighbours: boolean;
+    /** La même vue d'ensemble, depuis l'autre côté du bâtiment. */
+    fromBehind?: boolean;
   },
   fov: number,
   aspect: number,
@@ -74,7 +76,7 @@ export function viewpointOf(
   const visibleHeight = activeFloor === null ? layout.size.height : (activeFloor + 1) * GEOMETRY.floorHeight;
   const local = view !== "perspective" ? DIRECTIONS[view] : activeFloor !== null ? FLOOR_DIRECTION : hasNeighbours ? OVER_NEIGHBOURS : DIRECTIONS.perspective;
   // Vu de dessus, le terrain reste dans le même sens que sur son plan.
-  const direction = view === "top" ? local : facing(local, view === "perspective" ? (streetAngle ?? front) : front);
+  const direction = view === "top" ? local : facing(local, view === "perspective" ? (streetAngle ?? front) + (fromBehind ? 180 : 0) : front);
   const half: Triple = [frame.width / 2 + 4, visibleHeight / 2 + 1, frame.depth / 2 + 4];
   const fit = fitFrame(half, direction, fov, aspect);
   const distance = fit.distance * 1.06;

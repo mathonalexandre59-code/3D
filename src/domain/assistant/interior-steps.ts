@@ -15,8 +15,8 @@ import {
 } from "../interior";
 import { formatArea } from "../program";
 import type { InteriorSteps } from "./interpretation";
-import { analyse, type Goal, type Variant } from "../design";
-import { interpretInterior, roomWithArticle, TIGHT, type OpenUnit } from "./local-interior";
+import type { Goal, Variant } from "../design";
+import { interpretInterior, roomWithArticle, TIGHT, type OpenUnit, type Subject } from "./local-interior";
 
 /*
  * L'intérieur d'un logement, quand l'IA est nécessaire. Elle ne dessine rien : elle traduit une
@@ -98,13 +98,12 @@ export function describeOpenUnit(open: OpenUnit): string {
 
 /**
  * Exécute les phrases de l'IA, l'une après l'autre, sur le brouillon. Ce qui n'a pas pu être
- * fait est dit, avec la raison, et le contrôle du plan signale ce qu'elles ont dégradé.
- * `plan` vaut `null` si rien n'a changé. `variants` : l'utilisateur doit d'abord choisir.
+ * fait est dit, avec la raison. `plan` vaut `null` si rien n'a changé. `variants` : l'utilisateur doit d'abord choisir.
  */
 export function applyInteriorSteps(
   { steps, note }: InteriorSteps,
   open: OpenUnit,
-): { plan: Interior | null; variants?: { goal: Goal; variants: Variant[] }; text: string; suggestions: string[] } {
+): { plan: Interior | null; variants?: { goal: Goal; variants: Variant[] }; text: string; about?: Subject | null; again?: string | null; suggestions: string[] } {
   let current = open;
   const done: string[] = [];
   const answers: string[] = [];
@@ -122,7 +121,7 @@ export function applyInteriorSteps(
       return { plan: null, variants: { goal: reply.goal, variants: reply.variants }, text: text.filter(Boolean).join("\n\n"), suggestions: [] };
     }
     if (reply?.kind === "edit") {
-      current = { ...current, plan: reply.plan, rooms: roomsOf(reply.plan, current.shell) };
+      current = { ...current, plan: reply.plan, rooms: roomsOf(reply.plan, current.shell), subject: reply.about ?? current.subject, again: reply.again ?? null };
       done.push(reply.text.replace(TIGHT, ""));
     } else if (reply?.kind === "message") {
       answers.push(steps.length > 1 ? `« ${step} » : ${reply.text}` : reply.text);
@@ -132,18 +131,14 @@ export function applyInteriorSteps(
       answers.push(`« ${step} » : je ne sais pas le faire.`);
     }
   }
-  const check = (plan: Interior) => analyse({ shell: open.shell, plan }, open.design, open.saved).filter((f) => f.level !== "info");
-  const known = new Set(check(open.plan).map((f) => f.message));
-  const issues = current.plan === open.plan ? [] : check(current.plan).filter((f) => !known.has(f.message));
   const text = [
     done.length > 0 && note,
     done.length > 2 ? done.map((d) => `• ${d}`).join("\n") : done.join(" "),
     done.length > 0 && answers.length > 0 && "Je n'ai pas pu tout faire :",
     ...answers,
-    issues.length > 0 && `À vérifier sur le plan : ${issues.slice(0, 3).map((i) => i.message).join(" ")}`,
   ];
   return {
-    plan: current.plan === open.plan ? null : current.plan,
+    ...(current.plan === open.plan ? { plan: null } : { plan: current.plan, about: current.subject ?? null, again: done.length === 1 ? current.again : null }),
     text: text.filter(Boolean).join("\n\n"),
     suggestions: [...suggestions].slice(0, 4),
   };

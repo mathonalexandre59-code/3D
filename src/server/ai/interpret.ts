@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { interpretationSchema, type Interpretation, type KnownScenario } from "@/domain/assistant";
+import { interpretationSchema, type Interpretation, type KnownScenario, type Pointed } from "@/domain/assistant";
 import type { Program } from "@/domain/program";
 import { MAX_CALLS_PER_MINUTE, type AiConfig } from "./config";
 import { OpenAiError, askOpenAi, type Message, type Usage } from "./openai";
@@ -20,13 +20,15 @@ const answerSchema = z.object({ interpretation: interpretationSchema });
  */
 export async function interpretWithAi(
   { config, usage }: { config: AiConfig; usage: UsageStore },
-  { projectId, program, scenarios, openUnit, text, history }: {
+  { projectId, program, scenarios, openUnit, pointed, text, history }: {
     projectId: string;
     /** Le programme du scénario affiché. */
     program: Program;
     scenarios?: readonly KnownScenario[];
     /** Le logement ouvert, décrit par `describeOpenUnit`. */
     openUnit?: string | null;
+    /** Le logement choisi et le niveau affiché. */
+    pointed?: Pick<Pointed, "unitId" | "floor">;
     text: string;
     history: Message[];
   },
@@ -43,7 +45,7 @@ export async function interpretWithAi(
       instructions: INSTRUCTIONS,
       messages: [
         ...history,
-        { role: "user", content: `${describeSituation(program, scenarios, openUnit)}\n\nMessage de l'utilisateur :\n${text}` },
+        { role: "user", content: `${describeSituation(program, scenarios, openUnit, pointed)}\n\nMessage de l'utilisateur :\n${text}` },
       ],
     });
     await usage.record(projectId, answer.usage);

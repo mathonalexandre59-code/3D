@@ -159,7 +159,7 @@ test("visiter le logement et le modifier en parlant à l'assistant", async ({ pa
   await expect(log(page)).toContainText("Une cloison et une porte séparent maintenant le séjour et la cuisine.");
   await expect(plan(page).getByRole("button", { name: /^Porte entre (Séjour et Cuisine|Cuisine et Séjour)$/ })).toBeVisible();
   await send(page, "Annule");
-  await expect(log(page)).toContainText("Dernier geste annulé dans le logement.");
+  await expect(log(page)).toContainText("le plan est revenu à ce qu'il était avant");
   await expect(saveBar(page)).toBeHidden();
   await send(page, "Peins le séjour en vert");
   await send(page, "Enregistre l'aménagement");

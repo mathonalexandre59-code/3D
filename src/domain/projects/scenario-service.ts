@@ -129,7 +129,7 @@ export function scenarioService(store: ScenarioStore, projectId: string) {
           prompt,
           program: result ? result.program : base.program,
           summary: result
-            ? `À partir de « ${source.name} » : ${describeChange(base.program, result.program)}`.slice(0, 500)
+            ? `À partir de « ${source.name} » : ${describeChange(base.program, result.program, request)}`.slice(0, 500)
             : `Copie de « ${source.name} », version ${base.number}`,
         });
       }

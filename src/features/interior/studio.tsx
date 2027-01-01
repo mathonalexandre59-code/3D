@@ -16,6 +16,7 @@ import { PlanPicture } from "./plan-drawing";
 import { SelectionCard } from "./inspector";
 import { PlanEditor } from "./plan-editor";
 import { useUnderlay } from "./use-underlay";
+import { VariantBar } from "./variant-bar";
 import { beforeStudio, type OpenStudio, type StudioMode, type Tool } from "./use-studio";
 
 const Loading = () => <p className="grid h-full place-items-center text-sm text-ink-muted">Construction du logement…</p>;
@@ -288,6 +289,7 @@ export function StudioPanel({ studio, documents, similarCount, busy, error, webg
           {cardSide === "right" && card}
         </div>
         {cardSide === "left" && card && <div className="absolute top-16 left-3 z-20 flex max-h-[calc(100%-5rem)] flex-col">{card}</div>}
+        {mode !== "walk" && !showsBefore && !tracing && <VariantBar studio={studio} />}
         {hint && (
           <Floating>
             <p role="status">{hint}</p>

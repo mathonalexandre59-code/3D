@@ -6,6 +6,7 @@ const studio = (page: Page) => page.getByRole("region", { name: /^Intérieur du 
 const saveBar = (page: Page) => page.getByRole("region", { name: "Enregistrement" });
 const selection = (page: Page) => page.getByRole("region", { name: "Sélection" });
 const plan = (page: Page) => studio(page).getByRole("group", { name: /^Plan du logement/ });
+const variants = (page: Page) => studio(page).getByRole("region", { name: "Variantes" });
 const log = (page: Page) => page.getByRole("log", { name: "Conversation" });
 const panel = (page: Page) => page.getByRole("tabpanel");
 const version = (page: Page, n: number) => expect(page.getByRole("banner")).toContainText(`Version ${n}`);
@@ -23,15 +24,17 @@ test("transformer un T2 en T3 : variante, avant et après, enregistrement, alert
   await expect(plan(page)).toBeVisible();
   await send(page, "Transforme ce T2 en T3");
   await expect(log(page)).toContainText("Rien n'est enregistré avant votre accord.");
+  // La variante est aussitôt sur le plan ; un clic revient au plan d'avant.
+  await expect(plan(page)).toContainText("Chambre 2");
+  await variants(page).getByRole("button", { name: "Revenir au plan d'avant" }).click();
+  await expect(plan(page)).not.toContainText("Chambre 2");
+  await expect(saveBar(page)).toBeHidden();
+  await send(page, "Transforme ce T2 en T3");
+  await expect(plan(page)).toContainText("Chambre 2");
+  await variants(page).getByRole("button", { name: "Comparer" }).click();
   await expect(panel(page)).toContainText("Avantages");
   await expect(panel(page)).toContainText("Inconvénients");
   await expect(panel(page)).toContainText("1 chambre de plus");
-  // Tant que rien n'est choisi, le plan est celui d'origine.
-  await expect(saveBar(page)).toBeHidden();
-  await expect(plan(page)).not.toContainText("Chambre 2");
-
-  await panel(page).getByRole("button", { name: "Voir sur le plan" }).first().click();
-  await expect(plan(page)).toContainText("Chambre 2");
   await expect(saveBar(page)).toContainText("T2 → T3, non enregistré");
   await page.getByRole("button", { name: "Avant", exact: true }).click();
   await expect(studio(page).getByRole("img", { name: "Plan enregistré du logement A002" })).not.toContainText("Chambre 2");
@@ -111,8 +114,7 @@ test("un mur porteur et une gaine indiqués ne bougent plus", async ({ page }) =
 
   // La demande donnée en exemple dans le cahier des charges : les variantes contournent le mur.
   await send(page, "Optimise cet appartement pour obtenir un T3 plus fonctionnel.");
-  await expect(panel(page).getByRole("button", { name: "Voir sur le plan" }).first()).toBeVisible();
-  await panel(page).getByRole("button", { name: "Voir sur le plan" }).first().click();
+  await expect(variants(page)).toBeVisible();
   await expect(bearing).toBeAttached();
   await panel(page).getByRole("button", { name: "Revenir au plan précédent" }).click();
   await expect(saveBar(page)).toBeHidden();
@@ -147,13 +149,15 @@ test("les règles du projet se règlent, et une règle bloquante empêche l'enre
   await expect(saveBar(page)).toBeHidden();
 });
 
-test("l'IA propose des variantes, sans choisir à la place de l'utilisateur", async ({ page }) => {
+test("l'IA propose des variantes, sans rien enregistrer à la place de l'utilisateur", async ({ page }) => {
   await createHorizonCopy(page);
   await send(page, "Entre dans le A002");
   await expect(plan(page)).toBeVisible();
   await send(page, "La famille attend un deuxième enfant, que faire ?");
   await expect(log(page)).toContainText("Une chambre de plus répondrait à ce besoin.");
   await expect(log(page)).toContainText("Demande interprétée par l'IA");
-  await expect(panel(page).getByRole("button", { name: "Voir sur le plan" }).first()).toBeVisible();
-  await expect(saveBar(page)).toBeHidden();
+  await expect(variants(page)).toBeVisible();
+  await expect(saveBar(page)).toContainText("non enregistré");
+  await expect(variants(page).getByRole("button", { name: "Revenir au plan d'avant" })).toBeVisible();
+  await version(page, 1);
 });

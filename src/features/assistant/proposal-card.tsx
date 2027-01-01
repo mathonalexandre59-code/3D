@@ -1,9 +1,11 @@
 import { clsx } from "clsx";
-import { Box, Check, ChevronDown, Undo2, X } from "lucide-react";
+import { Box, Check, ChevronDown, CornerDownRight, Minus, Plus, Undo2, X } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { french } from "@/components/ui/french";
 import { Notice } from "@/components/ui/notice";
-import type { ProposalEntry } from "@/domain/assistant";
+import type { ProposalEntry, Quantity } from "@/domain/assistant";
+import { sortRows } from "@/domain/changes";
 import { plural } from "@/domain/program";
 import { ComparisonRows } from "./comparison-table";
 
@@ -25,6 +27,9 @@ export function ProposalCard({
   onEdit,
   onShowModel,
   onUndo,
+  quantity,
+  onQuantity,
+  onJoin,
 }: {
   entry: ProposalEntry;
   /** Vrai si la proposition peut encore être acceptée. */
@@ -45,9 +50,26 @@ export function ProposalCard({
   onShowModel: () => void;
   /** Présent tant que cette modification est la dernière du programme affiché. */
   onUndo?: () => void;
+  /** Ce que l'on règle sans réécrire la demande : « 5 logements ». */
+  quantity?: Quantity | null;
+  onQuantity: (value: number) => void;
+  /** Reprend aussi la demande que celle-ci a remplacée. Absent si les deux ne vont pas ensemble. */
+  onJoin?: () => void;
 }) {
   const { proposal } = entry;
   const [showsRows, setShowsRows] = useState(false);
+  // Une demande corrigée, remplacée ou refusée n'a plus à attirer l'œil.
+  if (!open && !error && (entry.status === "refused" || entry.status === "replaced" || entry.status === "revised")) {
+    return (
+      <section aria-label="Proposition de modification" className="text-[13px] text-ink-muted">
+        {otherScenario !== null && <Elsewhere name={otherScenario} />}
+        <h3 className="font-medium text-ink-soft">{proposal.summary}</h3>
+        <p className="flex items-center gap-1.5">
+          <Outcome entry={entry} undone={undone} otherScenario={otherScenario} canSave={canSave} />
+        </p>
+      </section>
+    );
+  }
   // Une demande déjà tranchée tient en deux lignes : la carte complète ne sert qu'à décider.
   if (!open) {
     return (
@@ -90,6 +112,7 @@ export function ProposalCard({
       </section>
     );
   }
+  const { main, detail } = sortRows(proposal.rows);
   return (
     <section
       aria-label="Proposition de modification"
@@ -98,20 +121,51 @@ export function ProposalCard({
       <div className="px-4 pt-3.5 pb-3">
         {otherScenario !== null && <Elsewhere name={otherScenario} />}
         <h3 className="font-semibold">{proposal.summary}</h3>
-        {proposal.keptTotal !== null && (
-          <p className="mt-0.5 text-xs text-ink-muted">Toujours {plural(proposal.keptTotal, "logement")}</p>
+        {(quantity || proposal.keptTotal !== null) && (
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+            {quantity && <Stepper quantity={quantity} disabled={disabled} onChange={onQuantity} />}
+            {proposal.keptTotal !== null && <p className="text-xs text-ink-muted">Toujours {plural(proposal.keptTotal, "logement")}</p>}
+          </div>
+        )}
+        {onJoin && (
+          <button type="button" disabled={disabled} onClick={onJoin} className="mt-1.5 flex items-center gap-1.5 text-left text-[13px] font-medium text-navy underline-offset-4 hover:underline disabled:opacity-50">
+            <CornerDownRight className="size-3.5 shrink-0" aria-hidden />
+            Faire aussi la demande précédente
+          </button>
         )}
       </div>
 
       <div className="border-t border-line">
-        <ComparisonRows caption="Avant et après la modification" rows={proposal.rows} />
+        <ComparisonRows caption="Avant et après la modification" rows={main} />
+        {detail.length > 0 && (
+          <>
+            {showsRows && (
+              <div className="border-t border-line">
+                <ComparisonRows caption="Détail de la modification" rows={detail} />
+              </div>
+            )}
+            <button
+              type="button"
+              aria-expanded={showsRows}
+              onClick={() => setShowsRows(!showsRows)}
+              className="flex h-9 w-full items-center gap-1 border-t border-line px-4 text-[13px] font-medium text-ink-muted hover:text-ink"
+            >
+              {showsRows ? "Masquer le détail" : "Tout ce qui change"}
+              <ChevronDown className={clsx("size-3.5 transition-transform", showsRows && "rotate-180")} aria-hidden />
+            </button>
+          </>
+        )}
       </div>
 
       {(proposal.notes.length > 0 || proposal.warnings.length > 0) && (
         <div className="space-y-2 border-t border-line p-3">
-          {proposal.notes.map((note) => (
-            <Notice key={note}>{note}</Notice>
-          ))}
+          {proposal.notes.length > 0 && (
+            <ul className="space-y-1 px-1 text-[13px] text-ink-soft">
+              {proposal.notes.map((note) => (
+                <li key={note}>{french(note)}</li>
+              ))}
+            </ul>
+          )}
           {proposal.warnings.map((warning) => (
             <Notice key={warning} tone="warning">
               {warning}
@@ -155,6 +209,25 @@ export function ProposalCard({
   );
 }
 
+const step = "grid size-8 place-items-center rounded-lg text-navy transition-colors enabled:hover:bg-tint disabled:text-ink-muted disabled:opacity-40";
+
+/** « − 5 logements + » : la proposition et la maquette se recalculent aussitôt. */
+function Stepper({ quantity: { value, min, max, label }, disabled, onChange }: { quantity: Quantity; disabled: boolean; onChange: (value: number) => void }) {
+  return (
+    <div role="group" aria-label="Quantité" className="-ml-1 flex items-center rounded-lg border border-line-strong">
+      <button type="button" aria-label="Diminuer" disabled={disabled || value <= min} onClick={() => onChange(value - 1)} className={step}>
+        <Minus className="size-3.5" aria-hidden />
+      </button>
+      <span className="min-w-20 px-1 text-center text-[13px] font-semibold tabular-nums" aria-live="polite">
+        {label}
+      </span>
+      <button type="button" aria-label="Augmenter" disabled={disabled || value >= max} onClick={() => onChange(value + 1)} className={step}>
+        <Plus className="size-3.5" aria-hidden />
+      </button>
+    </div>
+  );
+}
+
 const Elsewhere = ({ name }: { name: string }) => <p className="mb-0.5 text-xs text-ink-muted">{name ? `Dans « ${name} »` : "Dans un scénario supprimé depuis"}</p>;
 
 function Outcome({
@@ -177,6 +250,7 @@ function Outcome({
     );
   }
   if (entry.status === "pending" && otherScenario) return `En attente. Ouvrez « ${otherScenario} » pour décider`;
+  if (entry.status === "revised") return "Reprise dans la suite";
   if (entry.status !== "accepted") return "Non appliquée, le programme ou la demande a changé depuis";
   const version = entry.saved ? `version ${entry.saved.number}` : "nouvelle version";
   if (undone) return `Acceptée (${version}), puis annulée`;

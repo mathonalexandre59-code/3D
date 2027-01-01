@@ -29,6 +29,10 @@ test("la présentation se déroule comme le guide l'annonce", async ({ page }) =
   await proposalBar(page).getByRole("button", { name: "Actuel" }).click();
   await expectMix(page, { T2: 10, T3: 20, T4: 10 });
   await proposalBar(page).getByRole("button", { name: "Proposition" }).click();
+  await send(page, "Plutôt 4");
+  await expect(log.getByRole("region").last()).toContainText("4 T2 en moins, 4 T3 en plus");
+  await log.getByRole("button", { name: "Augmenter" }).click();
+  await expect(log.getByRole("region").last()).toContainText("5 T2 en moins, 5 T3 en plus");
   await accept();
   await expect(banner).toContainText("Version 2");
   await expectMix(page, { T2: 5, T3: 25, T4: 10 });
@@ -43,7 +47,14 @@ test("la présentation se déroule comme le guide l'annonce", async ({ page }) =
   await studio.getByRole("button", { name: "Fin de journée" }).click();
   await send(page, "Peins le séjour en vert");
   await expect(log).toContainText("vert sauge");
+  await send(page, "Plutôt en bleu");
+  await expect(log).toContainText("bleu clair");
   await studio.getByRole("button", { name: "Plan", exact: true }).click();
+  await send(page, "Agrandis la chambre 1");
+  await expect(log.getByRole("row", { name: /^Chambre 1/ })).toBeVisible();
+  await expect(studio.getByTestId("changes")).toBeAttached();
+  await send(page, "C'était mieux avant");
+  await expect(log).toContainText("le plan est revenu à ce qu'il était avant");
   await send(page, "Ferme la cuisine");
   await expect(log).toContainText("Une cloison et une porte séparent maintenant le séjour et la cuisine.");
   await studio.getByRole("checkbox", { name: "Aussi pour les 24 autres T3 identiques" }).check();
@@ -56,11 +67,12 @@ test("la présentation se déroule comme le guide l'annonce", async ({ page }) =
   // 5. Un T2 devient un T3
   await send(page, "Entre dans un T2");
   await send(page, "Transforme ce T2 en T3");
-  await page.getByRole("button", { name: "Voir sur le plan" }).first().click();
   await studio.getByRole("button", { name: "Avant", exact: true }).click();
   await studio.getByRole("button", { name: "Après", exact: true }).click();
   await studio.getByRole("button", { name: "Maquette", exact: true }).click();
   await expect(studio.getByText(/^Chambre 2\s*\d/)).toBeVisible();
+  await studio.getByRole("region", { name: "Variantes" }).getByRole("button", { name: "Comparer" }).click();
+  await expect(page.getByRole("tabpanel")).toContainText("Avantages");
   await openTool(page, "Analyse");
   await expect(page.getByRole("tabpanel")).toContainText(/« Chambre 1 » mesure .* moins que les 9\s*m²/);
   await studio.getByRole("button", { name: "Abandonner" }).click();

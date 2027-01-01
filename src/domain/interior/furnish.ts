@@ -1,4 +1,5 @@
 import { FURNITURE } from "./catalogue";
+import { inspectPlan } from "./checks";
 import {
   FACING,
   TOUCH,
@@ -202,6 +203,23 @@ export class Furnisher {
     return null;
   }
 
+  /** Repose un meuble au plus près de sa place, contre un mur s'il y était. Faux s'il ne tient nulle part. */
+  replace(room: Room, item: Item, isBacked: boolean): boolean {
+    const turned = (rotation: Rotation) => (rotation === item.rotation ? 0 : rotation === OPPOSITE[item.rotation] ? 0.4 : 0.6);
+    const found = this.candidates(room, item.type).map((c) => ({ item: c.item, score: -distance(c.item, item) - turned(c.item.rotation) }));
+    if (!isBacked) {
+      for (let x = room.bounds.x0; x <= room.bounds.x1; x += 0.1)
+        for (let y = room.bounds.y0; y <= room.bounds.y1; y += 0.1) {
+          const free: Draft = { type: item.type, rotation: item.rotation, x: cm(x), y: cm(y) };
+          if (this.fits(room, free, false)) found.push({ item: free, score: -distance(free, item) });
+        }
+    }
+    const placed = this.best(found);
+    // Le même meuble, déplacé : il garde son identifiant.
+    if (placed) placed.id = item.id;
+    return placed !== null;
+  }
+
   /** Un meuble au milieu de la pièce, le plus près possible du point donné. */
   placeFree(room: Room, types: FurnitureType[], target: Point): Item | null {
     for (const type of types) {
@@ -373,6 +391,99 @@ export function refitBathroom(plan: Interior, shell: Shell, room: Room, wanted: 
   const placed = f.items.filter((i) => within(room.cells, i)).map((i) => i.type);
   const complete = placed.includes(wanted) && placed.includes("washbasin") && (!own.includes("toilet") || placed.includes("toilet"));
   return complete ? { ...plan, items: f.items } : null;
+}
+
+/** Ce qui se pose au milieu d'une pièce, sans mur derrière. */
+const isFree = (type: FurnitureType) => /^(?:dining|coffee_table|armchair|rug|island|plant|lamp)/.test(type);
+
+const troublesOf = (plan: Interior, shell: Shell) => inspectPlan(plan, shell).filter((i) => i.code === "furniture" || i.code === "passage");
+
+/**
+ * Quand une cloison recule, les meubles qui y étaient adossés reculent avec elle : une armoire ne
+ * reste pas au milieu de la pièce. Le tapis et la table basse suivent leur canapé.
+ */
+function follow(before: Interior, after: Interior, shell: Shell): Interior {
+  const shifts = new Map<string, Point>();
+  for (const wall of before.walls) {
+    const moved = after.walls.find((w) => w.id === wall.id);
+    if (!moved) continue;
+    const [was, now] = [spanOf(wall), spanOf(moved)];
+    const by = now.line - was.line;
+    if (was.vertical !== now.vertical || Math.abs(by) < TOUCH) continue;
+    for (const item of before.items) {
+      const facing = FACING[item.rotation];
+      const toward = was.vertical ? facing.x : facing.y;
+      // Seulement ceux dont le dos perd son appui : la cloison s'éloigne.
+      if (isFree(item.type) || toward === 0 || toward * by > 0) continue;
+      const area = itemArea(item);
+      const back = was.vertical ? (toward > 0 ? area.x0 : area.x1) : toward > 0 ? area.y0 : area.y1;
+      const along = was.vertical ? item.y : item.x;
+      const leans = Math.abs(back - (was.line + (toward * thicknessOf(wall)) / 2)) < 0.03 && along > was.from && along < was.to && along > now.from && along < now.to;
+      if (!leans) continue;
+      const shift = was.vertical ? { x: by, y: 0 } : { x: 0, y: by };
+      shifts.set(item.id, shift);
+      if (!item.type.startsWith("sofa")) continue;
+      const front = frontArea(item, 0.8);
+      for (const other of before.items) if (/^(?:rug|coffee_table)$/.test(other.type) && overlaps(front, itemArea(other))) shifts.set(other.id, shift);
+    }
+  }
+  if (shifts.size === 0) return after;
+  const shifted = (plan: Interior, ids: ReadonlySet<string>): Interior => ({
+    ...plan,
+    items: plan.items.map((i) => (ids.has(i.id) ? { ...i, x: cm(i.x + shifts.get(i.id)!.x), y: cm(i.y + shifts.get(i.id)!.y) } : i)),
+  });
+  let count = troublesOf(after, shell).length;
+  const all = shifted(after, new Set(shifts.keys()));
+  if (troublesOf(all, shell).length <= count) return all;
+  // Ensemble, ils gêneraient : chacun suit s'il le peut.
+  let plan = after;
+  for (const id of shifts.keys()) {
+    const next = shifted(plan, new Set([id]));
+    const found = troublesOf(next, shell).length;
+    if (found <= count) [plan, count] = [next, found];
+  }
+  return plan;
+}
+
+/**
+ * Après un changement des cloisons : les meubles adossés à une cloison qui recule la suivent, et
+ * ceux qu'elle gêne sont reposés dans leur pièce, au plus près de leur place. Un meuble qui ne
+ * tient plus nulle part reste où il est, et le contrôle le signale.
+ */
+export function resettle(before: Interior, changed: Interior, shell: Shell): Interior {
+  const troubles = (plan: Interior) => troublesOf(plan, shell);
+  const after = follow(before, changed, shell);
+  const known = new Set(troubles(before).map((t) => t.message + t.target?.id));
+  const now = troubles(after);
+  const ids = new Set(now.flatMap((t) => (t.target?.type === "item" && !known.has(t.message + t.target.id) ? [t.target.id] : [])));
+  if (ids.size === 0) return after;
+  const rooms = roomsOf(after, shell);
+  const roomFor = (item: Item) => rooms.find((r) => within(r.cells, item));
+  const size = ({ type }: Item) => FURNITURE[type].width * FURNITURE[type].depth;
+  /** Reprend ces meubles, du plus grand au plus petit. `stuck` : ceux qui n'ont pas trouvé de place. */
+  const settle = (moving: ReadonlySet<string>) => {
+    const f = new Furnisher(after, shell, after.items.filter((i) => !moving.has(i.id)));
+    const stuck = after.items
+      .filter((i) => moving.has(i.id))
+      .sort((a, b) => size(b) - size(a))
+      .filter((item) => {
+        const room = roomFor(item);
+        if (room && f.replace(room, item, !isFree(item.type))) return false;
+        f.items.push(item);
+        return true;
+      });
+    // L'ordre des meubles reste celui du plan de départ.
+    const plan: Interior = { ...after, items: after.items.map((i) => f.items.find((o) => o.id === i.id)!) };
+    return { plan, stuck, count: troubles(plan).length };
+  };
+  const first = settle(ids);
+  const best = [first, { plan: after, count: now.length }];
+  if (first.stuck.length > 0) {
+    // Un meuble ne trouve pas de place parmi les autres : on reprend alors tous ceux de sa pièce.
+    const crowded = new Set(first.stuck.map(roomFor));
+    best.unshift(settle(new Set(after.items.filter((i) => ids.has(i.id) || crowded.has(roomFor(i))).map((i) => i.id))));
+  }
+  return best.reduce((a, b) => (b.count <= a.count ? b : a)).plan;
 }
 
 const KITCHEN_ITEMS: readonly FurnitureType[] = ["kitchen_large", "kitchen", "kitchen_small", "fridge", "island"];

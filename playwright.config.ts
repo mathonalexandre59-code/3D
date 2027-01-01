@@ -38,7 +38,7 @@ const application = (port: number, env: Record<string, string> = {}) =>
 export default defineConfig({
   testDir: "tests/e2e",
   outputDir: `test-results/${withSupabase ? "supabase" : "local"}`,
-  testMatch: withSupabase ? ["supabase.spec.ts", "team.spec.ts"] : ["landing.spec.ts", "local.spec.ts", "ground.spec.ts", "land.spec.ts", "interior.spec.ts", "survey.spec.ts", "design.spec.ts", "scenarios.spec.ts", "documents.spec.ts", "demonstration.spec.ts", "market.spec.ts", "export.spec.ts", "projects.spec.ts"],
+  testMatch: withSupabase ? ["supabase.spec.ts", "team.spec.ts"] : ["landing.spec.ts", "local.spec.ts", "conversation.spec.ts", "ground.spec.ts", "land.spec.ts", "interior.spec.ts", "survey.spec.ts", "design.spec.ts", "scenarios.spec.ts", "documents.spec.ts", "demonstration.spec.ts", "market.spec.ts", "export.spec.ts", "projects.spec.ts"],
   fullyParallel: true,
   workers: 3,
   timeout: 40_000 * patience,

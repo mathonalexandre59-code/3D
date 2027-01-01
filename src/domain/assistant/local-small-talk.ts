@@ -46,3 +46,11 @@ export function interpretDecision(text: string): "accept" | "refuse" | null {
   const sentence = normalize(text);
   return ACCEPT.test(sentence) ? "accept" : REFUSE.test(sentence) ? "refuse" : null;
 }
+
+/** « Remets comme avant », « c'était mieux avant » : revenir à l'état d'avant la dernière demande. */
+const WENT_BACK = /^(?:non )?(?:(?:remet(?:s|tre|tez)?|revien(?:s|t)|reveni[rz]|retourne[rz]?|retour)(?:-la|-le)? (?:ca |tout )?(?:comme (?:c etait )?avant|en arriere|(?:a|au) (?:l )?(?:etape|etat|plan) (?:d )?(?:avant|precedente?))|c etait mieux avant|je preferais avant|comme avant)[\s.!]*$/;
+export const wantsBack = (sentence: string) => WENT_BACK.test(sentence);
+
+/** « Quels logements ont changé ? » : la liste, pour une proposition en attente. */
+const CHANGED = /^(?:(?:quels?|quelles?) (?:sont les )?(?:logements|t[1-5])(?: (?:vont|ont|seront|sont|va|a))?(?: (?:change\w*|ete modifie\w*|modifie\w*|concerne\w*|touche\w*|bouge\w*))|(?:ca|cela) (?:change|concerne|touche) (?:quels|quoi|lesquels)(?: logements)?|lesquels(?: (?:changent|ont change|sont (?:concernes|touches|modifies)))?|qu est[ -]ce qui (?:change|va changer))[\s?.!]*$/;
+export const asksWhatChanges = (text: string) => CHANGED.test(normalize(text));

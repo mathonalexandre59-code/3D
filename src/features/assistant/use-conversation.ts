@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  asksWhatChanges,
+  buildProposal,
+  completeAnswer,
   exampleRequests,
   exportRequested,
+  interpretChoice,
   interpretDecision,
+  interpretFollowUp,
   interpretLocally,
+  interpretUnitSteps,
   isDecision,
   landToFind,
+  listChangedUnits,
   reconcileEntries,
   recentEntries,
   renewProposal,
@@ -15,24 +22,35 @@ import {
   replyToMarket,
   replyToScenario,
   replyToVariants,
+  quantityOf,
+  sayRequest,
+  unplacedRequest,
+  usefulRequests,
   viewRequested,
+  withQuantity,
   type DecisionEntry,
+  type EditEntry,
   type Entry,
   type ExportRequest,
   type InteriorSteps,
-  type Interpretation,
+  type Pointed,
   type ProposalEntry,
   type Reply,
+  type Thread,
+  type Understood,
   type VariantItem,
   type VariantsEntry,
   type ViewRequest,
 } from "@/domain/assistant";
+import { applyChange, combineRequests, describeChange, unitChanges, type ChangeRequest } from "@/domain/changes";
 import type { MarketProfile } from "@/domain/market";
 import { computeMetrics } from "@/domain/program";
 import { nextScenarioNames, type ProgramRevision } from "@/domain/projects";
 import { interpretMessage, saveConversation, type InterpretResult } from "@/server/assistant/actions";
 import type { Scenarios } from "../workspace/use-scenarios";
 
+/** Ce que répond une demande faite dans un logement : un message, ou un changement du plan et ses effets. */
+export type InsideAnswer = { text: string; suggestions: string[] } | { edit: Omit<EditEntry, "id" | "kind" | "status" | "byAi"> };
 type NewEntry = Entry extends infer E ? (E extends Entry ? Omit<E, "id"> : never) : never;
 
 const SIMPLE_ONLY = "Je comprends les demandes simples, comme celles-ci :";
@@ -49,12 +67,17 @@ const FAILURES: Record<Extract<InterpretResult, { ok: false }>["reason"], string
 
 const WAITING = "Un collègue a enregistré une version qui s'oppose à votre travail en cours. Choisissez d'abord ce que vous gardez, en haut de l'écran.";
 
-const STATUS_FOR_AI = { pending: "en attente", accepted: "acceptée", refused: "refusée", replaced: "non appliquée" };
+const STATUS_FOR_AI = { pending: "en attente", accepted: "acceptée", refused: "refusée", replaced: "non appliquée", revised: "corrigée ensuite" };
+
+/** La demande qui modifie le programme, dans une proposition. `null` : elle fait autre chose. */
+const requestOf = (entry: DecisionEntry | null): ChangeRequest | null =>
+  entry?.kind === "proposal" && entry.proposal.action.type === "change" ? entry.proposal.action.request : null;
 
 /** Résumé d'un échange pour l'IA : jamais plus que les quatre derniers messages. */
 function recentHistory(entries: Entry[]) {
   const describe = (entry: Entry) => {
     if (entry.kind === "proposal") return `Proposition ${STATUS_FOR_AI[entry.status]} : ${entry.proposal.summary}`;
+    if (entry.kind === "edit") return `${entry.text}${entry.status === "undone" || entry.status === "lost" ? " (annulé ensuite)" : ""}`;
     if (entry.kind !== "variants") return entry.text;
     return `Variantes, décision ${STATUS_FOR_AI[entry.status]} : ${entry.items.map((i) => `${i.name}, ${i.summary}`).join(" ; ")}`;
   };
@@ -81,7 +104,10 @@ export function useConversation({
   onFindLand,
   openUnit,
   onInteriorSteps,
-  interiorExamples,
+  insideExamples,
+  pointed: onScreen,
+  shownVariantId,
+  onShowVariant,
 }: {
   projectId: string;
   initialEntries: Entry[];
@@ -97,8 +123,8 @@ export function useConversation({
   market: MarketProfile | null;
   /** Une question de marché attend le choix de la commune. */
   onMissingCommune: () => void;
-  /** Traite une demande sur l'intérieur d'un logement. `null` si ce n'en est pas une. */
-  onInterior: (text: string) => { text: string; suggestions: string[] } | null;
+  /** Traite une demande sur l'intérieur d'un logement. `null` si ce n'en est pas une, "done" si tout est dit. `onlyChanges` : sans poser de question. */
+  onInterior: (text: string, onlyChanges?: boolean) => InsideAnswer | "done" | null;
   /** L'utilisateur veut un document à remettre à un client. Rend la réponse à écrire. */
   onExport: (request: ExportRequest) => string;
   /** L'utilisateur veut regarder la maquette autrement : un niveau, un point de vue. */
@@ -108,9 +134,14 @@ export function useConversation({
   /** Le logement ouvert, tel qu'on le décrit à l'IA. `null` si l'on regarde le bâtiment. */
   openUnit: { id: string; describe: () => string } | null;
   /** Exécute les phrases de l'IA dans le logement qui était ouvert au moment de la demande. */
-  onInteriorSteps: (answer: InteriorSteps, unitId: string | null) => { text: string; suggestions: string[] };
-  /** Des demandes possibles pour le logement ouvert. `null` si l'on regarde le bâtiment. */
-  interiorExamples: string[] | null;
+  onInteriorSteps: (answer: InteriorSteps, unitId: string | null) => InsideAnswer;
+  /** Des demandes utiles dans le logement ouvert. `null` si l'on regarde le bâtiment. */
+  insideExamples: string[] | null;
+  /** Le logement choisi et le niveau affiché : « ce logement », « cet étage ». */
+  pointed: Pick<Pointed, "unitId" | "floor">;
+  /** La variante proposée visible dans la maquette : « garde celle-là ». */
+  shownVariantId: string | null;
+  onShowVariant: (id: string) => void;
 }) {
   const { scenarios, active, revision, history, load, commit, committing } = state;
   const [entries, setEntries] = useState<Entry[]>(() => reconcileEntries(initialEntries, history, scenarios));
@@ -119,20 +150,34 @@ export function useConversation({
   /** La dernière conversation dont l'enregistrement est confirmé. */
   const [savedEntries, setSavedEntries] = useState(entries);
   const [saveFailed, setSaveFailed] = useState(false);
+  /** Les logements touchés par la dernière demande acceptée : « agrandis-les ». */
+  const [touched, setTouched] = useState<{ revisionId: string; unitIds: string[] } | null>(null);
   const busy = thinking || committing;
   const programExamples = useMemo(() => exampleRequests(computeMetrics(revision.program)), [revision]);
-  const examples = interiorExamples ?? programExamples;
+  const examples = insideExamples ?? programExamples;
 
   /** La seule décision que l'on peut encore prendre : elle porte sur la version affichée. */
   const pending =
     entries.findLast((e): e is DecisionEntry => isDecision(e) && e.status === "pending" && e.baseRevisionId === revision.id) ??
     null;
 
-  const add = useCallback((entry: NewEntry) => {
+  const waiting = requestOf(pending);
+  const lastAccepted = entries.findLast((e): e is ProposalEntry => e.kind === "proposal" && e.status === "accepted" && e.saved?.id === revision.id);
+  const accepted = requestOf(lastAccepted ?? null);
+  const pointed = useMemo((): Pointed => {
+    const named = (waiting ?? accepted)?.operations.flatMap((o) => (o.action === "change_units" ? o.unitIds : [])) ?? [];
+    return { unitId: onScreen.unitId, floor: onScreen.floor, recent: named.length > 0 ? named : touched?.revisionId === revision.id ? touched.unitIds : [] };
+  }, [onScreen.unitId, onScreen.floor, waiting, accepted, touched, revision.id]);
+  /** « Passe ce logement en T4 », puis un clic sur le logement : il ne reste qu'à confirmer. */
+  const unplaced = useMemo(() => unplacedRequest(entries, revision.program, openUnit?.id ?? pointed.unitId), [entries, revision.program, openUnit?.id, pointed.unitId]);
+  /** Ce qu'il peut être utile de demander maintenant. Rien tant qu'une décision est attendue. */
+  const useful = useMemo(() => insideExamples ?? usefulRequests(revision.program, pointed), [insideExamples, revision.program, pointed]);
+
+  const add = useCallback((entry: NewEntry, before: "replaced" | "revised" = "replaced") => {
     setEntries((all) => {
       const previous: Entry[] =
         entry.kind === "proposal" || entry.kind === "variants"
-          ? all.map((e) => (isDecision(e) && e.status === "pending" ? { ...e, status: "replaced" } : e))
+          ? all.map((e) => (isDecision(e) && e.status === "pending" ? { ...e, status: before } : e))
           : all;
       return recentEntries([...previous, { ...entry, id: (all.at(-1)?.id ?? -1) + 1 }]);
     });
@@ -141,6 +186,12 @@ export function useConversation({
     (text: string, suggestions: string[] = [], byAi = false) => add({ kind: "message", text, suggestions, table: null, byAi }),
     [add],
   );
+  const answer = (said: InsideAnswer, byAi = false) =>
+    "edit" in said ? add({ kind: "edit", ...said.edit, status: "draft", byAi }) : note(said.text, said.suggestions, byAi);
+  /** Un changement du plan annulé, rétabli, enregistré ou abandonné : sa carte le dit aussi. */
+  const markEdits = (keys: readonly string[], status: EditEntry["status"]) => {
+    if (keys.length > 0) setEntries((all) => all.map((e) => (e.kind === "edit" && keys.includes(e.key) ? { ...e, status } : e)));
+  };
   const update = <K extends DecisionEntry["kind"]>(
     { id, kind }: Extract<DecisionEntry, { kind: K }>,
     change: Partial<Extract<DecisionEntry, { kind: K }>>,
@@ -159,7 +210,7 @@ export function useConversation({
       });
   }, [projectId, entries, busy, canSave]);
 
-  const reply = async (interpretation: Exclude<Interpretation, InteriorSteps>, said: string): Promise<Reply> => {
+  const reply = async (interpretation: Exclude<Understood, { kind: "interior" | "units" }>, said: string): Promise<Reply> => {
     switch (interpretation.kind) {
       case "history":
         return replyToHistory(interpretation, { current: revision, history, load });
@@ -192,16 +243,33 @@ export function useConversation({
     if (await accept(pending)) note("C'est fait. La maquette et les chiffres sont à jour ; vous pouvez annuler à tout moment.");
   };
 
-  const send = async (text: string) => {
+  /** « La deuxième », « garde la première » : un choix parmi les scénarios proposés. */
+  const choose = (text: string): boolean => {
+    if (pending?.kind !== "variants") return false;
+    const shown = pending.items.findIndex((i) => i.id === shownVariantId);
+    const choice = interpretChoice(text, pending.items.length, shown < 0 ? null : shown);
+    if (!choice) return false;
+    const { id, name, title } = pending.items[choice.rank];
+    if (choice.keep) void (/appliqu/i.test(text) ? applyVariant(pending, id) : createVariants(pending, [id]));
+    else {
+      onShowVariant(id);
+      note(`Voici « ${title ?? name} » dans la maquette. Rien n'est encore enregistré.`, ["Garde celle-là", "Applique celle-là"]);
+    }
+    return true;
+  };
+
+  const send = async (typed: string) => {
+    let text = typed;
     add({ kind: "user", text });
     setError(null);
     const decision = interpretDecision(text);
     if (decision) return decide(decision);
+    if (choose(text)) return;
     const wanted = exportRequested(text);
     if (wanted) return note(onExport(wanted));
     // L'intérieur des logements : les phrases simples se traitent dans le navigateur, sans IA.
     const interior = onInterior(text);
-    if (interior) return note(interior.text, interior.suggestions);
+    if (interior) return interior === "done" ? undefined : answer(interior);
     const look = viewRequested(text, revision.program);
     if (look) {
       const { text: answer, suggestions } = onView(look);
@@ -212,52 +280,118 @@ export function useConversation({
       onFindLand(land);
       return note(`J'ouvre la carte du cadastre et j'y cherche « ${land} ». Vérifiez la parcelle, ajoutez ses voisines si besoin, puis cliquez sur « Utiliser ce terrain ».`);
     }
+    if (waiting && asksWhatChanges(text)) {
+      const after = applyChange(revision.program, waiting);
+      if (after.ok) return note(listChangedUnits(revision.program, after.program));
+    }
     setThinking(true);
     try {
-      // D'abord les règles gratuites, dans le navigateur. L'IA n'est appelée qu'ensuite.
       const known = scenarios.map(({ id, name, isMain }) => ({ name, isMain, isActive: id === active.id }));
-      const local = interpretLocally(text, revision.program, known);
-      const result: InterpretResult = local
+      // « Plutôt 3 », « et un T4 aussi », « encore » : la suite de la demande d'avant. Dans un logement, elle y reste.
+      const thread: Thread = { program: revision.program, pending: waiting, accepted: openUnit ? null : accepted };
+      const next = interpretFollowUp(text, thread, known, pointed);
+      // D'abord les règles gratuites, dans le navigateur. L'IA n'est appelée qu'ensuite.
+      let local = next ?? interpretLocally(text, revision.program, known, pointed);
+      // « De 5 m² », « la chambre 1 » : la réponse à la question que l'assistant vient de poser.
+      const question = entries.at(-1);
+      const said = entries.findLast((e) => e.kind === "user")?.text;
+      if (!local && said && question?.kind === "message" && (question.suggestions.length > 0 || question.text.includes("?"))) {
+        for (const whole of completeAnswer(text, { said, suggestions: question.suggestions })) {
+          const inside = onInterior(whole, true);
+          if (inside) return inside === "done" ? undefined : answer(inside);
+          const meant = interpretLocally(whole, revision.program, known, pointed);
+          if (!meant || meant.kind === "clarify") continue;
+          [local, text] = [meant, whole];
+          break;
+        }
+      }
+      const result: InterpretResult | { ok: true; interpretation: Understood } = local
         ? { ok: true, interpretation: local }
         : aiEnabled
-          ? await interpretMessage({ projectId, scenarioId: active.id, openUnit: openUnit?.describe() ?? null, text, history: recentHistory(entries) })
+          ? await interpretMessage({
+              projectId,
+              scenarioId: active.id,
+              openUnit: openUnit?.describe() ?? null,
+              pointed: { unitId: pointed.unitId, floor: pointed.floor },
+              text,
+              history: recentHistory(entries),
+            })
           : { ok: false, reason: "not_configured" };
       if (!result.ok) {
         const failure = FAILURES[result.reason];
         return note(failure, failure.endsWith(SIMPLE_ONLY) ? examples : []);
       }
-      const { interpretation } = result;
-      if (pending && interpretation.kind === "history" && interpretation.action === "undo") {
+      if (pending && result.interpretation.kind === "history" && result.interpretation.action === "undo") {
         // « Annule » alors qu'une proposition attend : c'est elle que l'on écarte.
         refuse(pending);
         return note("La proposition en attente est écartée, rien n'a changé.");
       }
-      if (interpretation.kind === "interior") {
-        const { text, suggestions } = onInteriorSteps(interpretation, openUnit?.id ?? null);
-        return note(text, suggestions, true);
+      if (result.interpretation.kind === "interior") return answer(onInteriorSteps(result.interpretation, openUnit?.id ?? null), true);
+      let interpretation: Exclude<Understood, { kind: "interior" | "units" }> =
+        result.interpretation.kind === "units" ? interpretUnitSteps(result.interpretation.steps, revision.program, pointed) : result.interpretation;
+      // « Sans changer le nombre de logements », alors qu'une proposition attend : cela la complète.
+      let completes = next !== null && waiting !== null;
+      if (waiting && !completes && interpretation.kind === "change" && interpretation.request.operations.every((o) => o.action === "lock_total_units")) {
+        const both = combineRequests(waiting, interpretation.request);
+        if (both) [interpretation, completes] = [{ ...interpretation, request: both }, true];
       }
       if (interpretation.kind === "market" && !market) onMissingCommune();
-      const answer = await reply(interpretation, text);
+      const done = await reply(interpretation, text);
       const byAi = !local;
-      if (answer.kind === "message") return add({ ...answer, byAi });
-      if (answer.kind === "navigate") {
-        if (answer.to.type === "comparison") onCompare();
+      if (done.kind === "message") return add({ ...done, byAi });
+      if (done.kind === "navigate") {
+        if (done.to.type === "comparison") onCompare();
         else {
-          const opened = await state.open(answer.to.id);
+          const opened = await state.open(done.to.id);
           if (opened.status === "error") return note(opened.message);
           onScenarioOpened();
         }
-        return add({ kind: "message", text: answer.text, suggestions: [], table: null, byAi });
+        return add({ kind: "message", text: done.text, suggestions: [], table: null, byAi });
       }
-      const decision = { prompt: text, scenarioId: active.id, baseRevisionId: revision.id, status: "pending" as const, byAi };
-      if (answer.kind === "proposal") add({ ...answer, ...decision, saved: null, savedAs: null });
-      else add({ ...answer, ...decision, created: [], applied: null });
-      onDecision(answer.kind, answer.kind === "proposal" || answer.items.length === 1);
+      // La suite d'une demande est gardée comme une demande entière : « Remplace 3 T2 par 3 T3 ».
+      const prompt = ((next?.kind === "change" && next.prompt) || (completes && interpretation.kind === "change" && sayRequest(interpretation.request, revision.program))) || text;
+      const proposed = { prompt, scenarioId: active.id, baseRevisionId: revision.id, status: "pending" as const, byAi };
+      if (done.kind === "proposal") add({ ...done, ...proposed, saved: null, savedAs: null }, completes ? "revised" : "replaced");
+      else add({ ...done, ...proposed, created: [], applied: null });
+      onDecision(done.kind, done.kind === "proposal" || done.items.length === 1);
     } catch {
       note("La connexion a échoué. Vérifiez votre réseau, puis réessayez.", [text]);
     } finally {
       setThinking(false);
     }
+  };
+
+  /** Recalcule une proposition avec une autre demande, sans rouvrir la conversation. Faux si elle est impossible. */
+  const rework = (entry: ProposalEntry, request: ChangeRequest | null): boolean => {
+    const result = request && applyChange(revision.program, request);
+    if (!result) return false;
+    if (!result.ok) return fail(entry, result.message);
+    setError(null);
+    const summary = describeChange(revision.program, result.program, request);
+    update(entry, {
+      prompt: sayRequest(request, revision.program) ?? entry.prompt,
+      proposal: buildProposal({ type: "change", request }, summary, revision.program, result.program, result.notes),
+    });
+    return true;
+  };
+  /** Les boutons − et + d'une proposition. */
+  const quantity = waiting && quantityOf(waiting, revision.program);
+  const resize = (entry: ProposalEntry, value: number) => {
+    const request = requestOf(entry);
+    rework(entry, request && withQuantity(request, value));
+  };
+  /** La demande que celle-ci vient de remplacer, si les deux peuvent se faire ensemble. */
+  const joinable = ((): ChangeRequest | null => {
+    const request = waiting;
+    const before = entries.filter(isDecision).at(-2);
+    const other = before?.status === "replaced" && before.baseRevisionId === revision.id ? requestOf(before) : null;
+    const both = request && other && combineRequests(other, request);
+    return both && applyChange(revision.program, both).ok ? both : null;
+  })();
+  const join = (entry: ProposalEntry) => {
+    if (!joinable) return;
+    const before = entries.filter(isDecision).at(-2)!;
+    if (rework(entry, joinable)) update(before, { status: "revised" });
   };
 
   const fail = (entry: DecisionEntry, message: string) => {
@@ -307,6 +441,8 @@ export function useConversation({
     if (result.status === "error") return fail(entry, result.message);
     if (result.status === "saved") {
       const { id, number } = result.revision;
+      const { added, changed, moved } = unitChanges(revision.program, result.revision.program);
+      setTouched({ revisionId: id, unitIds: [...added, ...changed, ...moved] });
       update(entry, { status: "accepted", saved: { id, number } });
       return true;
     }
@@ -366,8 +502,9 @@ export function useConversation({
 
   const isSaved = savedEntries === entries;
   return {
-    entries, examples, placeholder: `${interiorExamples?.[0] ?? "Ajoute 3 T4"}…`, pending, thinking, busy, error, isSaved, saveFailed,
+    entries, examples, useful, unplaced, placeholder: pending?.kind === "proposal" ? "Corrigez ou complétez…" : pending ? "La deuxième, garde la première…" : "Que voulez-vous changer ?", pending, thinking, busy, error, isSaved, saveFailed,
     send, accept, acceptApart, createVariants, applyVariant, proposeVariants, refuse, clear, note, reportConflict, renew,
+    quantity, resize, join: joinable ? join : null, markEdits,
   };
 }
 export type Conversation = ReturnType<typeof useConversation>;

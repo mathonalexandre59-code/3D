@@ -58,5 +58,5 @@ export function renewProposal(proposal: Proposal, program: Program): { ok: true;
   if (action.type !== "change") return { ok: false, message: "Elle revenait à une version qui n'est plus la précédente." };
   const result = applyChange(program, action.request);
   if (!result.ok) return { ok: false, message: result.message };
-  return { ok: true, proposal: buildProposal(action, describeChange(program, result.program), program, result.program, result.notes) };
+  return { ok: true, proposal: buildProposal(action, describeChange(program, result.program, action.request), program, result.program, result.notes) };
 }

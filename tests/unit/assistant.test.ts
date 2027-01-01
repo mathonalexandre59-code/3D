@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { exampleRequests, interpretDecision, interpretLocally, interpretationSchema, replyTo, viewRequested } from "@/domain/assistant";
-import { applyChange } from "@/domain/changes";
+import { applyChange, changeRequestSchema } from "@/domain/changes";
 import { TYPOLOGIES, byTypology, computeMetrics, type ByTypology } from "@/domain/program";
 import { HORIZON_BRIEF, programFromBrief } from "@/domain/projects";
 import { counterId } from "./helpers";
@@ -8,7 +8,9 @@ import { counterId } from "./helpers";
 const horizon = programFromBrief(HORIZON_BRIEF, counterId());
 const understand = (text: string) => {
   const result = interpretLocally(text, horizon);
-  if (result) expect(interpretationSchema.parse(result)).toEqual(result);
+  // Les règles gratuites désignent un logement par son identifiant, ce que l'IA ne peut pas faire.
+  if (result?.kind === "change") expect(changeRequestSchema.parse(result.request)).toEqual(result.request);
+  else if (result) expect(interpretationSchema.parse(result)).toEqual(result);
   return result;
 };
 const operations = (text: string) => {
@@ -174,8 +176,8 @@ describe("demandes exprimées par le résultat voulu", () => {
     ["Retire 12 logements", ["Retire 12 T3"]],
     ["Je veux 60 % de T3", ["Remplace 4 T2 par 4 T3", "Remplace 4 T4 par 4 T3"]],
     ["Je ne veux plus de T2", ["Remplace 10 T2 par 10 T3", "Retire 10 T2"]],
-    ["Ajoute 3 T4 au rez-de-chaussée", ["Ajoute 3 T4"]],
-    ["Remplace 5 T2 par 5 T3 au dernier étage", ["Remplace 5 T2 par 5 T3"]],
+    // Le dernier étage ne compte que trois T2.
+    ["Remplace 5 T2 par 5 T3 au dernier étage", ["Transforme les T2 du R+2 en T3"]],
     ["Mets les T4 en haut", ["Répartis les logements de manière équilibrée"]],
     ["Supprime le dernier étage", ["Passe le bâtiment à 2 niveaux", "Retire 3 T2, 7 T3, 3 T4 et passe le bâtiment à 2 niveaux"]],
     ["Agrandis les T3", ["Augmente la surface des T3 de 3 m²", "Augmente la surface des T3 de 5 m²"]],
@@ -265,7 +267,7 @@ describe("n'exécute jamais une demande comprise à moitié", () => {
     "Rends le programme un peu plus familial",
     "Remplace 5 T2 par 5 T3 et repeins l'entrée",
     "Je veux 5 T2 et 3 T2",
-    "Agrandis les T3 au rez-de-chaussée",
+    "Agrandis les T3 au rez-de-chaussée de tous les immeubles",
     "Je veux 45 logements neufs",
     "Rétablis l'équilibre entre les T2 et les T3",
     "Compare avec d'autres résidences",

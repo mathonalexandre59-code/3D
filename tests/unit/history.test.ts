@@ -227,6 +227,13 @@ describe("conversation enregistrée", () => {
     expect(Buffer.byteLength(JSON.stringify(kept, null, 1))).toBeLessThan(300_000);
   });
 
+  it("une modification de plan non enregistrée ne survit pas à la fermeture de la page", () => {
+    const edit = (status: "draft" | "saved" | "undone") => ({
+      kind: "edit" as const, id: 1, key: crypto.randomUUID(), unit: "A001", text: "Murs en lin.", rows: [], alerts: [], finishes: true, suggestions: [], status, byAi: false,
+    });
+    expect(reconcileEntries([edit("draft"), edit("saved"), edit("undone")], []).map((e) => "status" in e && e.status)).toEqual(["lost", "saved", "undone"]);
+  });
+
   it("retrouve une acceptation que la conversation n'avait pas notée", () => {
     const saved = { ...toInfo(v2), prompt: DEMO };
     expect(reconcileEntries([entry(0)], [saved, toInfo(v1)])).toMatchObject([{ status: "accepted", saved: { number: 2 } }]);

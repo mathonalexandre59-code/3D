@@ -34,7 +34,7 @@ export async function programAfter(
   if (action.type === "change") {
     const result = applyChange(current.program, action.request);
     if (!result.ok) return result;
-    return { ok: true, program: result.program, summary: describeChange(current.program, result.program) };
+    return { ok: true, program: result.program, summary: describeChange(current.program, result.program, action.request) };
   }
   const target = await load(action.revisionId);
   return target

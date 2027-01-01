@@ -3,6 +3,7 @@ import { layoutBuilding } from "../building";
 import { savedPlanOf } from "../interior";
 import { describeRequirement, measureProgram } from "../requirements";
 import { LAYOUT_LABELS, polygonArea, sunlightOf } from "../site";
+import type { ChangeRequest } from "./schema";
 import {
   TYPOLOGIES,
   computeMetrics,
@@ -95,6 +96,16 @@ export const comparePrograms = (before: Program, after: Program): ComparisonRow[
 /** Les seules lignes qui diffèrent. */
 export const changedRows = (before: Program, after: Program) =>
   comparePrograms(before, after).filter((row) => row.before !== row.after);
+
+const SECONDARY = /^(?:floor-|average$|common$|plans$|height$|sun$|shaded$|footprint$|green$)/;
+/** Ce qu'il faut lire pour décider, et le reste, à déplier : par niveau, moyennes, conséquences sur le terrain. */
+export function sortRows(rows: readonly ComparisonRow[]): { main: ComparisonRow[]; detail: ComparisonRow[] } {
+  const counts = new Set(rows.map((r) => r.key));
+  // La surface moyenne d'un type ne compte que si elle est l'objet de la demande.
+  const isMain = ({ key }: ComparisonRow) => !SECONDARY.test(key) && !(key.startsWith("area-") && TYPOLOGIES.some((t) => counts.has(t)));
+  const main = rows.filter(isMain);
+  return main.length > 0 ? { main, detail: rows.filter((r) => !isMain(r)) } : { main: [...rows], detail: [] };
+}
 
 /** Ce que devient chaque logement entre deux programmes, d'après son identifiant. */
 export interface UnitChanges {
@@ -201,13 +212,33 @@ function describeRequirements({ requirements: was }: Program, { requirements: is
   });
 }
 
-/** Phrase enregistrée dans l'historique, par exemple « 5 T2 en moins, 5 T3 en plus ». */
-export function describeChange(before: Program, after: Program): string {
+/** « A102 devient un T3 », « A102 retiré » : quand la demande ne vise que quelques logements précis. */
+function describeChosen(before: Program, request: ChangeRequest): string | null {
+  const labels = new Map(layoutBuilding(before).units.map((u) => [u.unitId, u.label]));
+  const parts = request.operations.map((o) => {
+    if (o.action === "add_units") return `${o.count} ${o.typology} en plus au ${floorLabel(o.floor)}`;
+    if (o.action !== "change_units" || (o.change.type !== "remove" && o.change.type !== "typology") || o.unitIds.length > 3) return null;
+    const names = o.unitIds.map((id) => labels.get(id) ?? "?").sort().join(", ");
+    const several = o.unitIds.length > 1;
+    return o.change.type === "remove" ? `${names} ${several ? "retirés" : "retiré"}` : `${names} ${several ? "deviennent des" : "devient un"} ${o.change.typology}`;
+  });
+  return parts.every((p) => p !== null) && parts.length <= 3 ? parts.join(", ") : null;
+}
+
+/**
+ * Phrase enregistrée dans l'historique, par exemple « 5 T2 en moins, 5 T3 en plus ». La demande, si on
+ * la donne, permet de nommer les logements qu'elle désigne.
+ */
+export function describeChange(before: Program, after: Program, request: ChangeRequest | null = null): string {
+  const chosen = request && describeChosen(before, request);
+  if (chosen) return chosen;
   const [a, b] = [computeMetrics(before), computeMetrics(after)];
   const parts: string[] = [];
   const previous = new Map(before.units.map((u) => [u.id, u]));
   let names: Map<string, string> | null = null;
   const labelsOf = () => (names ??= new Map(layoutBuilding(after).units.map((u) => [u.unitId, u.label])));
+  /** Les numéros d'avant, que l'on connaît : ils suivent la place dans l'étage, et celle-ci change avec la surface. */
+  const numbersBefore = () => new Map(layoutBuilding(before).units.map((u) => [u.unitId, u.label]));
   const surveys = describeSurveys(before, after, labelsOf);
 
   // Un logement dont l'aménagement change le type : « A104 : T2 transformé en T3 ».
@@ -241,6 +272,14 @@ export function describeChange(before: Program, after: Program): string {
   );
   for (const t of TYPOLOGIES) {
     const [from, to] = [a.byTypology[t].averageArea, b.byTypology[t].averageArea];
+    // Seuls quelques logements changent de surface : on dit lesquels, pas la moyenne de leur type.
+    const own = after.units.filter((u) => previous.get(u.id)?.typology === t && u.typology === t && previous.get(u.id)!.area !== u.area && !surveys.unitIds.has(u.id));
+    if (own.length > 0 && own.length < b.byTypology[t].count && new Set(own.map((u) => u.area)).size === 1) {
+      const names = own.length <= 3 ? own.map((u) => numbersBefore().get(u.id)).sort().join(", ") : `${own.length} ${t}`;
+      const was = new Set(own.map((u) => previous.get(u.id)!.area));
+      parts.push(`${names} : ${was.size === 1 ? `de ${formatArea([...was][0])} à ` : ""}${formatArea(own[0].area)}`);
+      continue;
+    }
     if (from !== null && to !== null && from !== to && resized.has(t)) {
       parts.push(`${t} de ${formatArea(from)} à ${formatArea(to)}`);
     }
@@ -271,7 +310,12 @@ export function describeChange(before: Program, after: Program): string {
   }
   if (JSON.stringify(before.design) !== JSON.stringify(after.design)) parts.push("règles de conception mises à jour");
   parts.push(...describeSite(before, after), ...describeRequirements(before, after));
-  if (parts.length === 0) parts.push("nouvelle répartition par niveau");
+  if (parts.length === 0) {
+    const { moved } = unitChanges(before, after);
+    const floors = new Set(after.units.filter((u) => moved.includes(u.id)).map((u) => u.floor));
+    const old = moved.length <= 3 && floors.size === 1 ? [...numbersBefore()].filter(([id]) => moved.includes(id)).map(([, label]) => label) : [];
+    parts.push(old.length > 0 ? `${old.join(", ")} ${old.length > 1 ? "déplacés" : "déplacé"} au ${floorLabel([...floors][0])}` : "nouvelle répartition par niveau");
+  }
   const text = parts.join(", ");
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

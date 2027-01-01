@@ -8,15 +8,23 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   applyInteriorSteps,
+  describeEdit,
   describeOpenUnit,
-  interiorExamples,
+  interpretChoice,
   interpretInterior,
+  interpretLocally,
+  nameSubject,
+  NOTHING_POINTED,
   openUnitFirst,
+  roomMentioned,
   studyItems,
+  usefulInside,
   type Entry,
   type ExportRequest,
+  type InteriorReply,
   type InteriorSteps,
   type OpenUnit,
+  type Subject,
   type ViewRequest,
 } from "@/domain/assistant";
 import { layoutBuilding } from "@/domain/building";
@@ -44,7 +52,7 @@ import { communeOfParcel } from "@/domain/land";
 import { LAYOUT_LABELS, latitudeOf } from "@/domain/site";
 import { describeNews, groundOperations, isOwner, mergeGround, unitsTouched, whoSaved, type Ground, type Team } from "@/domain/team";
 import { AssistantPanel } from "../assistant/assistant-panel";
-import { useConversation } from "../assistant/use-conversation";
+import { useConversation, type InsideAnswer } from "../assistant/use-conversation";
 import { RulesDialog } from "../design/rules-dialog";
 import { DocumentList } from "../documents/document-list";
 import { DocumentView } from "../documents/document-view";
@@ -245,15 +253,26 @@ export function Workspace({
   const viewer = useRef<ViewerHandle>(null);
   /** L'intérieur d'un logement recouvre la maquette, sauf quand on regarde autre chose. */
   const interior = showsModel && view.type === "current" && isOpen(studio) ? studio : null;
-  /** Le logement ouvert, vu par l'assistant : le brouillon, et la pièce choisie. */
-  const openUnit: OpenUnit | null = interior && {
-    saved: interior.saved,
-    design: interior.design,
-    shell: interior.shell,
-    plan: interior.settled,
-    rooms: interior.rooms,
-    roomId: interior.selection?.type === "room" ? interior.selection.id : null,
-  };
+  /** Le logement ouvert, vu par l'assistant : le brouillon, et ce dont on parle. */
+  const isInside = interior !== null;
+  const { saved: savedUnit, shell: openShell, settled: openPlan, selection, asked, design } = studio;
+  /** La pièce nommée par une demande restée sans effet : la suivante peut en parler. */
+  const [mentioned, setMentioned] = useState<{ unitId: string; subject: Subject } | null>(null);
+  const openUnit = useMemo((): OpenUnit | null => {
+    if (!isInside || !savedUnit || !openShell || !openPlan) return null;
+    return {
+      saved: savedUnit,
+      design,
+      shell: openShell,
+      plan: openPlan,
+      rooms: roomsOf(openPlan, openShell),
+      roomId: selection?.type === "room" ? selection.id : null,
+      subject: selection ?? (mentioned?.unitId === openShell.unitId ? mentioned.subject : null) ?? asked?.about ?? null,
+      again: asked?.again ?? null,
+      before: asked?.before ?? null,
+    };
+  }, [isInside, savedUnit, design, openShell, openPlan, selection, mentioned, asked]);
+  const insideExamples = useMemo(() => openUnit && usefulInside(openUnit), [openUnit]);
   // Fermer l'onglet ou recharger la page : le navigateur demande confirmation.
   const unsaved = studio.dirty || survey.hasWork || ground.dirty;
   useEffect(() => {
@@ -267,8 +286,36 @@ export function Workspace({
   function withReminder(text: string, separator: string): string {
     return studio.dirty ? text : `${text}${separator}Rien n'est enregistré tant que vous ne cliquez pas sur « Enregistrer ».`;
   }
+  /** Entre dans un logement pour y exécuter la demande que l'on vient de faire. */
+  function enterUnit(unitId: string, arrival: Parameters<typeof studio.enter>[1]) {
+    setStudioError(null);
+    setView(CURRENT);
+    setOverlay(null);
+    setSelectedUnitId(unitId);
+    studio.enter(unitId, arrival);
+    setTab((t) => (t === "assistant" ? t : "model"));
+  }
+  /** Applique une demande au plan du logement ouvert, ou y entre pour l'appliquer, et dit ce qui a changé. */
+  function applyEdit(reply: Extract<InteriorReply, { kind: "edit" }>, unit: OpenUnit): InsideAnswer {
+    setMentioned(null);
+    const key = crypto.randomUUID();
+    const next = { key, about: reply.about ?? null, again: reply.again ?? null, before: reply.base ?? unit.plan };
+    if (interior) {
+      // La demande parlait d'autre chose que ce qui est choisi : c'est elle qui compte pour la suite.
+      const { selection } = interior;
+      if (selection && (next.about?.type !== selection.type || next.about.id !== selection.id)) interior.select(null);
+      interior.edit(reply.plan, next);
+    } else enterUnit(unit.shell.unitId, { plan: reply.plan, asked: next });
+    const effects = describeEdit(unit, reply);
+    return { edit: { ...effects, key, text: withReminder(interior ? effects.text : `Vous êtes dans le logement ${unit.shell.label}. ${effects.text}`, " ") } };
+  }
+  function showVariants({ goal, variants, text }: Extract<InteriorReply, { kind: "variants" }>, unit: OpenUnit): InsideAnswer {
+    if (interior) interior.propose(goal, variants);
+    else enterUnit(unit.shell.unitId, { goal, variants });
+    return { text, suggestions: ["Garde celle-là", variants.length > 1 ? "Montre la deuxième" : "Reviens au plan d'avant"] };
+  }
   /** Exécute les phrases de l'IA dans le logement où la demande a été faite. Un seul geste à annuler. */
-  function followSteps(answer: InteriorSteps, unitId: string | null): { text: string; suggestions: string[] } {
+  function followSteps(answer: InteriorSteps, unitId: string | null): InsideAnswer {
     if (unitId === null) {
       const [text, suggestions] = openUnitFirst(currentLayout.units);
       return { text, suggestions };
@@ -276,11 +323,9 @@ export function Workspace({
     if (!openUnit || openUnit.shell.unitId !== unitId) {
       return { text: "Vous avez quitté ce logement entre-temps : je n'y ai rien changé.", suggestions: [] };
     }
-    const { plan, variants, text, suggestions } = applyInteriorSteps(answer, openUnit);
-    if (variants) interior!.propose(variants.goal, variants.variants);
-    if (variants || !plan) return { text, suggestions };
-    interior!.edit(plan);
-    return { text: withReminder(text, "\n\n"), suggestions };
+    const { plan, variants, text, suggestions, about, again } = applyInteriorSteps(answer, openUnit);
+    if (variants) return showVariants({ kind: "variants", ...variants, text }, openUnit);
+    return plan ? applyEdit({ kind: "edit", plan, text, about, again, suggestions }, openUnit) : { text, suggestions };
   }
   // L'IA répond après quelques secondes : ses phrases s'appliquent au plan tel qu'il est alors.
   const latestSteps = useRef(followSteps);
@@ -306,7 +351,7 @@ export function Workspace({
     onCompare: showComparison,
     market: market.market,
     onMissingCommune: showMarket,
-    onInterior: (text) => answerInterior(text),
+    onInterior: (text, onlyChanges) => answerInterior(text, onlyChanges),
     onExport: (request) => answerExport(request),
     onView: (request) => answerView(request),
     onFindLand: (query) => {
@@ -317,7 +362,10 @@ export function Workspace({
     },
     openUnit: openUnit && { id: openUnit.shell.unitId, describe: () => describeOpenUnit(openUnit) },
     onInteriorSteps: (answer, unitId) => latestSteps.current(answer, unitId),
-    interiorExamples: interior && interiorExamples(interior),
+    insideExamples,
+    pointed: { unitId: interior?.unitId ?? (showsModel ? selectedUnitId : null), floor: showsModel && !interior && chosenFloor !== null && chosenFloor < revision.program.floorCount ? chosenFloor : null },
+    shownVariantId: view.type === "preview" ? view.id : null,
+    onShowVariant: (id) => showModel({ type: "preview", id }),
   });
   /** « Exporte le plan » : ouvre le document sur ce que l'on regarde, ou sur le logement nommé. */
   function answerExport({ scope, label }: ExportRequest): string {
@@ -670,6 +718,11 @@ export function Workspace({
     ? currentLayout.units.filter((u) => u.unitId !== model.unitId && u.typology === model.typology && u.area === model.area)
     : [];
   /** L'instruction qui enregistre le logement ouvert. */
+  /** Abandonne le brouillon du logement, et le dit dans la conversation. */
+  const discardInside = () => {
+    conversation.markEdits(studio.askedKeys, "lost");
+    studio.discard();
+  };
   const unitPlanOperation = (plan: Interior | null, toSimilar: boolean) => {
     if (!shell || !model) return null;
     const unitIds = [shell.unitId, ...(toSimilar ? similarUnits.map((u) => u.unitId) : [])];
@@ -678,31 +731,37 @@ export function Workspace({
     return { action: "set_unit_plan" as const, unitIds, plan, ...type };
   };
   /** Enregistre l'aménagement : le clic sur « Enregistrer » vaut validation. */
-  const saveInterior = async (plan: Interior | null, toSimilar: boolean) => {
+  const saveInterior = async (plan: Interior | null, toSimilar: boolean): Promise<boolean> => {
     const operation = unitPlanOperation(plan, toSimilar);
-    if (!operation) return;
+    if (!operation) return false;
     setStudioError(null);
-    if (plan && studio.blocking.length > 0) return;
+    if (plan && studio.blocking.length > 0) return false;
     const action = { type: "change" as const, request: requestOf([operation]) };
+    const { askedKeys } = studio;
     const result = await commit(action, null, (theirs) => (unitsTouched(revision.program, theirs, operation.unitIds) ? null : action));
     if (result.status === "saved") {
-      if (plan) studio.settle();
-      else studio.discard();
+      if (plan) {
+        studio.settle();
+        conversation.markEdits(askedKeys, "saved");
+      } else discardInside();
       conversation.note(noteSaved(result));
     } else if (result.status === "error") setStudioError(result.message);
     // Retenue, leur version attend un choix, proposé à part.
     else if (result.shown) setStudioError(TRY_AGAIN);
+    return result.status === "saved";
   };
 
   /** Deux versions d'un même travail : la mienne part dans un nouveau scénario, la leur garde sa place. */
   const keepBoth = async () => {
     const plan = studio.dirty ? unitPlanOperation(studio.settled, false) : null;
+    const { askedKeys } = studio;
     const [name] = nextScenarioNames(scenarios.map((s) => s.name), 1);
     const id = crypto.randomUUID();
     const result = await state.create({ drafts: [{ id, name, request: requestOf([...ground.operations, ...(plan ? [plan] : [])]) }], prompt: null }, id);
     if (result.status === "error") return setChoiceError(result.message);
     setChoiceError(null);
     studio.discard();
+    conversation.markEdits(askedKeys, "saved");
     ground.discard();
     const text = `Votre travail est enregistré dans « ${name} ». « ${active.name} » garde l'autre version. Comparez-les dans « Scénarios ».`;
     announce(text);
@@ -710,7 +769,7 @@ export function Workspace({
   };
   const takeTheirs = () => {
     setChoiceError(null);
-    if (clash === "interior") studio.discard();
+    if (clash === "interior") discardInside();
     else ground.discard();
   };
 
@@ -727,24 +786,77 @@ export function Workspace({
     return result.status === "conflict" ? "Quelqu'un d'autre vient de modifier ces règles. Fermez cette fenêtre, puis recommencez." : result.message;
   };
 
-  const examplesFor = (unitId: string) => {
-    const { shell, plan } = interiorOf(revision.program, unitId, currentLayout)!;
-    return interiorExamples({ plan, rooms: roomsOf(plan, shell) }).slice(0, 3);
+  /** Un logement tel qu'il est enregistré, avant d'y entrer. */
+  const unitOf = (unitId: string): OpenUnit | null => {
+    const found = interiorOf(revision.program, unitId, currentLayout);
+    return found && { saved: found, design: revision.program.design, shell: found.shell, plan: found.plan, rooms: roomsOf(found.plan, found.shell), roomId: null };
   };
+  /** Ce que l'on a choisi à l'écran : la prochaine phrase peut en parler sans le nommer. */
+  const chosenUnit = showsModel && !interior && !viewed && !preview ? currentLayout.units.find((u) => u.unitId === selectedUnitId) : undefined;
+  const chosenInside = interior?.selection && openUnit && nameSubject(openUnit);
+  const subject = chosenInside
+    ? { name: chosenInside, onClear: () => studio.select(null) }
+    : chosenUnit
+      ? { name: `${chosenUnit.label}, ${chosenUnit.typology}`, onClear: () => setSelectedUnitId(null) }
+      : null;
+  /** Annuler ou rétablir un geste : la réponse correspondante le dit dans la conversation. */
+  const undoInside = () => {
+    const key = studio.asked?.key;
+    studio.undo();
+    if (key) conversation.markEdits([key], "undone");
+  };
+  const redoInside = () => {
+    const key = studio.nextAskedKey;
+    studio.redo();
+    if (key) conversation.markEdits([key], "draft");
+  };
+
+  /** « La deuxième », « garde celle-là », « aucune » : un choix parmi les variantes montrées sur le plan. */
+  function answerChoice(text: string, { options, shownVariantId }: NonNullable<typeof interior>): InsideAnswer | null {
+    if (!options) return null;
+    const { variants } = options;
+    const shown = variants.findIndex((v) => v.id === shownVariantId);
+    const choice = interpretChoice(text, variants.length, shown < 0 ? null : shown);
+    if (!choice) return null;
+    const { title, summary } = variants[choice.rank];
+    if (choice.rank !== shown) studio.tryVariant(variants[choice.rank]);
+    // « Montre la deuxième » : sur téléphone, le plan prend la place de la conversation.
+    if (!choice.keep) setTab("model");
+    if (!choice.keep) return { text: `Variante ${choice.rank + 1} : ${title}. ${summary}`, suggestions: ["Garde celle-là", "Reviens au plan d'avant"] };
+    studio.closeOptions();
+    return { text: `« ${title} » reste sur le plan. Continuez à le modifier, ou enregistrez-le.`, suggestions: ["Enregistre le plan"] };
+  }
+
   /** Les demandes sur l'intérieur modifient le brouillon à l'écran : l'utilisateur l'enregistre ensuite. */
-  function answerInterior(text: string): { text: string; suggestions: string[] } | null {
-    const reply = interpretInterior(text, currentLayout.units, openUnit);
-    if (!reply) return null;
+  function answerInterior(text: string, onlyChanges = false): InsideAnswer | "done" | null {
+    const choice = interior && answerChoice(text, interior);
+    if (choice) return choice;
+    const reply = interpretInterior(text, currentLayout.units, openUnit, showsModel ? selectedUnitId : null);
+    if (!reply || (onlyChanges && reply.kind === "message" && !reply.needsUnit)) return null;
     const say = (message: string, suggestions: string[] = []) => ({ text: message, suggestions });
     switch (reply.kind) {
-      case "message":
-        return say(reply.text, reply.suggestions);
+      case "message": {
+        if (!reply.needsUnit) {
+          const room = openUnit && roomMentioned(text, openUnit);
+          if (room) setMentioned({ unitId: openUnit.shell.unitId, subject: room });
+          return say(reply.text, reply.suggestions);
+        }
+        // « Passe ce logement en T3 » porte sur le programme : les règles du bâtiment s'en chargent.
+        if (interpretLocally(text, revision.program, [], { ...NOTHING_POINTED, unitId: selectedUnitId })) return null;
+        // Un logement est choisi sur la maquette : c'est de lui que l'on parle. On y entre, et c'est fait.
+        const chosen = chosenUnit ? unitOf(chosenUnit.unitId) : null;
+        const inside = chosen && interpretInterior(text, currentLayout.units, chosen);
+        if (inside?.kind === "edit") return applyEdit(inside, chosen!);
+        if (inside?.kind === "variants") return showVariants(inside, chosen!);
+        if (onlyChanges) return null;
+        return inside?.kind === "message" ? say(inside.text, inside.suggestions) : say(reply.text, reply.suggestions);
+      }
       case "open": {
         const label = currentLayout.units.find((u) => u.unitId === reply.unitId)!.label;
         leaveStudio(reply.unitId, reply.walk ? "walk" : undefined);
         return studio.dirty && reply.unitId !== studio.unitId
           ? say(`Le logement ${studio.shell?.label} a des modifications non enregistrées. Que voulez-vous en faire ?`)
-          : say(`Vous êtes dans le logement ${label}. Que voulez-vous changer ?`, examplesFor(reply.unitId));
+          : say(`Vous êtes dans le logement ${label}. Que voulez-vous changer ?`, usefulInside(unitOf(reply.unitId)!));
       }
       case "close":
         leaveStudio(null);
@@ -753,22 +865,32 @@ export function Workspace({
         studio.visitRoom(reply.roomId);
         return say(reply.text);
       case "undo":
+        // Des variantes à l'écran : « reviens au plan d'avant » les écarte.
+        if (interior?.shownVariantId) {
+          studio.tryVariant(null);
+          studio.closeOptions();
+          return say("Le plan est revenu à ce qu'il était avant ces variantes.");
+        }
         // Rien à défaire dans le logement : « annule » vise alors la dernière version du programme.
         if (!studio.canUndo) return null;
-        studio.undo();
-        return say("Dernier geste annulé dans le logement.");
+        undoInside();
+        return say("C'est annulé : le plan est revenu à ce qu'il était avant.");
+      case "redo":
+        if (!studio.canRedo) return null;
+        redoInside();
+        return say("C'est rétabli.");
       case "save":
         if (!interior || !studio.dirty) return say("Il n'y a rien à enregistrer : l'aménagement est à jour.");
         if (studio.blocking.length > 0) return say(`Je ne peux pas enregistrer ce plan : ${studio.blocking.map((f) => f.message).join(" ")}`);
-        void saveInterior(interior.settled, false);
-        return say("J'enregistre l'aménagement de ce logement.");
+        // La réponse vient avec le résultat : une seule, et jamais avant que ce soit vrai.
+        void saveInterior(interior.settled, false).then((isSaved) => {
+          if (!isSaved) conversation.note("L'aménagement n'a pas été enregistré : la raison est écrite sous le plan.");
+        });
+        return "done";
       case "variants":
-        interior!.propose(reply.goal, reply.variants);
-        return say(reply.text);
-      case "edit": {
-        interior!.edit(reply.plan);
-        return say(withReminder(reply.text, " "));
-      }
+        return showVariants(reply, openUnit!);
+      case "edit":
+        return applyEdit(reply, openUnit!);
     }
   }
 
@@ -865,12 +987,12 @@ export function Workspace({
         }}
         undo={
           interior
-            ? { label: "Annuler le dernier geste (Ctrl+Z)", hint: "Annuler le dernier geste (Ctrl+Z)", onClick: interior.canUndo ? interior.undo : undefined }
+            ? { label: "Annuler le dernier geste (Ctrl+Z)", hint: "Annuler le dernier geste (Ctrl+Z)", onClick: interior.canUndo ? undoInside : undefined }
             : { label: "Annuler la dernière modification", hint: undo ? `Annuler : ${revision.summary}` : "Rien à annuler", onClick: busy || !undoLast ? undefined : undoLast }
         }
         redo={
           interior
-            ? { label: "Rétablir le geste (Ctrl+Y)", hint: "Rétablir le geste (Ctrl+Y)", onClick: interior.canRedo ? interior.redo : undefined }
+            ? { label: "Rétablir le geste (Ctrl+Y)", hint: "Rétablir le geste (Ctrl+Y)", onClick: interior.canRedo ? redoInside : undefined }
             : {
                 label: "Rétablir la modification annulée",
                 hint: redo ? `Rétablir : ${redo.summary}` : "Rien à rétablir",
@@ -920,6 +1042,19 @@ export function Workspace({
             onShowVariant={(id) => showModel({ type: "preview", id })}
             onCompare={showComparison}
             onFold={() => fold(true)}
+            inside={{
+              lastKey: interior?.asked?.key ?? null,
+              onUndo: undoInside,
+              onShowPlan: () => setTab("model"),
+              onShowModel:
+                interior?.mode === "plan" && webgl !== false
+                  ? () => {
+                      interior.setMode("model");
+                      setTab("model");
+                    }
+                  : undefined,
+            }}
+            subject={subject}
           />
         </aside>
         <main className={clsx("min-h-0 min-w-0 flex-col lg:flex", shownTab === "model" ? "flex" : "hidden")}>
@@ -1053,7 +1188,7 @@ export function Workspace({
             {interior && (
               <div className="absolute inset-0 z-10">
                 <StudioPanel
-                  studio={interior}
+                  studio={{ ...interior, undo: undoInside, redo: redoInside, discard: discardInside }}
                   documents={documents}
                   similarCount={similarUnits.length}
                   busy={busy}
@@ -1165,7 +1300,7 @@ export function Workspace({
         confirmLabel="Quitter sans enregistrer"
         pendingLabel="Fermeture…"
         onConfirm={async () => {
-          if (leaving?.work === "interior") studio.discard();
+          if (leaving?.work === "interior") discardInside();
           if (leaving?.work === "ground") ground.discard();
           leaving?.next();
           return {};

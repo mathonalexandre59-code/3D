@@ -1,17 +1,18 @@
-import { PanelLeftClose, SendHorizontal, Trash2 } from "lucide-react";
+import { PanelLeftClose, SendHorizontal, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Notice } from "@/components/ui/notice";
 import { french } from "@/components/ui/french";
 import { MAX_MESSAGE_LENGTH, type DecisionEntry } from "@/domain/assistant";
 import { MAX_SCENARIOS, type Scenario } from "@/domain/projects";
 import { ComparisonRows } from "./comparison-table";
+import { EditCard } from "./edit-card";
 import { ProposalCard } from "./proposal-card";
 import { VariantsCard } from "./variants-card";
 import type { Conversation } from "./use-conversation";
 
 function Suggestions({ items, disabled, onChoose }: { items: string[]; disabled: boolean; onChoose: (text: string) => void }) {
   return (
-    <ul className="mt-3 space-y-1.5">
+    <ul className="flex flex-wrap gap-1.5">
       {items.map((text) => (
         <li key={text}>
           <button
@@ -43,6 +44,8 @@ export function AssistantPanel({
   onShowVariant,
   onCompare,
   onFold,
+  inside,
+  subject,
 }: {
   brief: string;
   conversation: Conversation;
@@ -61,8 +64,12 @@ export function AssistantPanel({
   onCompare: () => void;
   /** Replie la conversation, sur grand écran. */
   onFold: () => void;
+  /** Le logement ouvert : le dernier changement demandé, que l'on peut annuler, et où le regarder. */
+  inside: { lastKey: string | null; onUndo: () => void; onShowPlan: () => void; onShowModel?: () => void };
+  /** Ce qui est choisi à l'écran, et dont la prochaine phrase peut parler sans le nommer. */
+  subject: { name: string; onClear: () => void } | null;
 }) {
-  const { entries, examples, placeholder, pending, thinking, busy, error, isSaved, saveFailed, send, accept, acceptApart, createVariants, refuse, clear } =
+  const { entries, useful, unplaced, placeholder, pending, thinking, busy, error, isSaved, saveFailed, send, accept, acceptApart, createVariants, refuse, clear } =
     conversation;
   const [clearing, setClearing] = useState(false);
   const [text, setText] = useState("");
@@ -74,7 +81,9 @@ export function AssistantPanel({
     scenarioId === null || scenarioId === activeScenarioId
       ? null
       : (scenarios.find((s) => s.id === scenarioId)?.name ?? "");
-  const lastStatus = last?.kind === "proposal" || last?.kind === "variants" ? last.status : null;
+  const lastStatus = last && "status" in last ? last.status : null;
+  /** Des idées au-dessus de la saisie, sauf si la dernière réponse en donne déjà ou attend une décision. */
+  const showsUseful = entries.length > 0 && !pending && !busy && (unplaced !== null || (useful.length > 0 && !((last?.kind === "message" || last?.kind === "edit") && last.suggestions.length > 0)));
 
   useEffect(() => {
     // « nearest » montre le début d'une réponse trop haute pour tenir à l'écran.
@@ -147,7 +156,9 @@ export function AssistantPanel({
         {entries.length === 0 && (
           <>
             <p className="text-ink-soft">Écrivez ce que vous voulez changer. Je le chiffre, puis vous décidez : rien ne change sans votre accord.</p>
-            <Suggestions items={examples.slice(0, 3)} disabled={busy} onChoose={submit} />
+            <div className="mt-3">
+              <Suggestions items={useful.slice(0, 3)} disabled={busy} onChoose={submit} />
+            </div>
           </>
         )}
 
@@ -185,6 +196,21 @@ export function AssistantPanel({
                       </Notice>
                     )}
                   </>
+                ) : entry.kind === "edit" ? (
+                  <>
+                    <EditCard
+                      entry={entry}
+                      disabled={busy}
+                      onUndo={entry.key === inside.lastKey ? inside.onUndo : undefined}
+                      onShowPlan={inside.onShowPlan}
+                      onShowModel={inside.onShowModel}
+                    />
+                    {entry.suggestions.length > 0 && entry === last && (entry.status === "draft" || entry.status === "saved") && (
+                      <div className="mt-2">
+                        <Suggestions items={entry.suggestions} disabled={busy} onChoose={submit} />
+                      </div>
+                    )}
+                  </>
                 ) : entry.kind === "message" ? (
                   <>
                     <p className="break-words whitespace-pre-line">{french(entry.text)}</p>
@@ -194,7 +220,9 @@ export function AssistantPanel({
                       </div>
                     )}
                     {entry.suggestions.length > 0 && entry === last && (
-                      <Suggestions items={entry.suggestions} disabled={busy} onChoose={submit} />
+                      <div className="mt-3">
+                        <Suggestions items={entry.suggestions} disabled={busy} onChoose={submit} />
+                      </div>
                     )}
                   </>
                 ) : (
@@ -223,6 +251,9 @@ export function AssistantPanel({
                         ? onUndo
                         : undefined
                     }
+                    quantity={isPending ? conversation.quantity : null}
+                    onQuantity={(value) => conversation.resize(entry, value)}
+                    onJoin={isPending && conversation.join ? () => conversation.join?.(entry) : undefined}
                     onRefuse={() => refuse(entry)}
                     onEdit={() => {
                       setText(entry.prompt);
@@ -244,12 +275,27 @@ export function AssistantPanel({
       </div>
 
       <form
-        className="border-t border-line p-3"
+        className="space-y-2 border-t border-line p-3"
         onSubmit={(event) => {
           event.preventDefault();
           submit(text);
         }}
       >
+        {showsUseful && (
+          <div role="group" aria-label="Idées de demandes">
+            <Suggestions items={unplaced ? [unplaced] : useful.slice(0, 2)} disabled={busy} onChoose={submit} />
+          </div>
+        )}
+        {subject && (
+          <p className="flex w-fit max-w-full items-center rounded-lg border border-line-strong pl-2.5 text-[13px] text-ink-soft">
+            <span className="truncate">
+              À propos de <span className="font-semibold text-ink">{subject.name}</span>
+            </span>
+            <button type="button" aria-label={`Ne plus parler de ${subject.name}`} title="Ne plus en parler" onClick={subject.onClear} className="grid size-7 shrink-0 place-items-center rounded-lg text-ink-muted hover:text-ink">
+              <X className="size-3.5" aria-hidden />
+            </button>
+          </p>
+        )}
         <div className="flex items-end gap-2 rounded-xl border border-line-strong bg-surface p-1.5 pl-3 focus-within:outline-2 focus-within:outline-[#1d5bbf]">
           <textarea
             ref={input}

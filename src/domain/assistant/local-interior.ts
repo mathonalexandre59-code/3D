@@ -13,10 +13,12 @@ import {
   PAINT_LABELS,
   placeDoors,
   refurnish,
+  resettle,
   removeDoor,
   ROOM_KINDS,
   ROOMS,
   roomsBeside,
+  roomsOf,
   sectionsBetween,
   setRoom,
   turnItem,
@@ -30,9 +32,11 @@ import {
   type RoomKind,
   type Shell,
 } from "../interior";
-import type { DesignSettings, Dwelling, Goal, Variant } from "../design";
+import { analyse, type DesignSettings, type Dwelling, type Goal, type Variant } from "../design";
 import { formatArea, formatNumber, plural } from "../program";
 import { describeAnalysis, interpretDesign } from "./local-design";
+import { interpretReference, ROOM_SLOT, roomMentioned, subjectIn, wallNature } from "./local-references";
+import { wantsBack } from "./local-small-talk";
 import { normalize } from "./normalize";
 
 /*
@@ -51,23 +55,37 @@ export interface OpenUnit {
   rooms: readonly Room[];
   /** La pièce choisie : « cette pièce ». */
   roomId: string | null;
+  /** Ce qui est choisi sur le plan ou, à défaut, ce que la dernière demande a touché : « peins-la ». */
+  subject?: Subject | null;
+  /** La dernière demande, prête à être refaite : « encore », « pareil pour la chambre 2 ». */
+  again?: string | null;
+  /** Le plan d'avant la dernière demande : « plutôt vers l'entrée » repart de lui. */
+  before?: Interior | null;
 }
+/** Une chose du plan dont on peut parler. `along` : la portion de cloison, entre deux jonctions. */
+export type Subject = { type: "room" | "item" | "door" | "fixture"; id: string } | { type: "wall"; id: string; along: number };
 
 export type InteriorReply =
   /** Ouvre un logement ; `walk` : directement en visite. */
   | { kind: "open"; unitId: string; walk: boolean }
   | { kind: "close" }
   | { kind: "undo" }
+  | { kind: "redo" }
   | { kind: "save" }
   /** Va voir une pièce. */
   | { kind: "visit"; roomId: string; text: string }
-  | { kind: "edit"; plan: Interior; text: string }
+  /**
+   * `about` : ce qui a été touché. `again` : la même demande, pour la refaire. `suggestions` : pour aller
+   * plus loin. `base` : le plan dont on est parti, quand la demande corrige la précédente.
+   */
+  | { kind: "edit"; plan: Interior; text: string; about?: Subject | null; again?: string | null; suggestions?: string[]; base?: Interior }
   /** Plusieurs plans possibles : l'utilisateur en choisit un sur le plan. */
   | { kind: "variants"; goal: Goal; variants: Variant[]; text: string }
-  | { kind: "message"; text: string; suggestions: string[] };
+  /** `needsUnit` : la demande porte sur l'intérieur, alors qu'aucun logement n'est ouvert. */
+  | { kind: "message"; text: string; suggestions: string[]; needsUnit?: boolean };
 
-const say = (text: string, suggestions: string[] = []): InteriorReply => ({ kind: "message", text, suggestions });
-const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+export const say = (text: string, suggestions: string[] = []): InteriorReply => ({ kind: "message", text, suggestions });
+export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** « chambres » et « chambre », « lits simples » et « lit simple » : même écriture. */
 const singular = (text: string) =>
@@ -103,8 +121,11 @@ const FLOOR_WORDS: [RegExp, FloorFinish][] = [
 ];
 const wordOf = <T,>(words: [RegExp, T][], text: string) => words.find(([pattern]) => pattern.test(text))?.[1];
 
+export const isPaint = (text: string) => wordOf(PAINT_WORDS, text) !== undefined;
+export const isFloor = (text: string) => wordOf(FLOOR_WORDS, text) !== undefined;
+
 /** Le meuble dont on parle : « lits doubles » → lit double. */
-function furnitureOf(text: string): FurnitureType | null {
+export function furnitureOf(text: string): FurnitureType | null {
   const name = bare(text);
   return FURNITURE_TYPES.find((t) => FURNITURE[t].words.some((w) => singular(w) === name) || singular(normalize(FURNITURE[t].label)) === name) ?? null;
 }
@@ -122,9 +143,16 @@ const kindOf = (text: string): RoomKind | null => {
 };
 
 /** Les pièces que ce texte peut désigner. Plusieurs : il faudra préciser. */
-function roomsNamed(text: string, { rooms, roomId }: OpenUnit): Room[] {
+export function roomsNamed(text: string, open: OpenUnit): Room[] {
+  const { rooms } = open;
   const name = bare(text);
-  if (/^(?:piece|ici)$/.test(name)) return rooms.filter((r) => r.id === roomId);
+  if (/^(?:piece|ici)$/.test(name) || /^(?:ce|cet|cette) /.test(text.trim())) {
+    const about = subjectIn(open);
+    const chosen = about?.type === "room" ? about.room : about?.type === "item" ? about.room : undefined;
+    // « Cette chambre » : celle que l'on a choisie, si c'en est une.
+    if (chosen && (/^(?:piece|ici)$/.test(name) || chosen.labels.some((l) => ROOMS[l.kind].words.some((w) => singular(w) === name)))) return [chosen];
+    if (/^(?:piece|ici)$/.test(name)) return [];
+  }
   if (/^chambre (?:parentale|principale)$/.test(name)) {
     const bedrooms = rooms.filter((r) => r.kind === "bedroom");
     return bedrooms.length ? [bedrooms.reduce((a, b) => (b.area > a.area ? b : a))] : [];
@@ -132,6 +160,9 @@ function roomsNamed(text: string, { rooms, roomId }: OpenUnit): Room[] {
   const exact = rooms.filter((r) => bare(normalize(r.name)) === name || r.labels.some((l) => l.name && bare(normalize(l.name)) === name));
   if (exact.length > 0) return exact;
   const holds = (part: string) => (r: Room) => r.labels.some((l) => ROOMS[l.kind].words.some((w) => singular(w) === part));
+  // « La chambre 1 », dans un logement qui n'en a qu'une.
+  const only = name.endsWith(" 1") ? rooms.filter(holds(name.slice(0, -2))) : [];
+  if (only.length === 1) return only;
   const found = rooms.filter(holds(name));
   // « Le séjour-cuisine » reste reconnu quand la pièce s'est agrandie d'une chambre.
   const parts = text.split("-").map(bare);
@@ -139,7 +170,7 @@ function roomsNamed(text: string, { rooms, roomId }: OpenUnit): Room[] {
 }
 
 /** « la chambre 1 », « le séjour », « l'entrée » */
-const FEMININE: RoomKind[] = ["kitchen", "bedroom", "bathroom", "laundry", "other"];
+const FEMININE: RoomKind[] = ["kitchen", "entrance", "bedroom", "bathroom", "laundry", "other"];
 export function roomWithArticle(room: Pick<Room, "name" | "kind">): string {
   // « Séjour · Cuisine » se dit « le séjour-cuisine ».
   const name = room.name.startsWith("WC") ? room.name : room.name.replace(/ · /g, "-").replace(/(^|-)\p{Lu}/gu, (c) => c.toLowerCase());
@@ -148,12 +179,24 @@ export function roomWithArticle(room: Pick<Room, "name" | "kind">): string {
   return `${FEMININE.includes(room.kind) ? "la" : "le"} ${name}`;
 }
 
-const ofRoom = (room: Room) => ` ${roomWithArticle(room)}`.replace(/^ le /, "du ").replace(/^ les /, "des ").replace(/^ (?=la |l')/, "de ");
-
 // ─────────────────────────── Phrases ───────────────────────────
 
 const START = /^(?:(?:est ce que )?(?:tu peux|vous pouvez|(?:peux|pourrais)[ -]tu|(?:pouvez|pourriez)[ -]vous|je (?:veux|voudrais|souhaite)|j aimerais|il (?:faut|faudrait)) )?/;
 const END = /(?: (?:s il te plait|s il vous plait|svp|stp|merci))?[\s.!?]*$/;
+/** Des souhaits de tous les jours, ramenés aux phrases que les règles comprennent. */
+const SAID_OTHERWISE: [RegExp, string][] = [
+  // « La chambre 1 est trop petite », « une plus grande chambre », « rends le séjour plus grand »
+  [/^((?:la|le|l|les|ma|mon) (?!piece\b).+?) (?:est|sont|parait|me parait|semble|me semble) (?:vraiment |bien |un peu |beaucoup )?trop (?:petit|etroit)e?s?$/, "agrandis $1"],
+  [/^((?:la|le|l|les|ma|mon) (?!piece\b).+?) (?:est|sont|parait|me parait|semble|me semble) (?:vraiment |bien |un peu |beaucoup )?trop (?:grand|large)e?s?$/, "reduis $1"],
+  [/^(?:avoir )?(?:une?|la|le|l|de|des) (?:bien |beaucoup )?plus (?:grande?|large)s? (.+)$/, "agrandis la $1"],
+  [/^(?:(?:avoir|fai(?:s|re|tes)|ren(?:ds|dre|dez)) )?((?:une?|la|le|l) .+?) (?:un peu |bien |beaucoup )?plus (?:grande?|large|spacieuse|spacieux)$/, "agrandis $1"],
+  [/^(?:(?:avoir|fai(?:s|re|tes)|ren(?:ds|dre|dez)) )?((?:une?|la|le|l) .+?) (?:un peu |bien |beaucoup )?plus (?:petite?|etroite?)$/, "reduis $1"],
+  [/^(.+?) (?:au detriment du|en prenant (?:un peu )?sur le) (.+)$/, "$1 vers le $2"],
+  [/^(.+?) (?:au detriment de|en prenant (?:un peu )?sur) ((?:la|l|les) .+)$/, "$1 vers $2"],
+  [/^change[rz]? (?:la couleur|la peinture) (?:des murs )?(?:du |de )(.+?) en (.+)$/, "peins $1 en $2"],
+  [/^(?:plus|davantage|d avantage) de (?:rangements?|placards?)$|^(?:il n y a |y a )?pas assez de (?:rangements?|placards?)$/, "ajoute des rangements"],
+];
+
 const verb = (...stems: string[]) => `(?:${stems.join("|")})`;
 const REMOVE = verb("supprime[rz]?", "enleve[rz]?", "retire[rz]?", "ote[rz]?");
 const BREAK = verb("supprime[rz]?", "enleve[rz]?", "retire[rz]?", "abat(?:s|tre|tez)?", "casse[rz]?", "demoli(?:s|r|ssez)");
@@ -181,8 +224,12 @@ export function interpretInterior(
   text: string,
   units: readonly { unitId: string; label: string; typology: string }[],
   open: OpenUnit | null,
+  /** Le logement choisi sur la maquette : « entre dedans ». */
+  chosenId: string | null = null,
 ): InteriorReply | null {
-  const sentence = normalize(text).replace(START, "").replace(END, "");
+  const plain = normalize(text).replace(START, "").replace(END, "");
+  const other = SAID_OTHERWISE.find(([pattern]) => pattern.test(plain));
+  const sentence = other ? plain.replace(...other) : plain;
   const match = (source: string) => new RegExp(`^${source}$`).exec(sentence)?.groups ?? null;
 
   // Entrer et sortir.
@@ -195,6 +242,8 @@ export function interpretInterior(
       ? { kind: "open", unitId: unit.unitId, walk: Boolean(enter.walk) }
       : say(`Je ne trouve pas de logement ${enter.unit!.toUpperCase()} dans ce programme.`, units.slice(0, 1).map((u) => `Entre dans le ${u.label}`));
   }
+  const inside = open || chosenId === null ? null : match("(?:(?<walk>visite[rz]?|promene-moi dans|fai(?:s|tes)(?:-moi)? visiter)|entre[rz]?(?: dans)?|ouvr(?:e|ir|ez)|amenage[rz]?|montre[rz]?(?:-moi)? l interieur(?: de)?)[ -](?:le|la|y|dedans|l interieur|(?:ce|cet) (?:logements|t[1-5])|(?:celui|celle)-(?:ci|la))");
+  if (inside) return { kind: "open", unitId: chosenId!, walk: Boolean(inside.walk) };
   const anyUnit = match("(?:entre[rz]? dans|visite[rz]?|ouvr(?:e|ir|ez)|amenage[rz]?) (?:un|une|le premier) (?<type>t[1-5])");
   if (anyUnit) {
     const unit = units.find((u) => u.typology.toLowerCase() === anyUnit.type);
@@ -203,21 +252,32 @@ export function interpretInterior(
       : say(`Le programme ne contient aucun ${anyUnit.type!.toUpperCase()}.`);
   }
 
-  if (open) return interpretEdit(match, sentence, open);
+  if (open) {
+    const read = (said: string, where = open) => interpretEdit((source) => new RegExp(`^${source}$`).exec(said)?.groups ?? null, said, where);
+    const reply = wallNature(sentence, open) ?? interpretReference(sentence, open, read) ?? read(sentence);
+    if (reply?.kind !== "edit" || reply.about !== undefined) return reply;
+    // « Ferme la cuisine », puis « peins-la » : on parle alors de la pièce nommée, telle qu'elle est devenue.
+    return { ...reply, about: roomMentioned(text, { ...open, plan: reply.plan, rooms: roomsOf(reply.plan, open.shell) }) };
+  }
 
   // Aucun logement ouvert : on ne devine pas lequel, mais on explique comment faire.
-  if (/^(?:optimise|reorganise|repense|ameliore)[rz]? (?:ce |cet |l |le |la |une? |mon )?(?:logements?\b|t[1-5]\b|cuisine|salle de bain|sejour|chambre)/.test(sentence)) return say(...openUnitFirst(units));
+  if (/^(?:optimise|reorganise|repense|ameliore)[rz]? (?:ce |cet |l |le |la |une? |mon )?(?:logements?\b|t[1-5]\b|cuisine|salle de bain|sejour|chambre)/.test(sentence)) return needsUnit(units);
   const own = /^(?:transforme|converti|change|passe|fai)\w* (?:ce|cet|mon) (?:logements?|(?<type>t[1-5])) en (?:un )?t[1-5]$/.exec(sentence);
-  if (own) return say(openUnitFirst(units)[0], own.groups?.type ? [`Ouvre un ${own.groups.type.toUpperCase()}`] : openUnitFirst(units)[1]);
+  if (own) return needsUnit(units, own.groups?.type ? [`Ouvre un ${own.groups.type.toUpperCase()}`] : undefined);
   if (/(?:cloison|canape|\blits?\b|armoire|baignoire|cuisine|sejour|salon|chambre)/.test(sentence) && new RegExp(`^(?:${REMOVE}|${BREAK}|${ADD}|ouvr|ferme|divis|cloisonn|pein|repein|meubl|vide|deplac)`).test(sentence)) {
-    return say(...openUnitFirst(units));
+    return needsUnit(units);
   }
   return null;
 }
+function needsUnit(units: readonly { label: string }[], instead?: string[]): InteriorReply {
+  const [text, suggestions] = openUnitFirst(units);
+  return { kind: "message", text, suggestions: instead ?? suggestions, needsUnit: true };
+}
 
+export const OPEN_A_UNIT = "Cette demande concerne l'intérieur d'un logement. Ouvrez-en un, ou cliquez dessus dans la maquette.";
 /** Une demande d'aménagement, alors qu'aucun logement n'est ouvert. */
 export const openUnitFirst = (units: readonly { label: string }[]): [text: string, suggestions: string[]] => [
-  "Cette demande concerne l'intérieur d'un logement. Ouvrez-en un, puis redites-le-moi.",
+  OPEN_A_UNIT,
   units.slice(0, 1).map((u) => `Entre dans le ${u.label}`),
 ];
 
@@ -227,15 +287,21 @@ function interpretEdit(match: (source: string) => Record<string, string> | null,
   if (/^(?:(?:sor(?:s|tir|tez)|quitte[rz]?|ferme[rz]?) (?:du |le |de l |l )?logements|(?:reviens?|retourne[rz]?|retour|revenir) (?:au|a la|a l) (?:batiment|maquette|immeuble|residence))$/.test(sentence)) {
     return { kind: "close" };
   }
-  if (/^(?:annule[rz]?|defai(?:s|re|tes))(?: (?:ca|cela|le dernier geste|la derniere modification))?$/.test(sentence)) return { kind: "undo" };
+  if (/^(?:non )?(?:annule[rz]?|defai(?:s|re|tes))(?:-la|-le)?(?: (?:ca|cela|le dernier geste|la derniere modification))?$/.test(sentence) || wantsBack(sentence)) return { kind: "undo" };
+  if (/^(?:retabli(?:s|r|ssez)?|refai(?:s|re|tes) ce (?:que )?(?:tu as|j ai|vous avez) annule)(?:-la|-le)?(?: (?:ca|cela|le dernier geste))?$/.test(sentence)) return { kind: "redo" };
   if (/^(?:enregistre[rz]?|sauvegarde[rz]?)(?: (?:le plan|l amenagement|ca|tout))?$/.test(sentence)) return { kind: "save" };
 
+  const listOf = (some: readonly Room[]) => some.map(roomWithArticle).join(", ").replace(/, ([^,]*)$/, " et $1");
   /** Une seule pièce, sinon une question. `null` : ce n'est pas une pièce. */
   const theRoom = (name: string, retry: (room: string) => string): Room | InteriorReply | null => {
     const found = roomsNamed(name, open);
     if (found.length === 1) return found[0];
     if (found.length === 0) {
-      const kind = kindOf(name);
+      // « La chambre 3 », dans un logement qui en a deux.
+      const numbered = /^(.+) \d+$/.exec(name);
+      const others = numbered && kindOf(numbered[1]) ? roomsNamed(numbered[1], open) : [];
+      if (others.length > 0) return say(`Il n'y a pas de ${bare(name)} ici : ${listOf(others)} seulement.`, others.slice(0, 3).map((r) => capital(retry(roomWithArticle(r)))));
+      const kind = kindOf(numbered?.[1] ?? name);
       return kind ? say(`Ce logement n'a pas de pièce « ${ROOMS[kind].label.toLowerCase()} ».`) : null;
     }
     return say("De quelle pièce parlez-vous ?", found.slice(0, 5).map((r) => capital(retry(roomWithArticle(r)))));
@@ -250,9 +316,10 @@ function interpretEdit(match: (source: string) => Record<string, string> | null,
     const one = theRoom(name, retry);
     return isRoom(one) ? [one] : one;
   };
-  const listOf = (some: readonly Room[]) => some.map(roomWithArticle).join(", ").replace(/, ([^,]*)$/, " et $1");
-  const done = (next: Interior | null, message: string, failure: string): InteriorReply =>
-    next && next !== plan ? { kind: "edit", plan: next, text: message } : say(failure);
+  const done = (next: Interior | null, message: string, failure: string, more: Pick<Extract<InteriorReply, { kind: "edit" }>, "about" | "again"> = {}): InteriorReply =>
+    next && next !== plan ? { kind: "edit", plan: next, text: message, ...more } : say(failure);
+  /** Ce que l'on retient d'une demande faite dans une ou plusieurs pièces. */
+  const inRooms = (some: readonly Room[], again: string) => ({ about: some.length === 1 ? { type: "room" as const, id: some[0].id } : null, again });
 
   // ─── Questions ───
   if (/^(?:quelles? (?:est|sont) )?(?:la |les )?surfaces?(?: des pieces| de chaque piece)?$/.test(sentence)) {
@@ -288,15 +355,14 @@ function interpretEdit(match: (source: string) => Record<string, string> | null,
   if (/(?:fenetres?|baies?(?: vitrees?)?|facade|murs? exterieurs?|balcons?|terrasses?|porte (?:d entree|paliere))/.test(sentence) && new RegExp(`^(?:${BREAK}|${ADD}|agrandi|deplac|perce|chang)`).test(sentence)) {
     return say("Les murs extérieurs, les fenêtres, le balcon et la porte d'entrée viennent de la maquette du bâtiment : ils ne se modifient pas ici.");
   }
-  const larger = match("(?<verb>agrandi(?:s|r|ssez)?|elargi(?:s|r|ssez)?|redui(?:s|re|sez)|retreci(?:s|r|ssez)?) (?<room>.+)");
+  const larger = match("(?<verb>agrandi(?:s|r|ssez)?|elargi(?:s|r|ssez)?|redui(?:s|re|sez)|retreci(?:s|r|ssez)?)(?: encore)?(?: un peu)? (?<room>.+?)(?: un peu)?(?: de (?<n>\\d+(?:\\.\\d+)?) ?(?<unit>m2|cm|m))?(?: (?:vers|sur|du cote (?:de|du)) (?<toward>.+))?");
   if (larger) {
     const room = theRoom(larger.room, (r) => `${larger.verb} ${r}`);
     if (!isRoom(room)) return room;
-    const outwards = /^(?:agrandi|elargi)/.test(larger.verb);
-    const moves = movesOf(open, room, outwards);
-    return moves.length > 0
-      ? say(`Pour ${outwards ? "agrandir" : "réduire"} ${roomWithArticle(room)}, quelle cloison faut-il déplacer ?`, moves)
-      : say(`Aucune cloison ${ofRoom(room)} ne peut bouger de ce côté. Essayez de supprimer ou de tracer une cloison sur le plan.`);
+    const toward = larger.toward ? theRoom(larger.toward, (r) => `${larger.verb} ${roomWithArticle(room)} vers ${r}`) : null;
+    if (larger.toward && !isRoom(toward)) return toward;
+    const wanted = larger.n ? { value: Number(larger.n) / (larger.unit === "cm" ? 100 : 1), isArea: larger.unit === "m2" } : null;
+    return resizeRoom(open, room, /^(?:agrandi|elargi)/.test(larger.verb), wanted, isRoom(toward) ? toward : null);
   }
 
   const join =
@@ -394,7 +460,7 @@ function interpretEdit(match: (source: string) => Record<string, string> | null,
     // Un nouvel usage appelle d'autres meubles.
     const renamed = setRoom(plan, room, { kind, name: null });
     const id = renamed.rooms.find((r) => room.labels.some((l) => l.id === r.id))?.id ?? renamed.rooms.at(-1)!.id;
-    return done(refurnish(clearItems(renamed, room), shell, id), `${capital(roomWithArticle(room))} devient « ${ROOMS[kind].label.toLowerCase()} », avec un mobilier adapté.`, "");
+    return done(refurnish(clearItems(renamed, room), shell, id), `${capital(roomWithArticle(room))} devient « ${ROOMS[kind].label.toLowerCase()} », avec un mobilier adapté.`, "", { about: { type: "room", id } });
   }
 
   // ─── Meubles ───
@@ -404,14 +470,14 @@ function interpretEdit(match: (source: string) => Record<string, string> | null,
     const room = theRooms(where, (r) => `vide ${r}`);
     if (!Array.isArray(room)) return room;
     const count = room.reduce((sum, r) => sum + itemsIn(plan, r).length, 0);
-    return done(count > 0 ? room.reduce((p, r) => clearItems(p, r), plan) : null, `${capital(plural(count, "meuble"))} retiré${count > 1 ? "s" : ""} dans ${listOf(room)}.`, `Il n'y a pas de meuble dans ${listOf(room)}.`);
+    return done(count > 0 ? room.reduce((p, r) => clearItems(p, r), plan) : null, `${capital(plural(count, "meuble"))} retiré${count > 1 ? "s" : ""} dans ${listOf(room)}.`, `Il n'y a pas de meuble dans ${listOf(room)}.`, inRooms(room, `vide ${ROOM_SLOT}`));
   }
   const furnish = match("(?:re)?(?:meuble[rz]?|amenage[rz]?)(?: (?<room>.+))?");
   if (furnish) {
     if (!furnish.room || HOME.test(furnish.room)) return done(refurnish(plan, shell), "Le logement est meublé.", "Je n'ai pas trouvé de place pour d'autres meubles.");
     const room = theRooms(furnish.room, (r) => `meuble ${r}`);
     if (!Array.isArray(room)) return room;
-    return done(room.reduce((p, r) => refurnish(p, shell, r.id), plan), `Le mobilier est installé dans ${listOf(room)}.`, `Je n'ai pas trouvé comment meubler ${listOf(room)}.`);
+    return done(room.reduce((p, r) => refurnish(p, shell, r.id), plan), `Le mobilier est installé dans ${listOf(room)}.`, `Je n'ai pas trouvé comment meubler ${listOf(room)}.`, inRooms(room, `meuble ${ROOM_SLOT}`));
   }
   const swap = match("(?:remplace[rz]?|change[rz]?|echange[rz]?) (?<old>.+?) (?:par|contre) (?<next>.+)");
   if (swap) {
@@ -422,15 +488,31 @@ function interpretEdit(match: (source: string) => Record<string, string> | null,
     const room = rooms.find((r) => itemsIn(plan, r).includes(found[0]));
     const added = addItem({ ...plan, items: plan.items.filter((i) => i !== found[0]) }, shell, type, room?.id);
     if (!added) return null;
-    return { kind: "edit", plan: added.plan, text: `Échange fait : ${FURNITURE[found[0].type].label.toLowerCase()} → ${FURNITURE[type].label.toLowerCase()}.${added.placed ? "" : TIGHT}` };
+    return { kind: "edit", plan: added.plan, about: { type: "item", id: added.itemId }, text: `Échange fait : ${FURNITURE[found[0].type].label.toLowerCase()} → ${FURNITURE[type].label.toLowerCase()}.${added.placed ? "" : TIGHT}` };
+  }
+  const recolor = match("(?:change[rz]?|modifie[rz]?|choisi(?:s|r|ssez)) (?:la couleur|les couleurs|la peinture) (?:des murs )?(?:du |de )(?<room>.+)");
+  if (recolor) {
+    const some = theRooms(recolor.room, (r) => `change la couleur de ${r}`);
+    return Array.isArray(some) ? say("De quelle couleur ?", ["vert", "bleu clair", "lin"].map((c) => `Peins ${listOf(some)} en ${c}`)) : some;
+  }
+  const spin = match("(?:tourne[rz]?|pivote[rz]?|fai(?:s|re|tes) (?:tourner|pivoter)) (?<what>.+?) (?:de|du|dans) (?<room>(?:la |le |l |les )?.+)");
+  const spun = spin && furnitureFamily(spin.what).length > 0 ? theRoom(spin.room, (r) => `tourne ${spin.what} de ${r}`) : null;
+  if (spun && !isRoom(spun)) return spun;
+  if (spin && isRoom(spun)) {
+    const [item, ...more] = itemsIn(plan, spun).filter((i) => furnitureFamily(spin.what).includes(i.type));
+    if (!item) return say(`Je ne trouve pas ce meuble dans ${roomWithArticle(spun)}.`);
+    if (more.length > 0) return say("Il y en a plusieurs dans cette pièce. Cliquez sur le bon, puis dites « tourne-le ».");
+    return done(turnItem(plan, shell, item.id), `${FURNITURE[item.type].label} : tourné d'un quart de tour.`, "", { about: { type: "item", id: item.id }, again: "tourne-le" });
   }
   const turn = match("(?<verb>tourne[rz]?|pivote[rz]?|deplace[rz]?|bouge[rz]?|pousse[rz]?) (?<what>.+)");
   if (turn) {
     const found = plan.items.filter((i) => furnitureFamily(turn.what).includes(i.type));
     if (found.length === 0) return null;
     if (/^(?:tourn|pivot)/.test(turn.verb) && found.length === 1) {
-      return done(turnItem(plan, shell, found[0].id), `${FURNITURE[found[0].type].label} : tourné d'un quart de tour.`, "");
+      return done(turnItem(plan, shell, found[0].id), `${FURNITURE[found[0].type].label} : tourné d'un quart de tour.`, "", { about: { type: "item", id: found[0].id }, again: "tourne-le" });
     }
+    const where = rooms.filter((r) => itemsIn(plan, r).some((i) => found.includes(i)));
+    if (/^(?:tourn|pivot)/.test(turn.verb) && where.length > 1) return say("Lequel ?", where.slice(0, 3).map((r) => `Tourne ${turn.what.replace(/^l /, "l'")} dans ${roomWithArticle(r)}`));
     return say("Le plus simple est de le prendre sur le plan ou dans la maquette et de le faire glisser. La touche R le fait tourner.");
   }
   const remove = match(`${REMOVE} (?<what>.+?)(?: (?:du|de la|de l|des|dans) (?<room>.+))?`);
@@ -463,16 +545,24 @@ function interpretEdit(match: (source: string) => Record<string, string> | null,
     const count = Math.min(Number(add.count) || 1, 6);
     let next = plan;
     let tight = 0;
+    let last: string | null = null;
     let where = named;
     for (let i = 0; i < count; i++) {
       const added = addItem(next, shell, type, isRoom(where) ? where.id : null);
       if (!added) return say("Ce logement contient déjà beaucoup de meubles.");
       next = added.plan;
+      last = added.itemId;
       where = rooms.find((r) => r.id === added.room.id) ?? null;
       if (!added.placed) tight++;
     }
     const label = `${count > 1 ? `${count} × ` : ""}${FURNITURE[type].label.toLowerCase().replace("tv", "TV").replace("wc", "WC")}`;
-    return { kind: "edit", plan: next, text: `Ajout dans ${isRoom(where) ? roomWithArticle(where) : "le logement"} : ${label}.${tight ? TIGHT : ""}` };
+    return {
+      kind: "edit",
+      plan: next,
+      text: `Ajout dans ${isRoom(where) ? roomWithArticle(where) : "le logement"} : ${label}.${tight ? TIGHT : ""}`,
+      about: last === null ? null : { type: "item", id: last },
+      again: whole ? sentence : `ajoute ${add.count} ${add.what} dans ${ROOM_SLOT}`,
+    };
   }
   return null;
 
@@ -482,7 +572,8 @@ function interpretEdit(match: (source: string) => Record<string, string> | null,
     }
     const room = theRooms(name, retry);
     if (!Array.isArray(room)) return room;
-    return done(room.reduce((p, r) => setRoom(p, r, change), plan), `${label} dans ${listOf(room)}.`, "");
+    const same = room.every((r) => (change.paint === undefined || r.paint === change.paint) && (change.floor === undefined || r.floor === change.floor));
+    return done(same ? null : room.reduce((p, r) => setRoom(p, r, change), plan), `${label} dans ${listOf(room)}.`, "C'est déjà le cas.", inRooms(room, retry(ROOM_SLOT)));
   }
 }
 
@@ -491,25 +582,85 @@ function pairsOf({ plan, rooms }: OpenUnit): [Room, Room][] {
   return rooms.flatMap((a, i) => rooms.slice(i + 1).flatMap((b): [Room, Room][] => (sectionsBetween(plan, rooms, a, b).length > 0 ? [[a, b]] : [])));
 }
 
-/** Les déplacements de cloison qui agrandissent (ou réduisent) une pièce, écrits comme des demandes. */
-function movesOf({ shell, plan, rooms }: OpenUnit, room: Room, outwards: boolean): string[] {
-  return rooms
-    .flatMap((other) => {
-      if (other === room) return [];
-      const [shared] = sectionsBetween(plan, rooms, room, other).sort((x, y) => lengthOf(y.section) - lengthOf(x.section));
-      if (!shared) return [];
-      const { vertical, line } = shared.section;
-      const from = vertical ? room.center.x : room.center.y;
-      const away = Math.sign(line - from) * (outwards ? 1 : -1);
-      const [low, high] = wallRange(plan, shell, shared.wallId)!;
-      const by = Math.min(50, Math.floor(((away > 0 ? high - line : line - low) * 100 + 0.5) / 5) * 5);
-      if (by < 5) return [];
-      const [a, b] = [roomWithArticle(room), roomWithArticle(other)];
-      return [{ by, text: `Déplace la cloison entre ${a} et ${b} de ${by} cm vers ${outwards ? b : a}` }];
-    })
-    .sort((x, y) => y.by - x.by)
-    .slice(0, 3)
-    .map((m) => m.text);
+/** Ce que l'on déplace sans précision : un demi-mètre se voit, et laisse de la place à côté. */
+const USUAL_STEPS = [0.5, 0.4, 0.3, 0.2];
+
+/**
+ * Agrandit ou réduit une pièce en déplaçant l'une de ses cloisons. Sans autre précision, on garde le
+ * déplacement qui dégrade le moins le plan, puis celui qui change le plus la surface.
+ */
+function resizeRoom(open: OpenUnit, room: Room, outwards: boolean, wanted: { value: number; isArea: boolean } | null, toward: Room | null): InteriorReply {
+  const { shell, plan, rooms } = open;
+  const areaIn = (p: Interior) => roomsOf(p, shell).find((r) => r.id === room.id)?.area ?? room.area;
+  const check = (p: Interior) => analyse({ shell, plan: p }, open.design, open.saved).filter((f) => f.level !== "info");
+  const known = new Set(check(plan).map((f) => f.message));
+  /** Ce qui se dégrade : un défaut nouveau, ou une pièce trop petite qui le devient davantage. */
+  const worries = (p: Interior) => check(p).reduce((sum, f) => sum + (known.has(f.message) ? 0 : f.level === "blocking" ? 10 : 1), 0);
+  const shownArea = (area: number) => formatArea(Math.round(area * 10) / 10);
+  const name = roomWithArticle(room);
+  const verb = outwards ? "Agrandis" : "Réduis";
+  const all = rooms.flatMap((other) => {
+    if (other === room) return [];
+    const [shared] = sectionsBetween(plan, rooms, room, other).sort((x, y) => lengthOf(y.section) - lengthOf(x.section));
+    if (!shared || wallLock(plan, shared.wallId)) return [];
+    const { line } = shared.section;
+    const [low, high] = wallRange(plan, shell, shared.wallId)!;
+    const gainOf = (p: Interior) => (areaIn(p) - room.area) * (outwards ? 1 : -1);
+    // Le côté où la cloison doit aller se mesure : une pièce en L entoure parfois sa voisine.
+    const away = gainOf(moveWall(plan, shell, shared.wallId, line + Math.min(0.1, high - line))) - gainOf(moveWall(plan, shell, shared.wallId, line - Math.min(0.1, line - low))) > 0 ? 1 : -1;
+    const free = Math.floor((away > 0 ? high - line : line - low) * 20 + 0.01) / 20;
+    if (free < 0.05) return [];
+    const at = (by: number) => resettle(plan, moveWall(plan, shell, shared.wallId, line + away * by), shell);
+    /** Ce que gagne la pièce, en m², pour un mètre de déplacement. */
+    const rate = gainOf(moveWall(plan, shell, shared.wallId, line + away * free)) / free;
+    if (rate < 0.3) return [];
+    // Sans mesure donnée : un pas habituel, ou un peu moins s'il évite de dégrader le reste du logement.
+    const steps = wanted === null ? USUAL_STEPS.filter((by) => by < free).concat(free < USUAL_STEPS[0] ? [free] : []) : [wanted.isArea ? Math.round((wanted.value / rate) * 100) / 100 : wanted.value];
+    return steps.map((by) => {
+      const next = at(Math.min(by, free));
+      return { other, by: Math.min(by, free), free, rate, possible: by <= free + 0.01, next, worry: worries(next), gain: gainOf(next) };
+    });
+  });
+  // Un gain qui ne se voit pas ne répond pas à la demande, même s'il ne dérange rien.
+  const rank = (m: (typeof all)[number]) => (m.gain >= 0.5 ? 0 : 1);
+  const ranked = all.sort((a, b) => rank(a) - rank(b) || a.worry - b.worry || b.gain - a.gain);
+  const moves = ranked.filter((m, i) => ranked.findIndex((o) => o.other === m.other) === i);
+  if (toward && !moves.some((m) => m.other === toward)) return say(`La cloison entre ${name} et ${roomWithArticle(toward)} ne peut pas bouger davantage dans ce sens.`, moves.slice(0, 3).map((m) => `${verb} ${name} vers ${roomWithArticle(m.other)}`));
+  if (moves.length === 0) {
+    const goal = room.kind === "living" ? "un séjour plus grand" : room.kind === "bedroom" ? "des chambres plus grandes" : null;
+    return say(
+      `Aucune cloison ne peut plus bouger pour ${outwards ? "agrandir" : "réduire"} ${name}. ${outwards && goal ? "Je peux chercher un autre plan." : "Vous pouvez en supprimer ou en tracer une sur le plan."}`,
+      outwards && goal ? [`Optimise ce logement pour avoir ${goal}`] : [],
+    );
+  }
+  const choices = moves.filter((m) => (toward === null || m.other === toward) && m.possible);
+  if (choices.length === 0) {
+    const most = Math.max(...moves.filter((m) => toward === null || m.other === toward).map((m) => m.free * m.rate));
+    return say(`En déplaçant une seule cloison, ${name} peut ${outwards ? "gagner" : "perdre"} au plus ${formatArea(Math.floor(most * 10) / 10)}.`, [`${verb} ${name} de ${formatArea(Math.floor(most * 10) / 10)}`]);
+  }
+  const [best, ...others] = choices;
+  const more = best.free - best.by >= 0.1 ? ["Encore"] : [];
+  return {
+    kind: "edit",
+    plan: best.next,
+    text: `${capital(name)} ${outwards ? "gagne" : "perd"} ${shownArea(best.gain)} : la cloison avec ${roomWithArticle(best.other)} ${outwards ? "recule" : "avance"} de ${Math.round(best.by * 100)} cm.${movedItems(plan, best.next)}`,
+    about: { type: "room", id: room.id },
+    again: `${normalize(verb)} ${ROOM_SLOT} vers ${normalize(roomWithArticle(best.other))}`,
+    suggestions: [...more, ...others.slice(0, 2).map((m) => `Plutôt vers ${roomWithArticle(m.other)}`)],
+  };
+}
+
+/** « Meubles décalés : lit simple, bureau. » Vide si tous sont restés en place. */
+export function movedItems(before: Interior, after: Interior): string {
+  const was = new Map(before.items.map((i) => [i.id, i]));
+  const moved = after.items.filter((i) => {
+    const old = was.get(i.id);
+    return old && (old.rotation !== i.rotation || Math.hypot(old.x - i.x, old.y - i.y) > 0.05);
+  });
+  const names = [...new Set(moved.map((i) => FURNITURE[i.type].label.toLowerCase()))];
+  if (names.length === 0) return "";
+  if (names.length > 3) return ` ${moved.length} meubles décalés pour suivre.`;
+  return ` ${moved.length > 1 ? "Meubles décalés" : "Meuble décalé"} : ${names.join(", ")}.`;
 }
 
 const BEARING = "Un mur porteur est en jeu : il ne se déplace pas et ne se supprime pas. S'il est mal renseigné, changez d'abord sa nature sur le plan.";
@@ -544,10 +695,12 @@ function moveBetween(
     const possible = Math.max(0, Math.floor((sign > 0 ? high - line : line - low) * 20) / 20);
     return say(`Cette cloison ne peut avancer que de ${formatNumber(possible)} m de ce côté : au-delà, elle rencontrerait une autre cloison ou une fenêtre.`);
   }
+  const next = resettle(plan, moveWall(plan, shell, shared.wallId, to), shell);
   return {
     kind: "edit",
-    plan: moveWall(plan, shell, shared.wallId, to),
-    text: `La cloison entre ${roomWithArticle(a)} et ${roomWithArticle(b)} est déplacée de ${formatNumber(wanted)} m.`,
+    plan: next,
+    text: `La cloison entre ${roomWithArticle(a)} et ${roomWithArticle(b)} est déplacée de ${formatNumber(wanted)} m.${movedItems(plan, next)}`,
+    again: normalize(again(roomWithArticle(a), roomWithArticle(b))),
   };
 }
 

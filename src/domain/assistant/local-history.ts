@@ -1,4 +1,5 @@
 import type { HistoryCommand, Interpretation } from "./interpretation";
+import { wantsBack } from "./local-small-talk";
 
 /*
  * Annuler, rétablir, revenir à une version, comparer, lister. Le texte est déjà
@@ -41,7 +42,7 @@ const command = (action: HistoryCommand["action"], versions: number[] = []): Int
 });
 
 export function interpretHistory(sentence: string): Interpretation | null {
-  if (UNDO.some((pattern) => pattern.test(sentence))) return command("undo");
+  if (wantsBack(sentence) || UNDO.some((pattern) => pattern.test(sentence))) return command("undo");
   if (REDO.test(sentence)) return command("redo");
   const number = RESTORE.exec(sentence)?.groups?.number;
   if (number) return command("restore", [Number(number)]);

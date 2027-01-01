@@ -1,4 +1,4 @@
-import type { SpokenOperation } from "../changes";
+import { combineRequests, type ChangeRequest, type SpokenOperation } from "../changes";
 import {
   byTypology,
   computeMetrics,
@@ -6,13 +6,12 @@ import {
   floorLabel,
   plural,
   TYPOLOGIES,
-  type ByTypology,
   type Program,
   type ProgramMetrics,
   type Typology,
 } from "../program";
 import { neighbour } from "./examples";
-import type { Interpretation } from "./interpretation";
+import type { Interpretation, Understood } from "./interpretation";
 import { interpretAppRequest } from "./local-app";
 import { interpretBrief, interpretSiteQuestion } from "./local-brief";
 import { interpretHistory } from "./local-history";
@@ -21,7 +20,9 @@ import { interpretQuestion, interpretUnitQuestion } from "./local-questions";
 import { interpretScenario, mentionsScenario, type KnownScenario } from "./local-scenarios";
 import { interpretSmallTalk } from "./local-small-talk";
 import { interpretTarget } from "./local-targets";
+import { BETWEEN_DEMANDS, interpretUnits, NOTHING_POINTED, type Pointed } from "./local-units";
 import { normalize } from "./normalize";
+import { sayMix } from "./say-request";
 
 /**
  * Comprend les demandes courantes SANS IA : réponse immédiate et gratuite.
@@ -34,7 +35,9 @@ export function interpretLocally(
   text: string,
   program: Program,
   scenarios: readonly KnownScenario[] = [],
-): Interpretation | null {
+  /** Ce que l'utilisateur regarde : « ce logement », « cet étage ». */
+  pointed: Pointed = NOTHING_POINTED,
+): Understood | null {
   const metrics = computeMetrics(program);
   const understand = (sentence: string) => {
     const opening = OPENING.exec(sentence)!;
@@ -53,9 +56,24 @@ export function interpretLocally(
   };
 
   const sentence = normalize(text);
+  /** « Passe A102 en T3 et remplace 5 T2 par 5 T3 » : chaque morceau doit être compris. */
+  const inParts = (): Understood | null => {
+    const parts = sentence.replace(OPENING, "").split(BETWEEN_DEMANDS);
+    if (parts.length < 2) return null;
+    let whole: ChangeRequest | null = null;
+    const assumptions: string[] = [];
+    for (const part of parts) {
+      const one = interpretUnits(part, program, pointed) ?? interpretChange(part, metrics);
+      if (one?.kind !== "change") return one?.kind === "clarify" ? one : null;
+      whole = whole ? combineRequests(whole, one.request) : one.request;
+      if (!whole) return null;
+      if (one.assumption) assumptions.push(one.assumption);
+    }
+    return whole && { kind: "change", request: whole, assumption: assumptions.join(" ") || null };
+  };
   const known = mentionsScenario(sentence)
     ? interpretScenario(sentence.replace(OPENING, ""), metrics, scenarios, understand)
-    : understand(sentence);
+    : (interpretUnits(sentence.replace(OPENING, ""), program, pointed) ?? understand(sentence) ?? inParts());
   // Le terrain et les consignes en dernier : « Je veux 40 logements » reste une modification.
   return known && known.kind !== "unsupported" ? known : (interpretBrief(text) ?? known);
 }
@@ -137,13 +155,13 @@ const RULES = {
   clearFigure: rule(
     "(?:retire|supprime|enleve|efface|ote)[rz]? (?:le |les |la surface des )(?<figure>prix(?: au m2)?|budget(?: previsionnel)?|parties communes)",
   ),
-  addFloors: rule(`(?:${ADD} (?<floors>\\d+|une?) niveaux(?: de plus| supplementaires?| en plus)?|met(?:s|tre|tez) (?<more>\\d+|une?) niveaux (?:de plus|supplementaires?|en plus))`),
+  addFloors: rule(`(?:${ADD} (?<floors>\\d+|une?) niveaux(?: de plus| supplementaires?| en plus)?|(?:met(?:s|tre|tez) )?(?<more>\\d+|une?) niveaux (?:de plus|supplementaires?|en plus))`),
   removeFloors: rule(REMOVE + " (?:(?<floors>\\d+|une?) niveaux|le (?:dernier niveaux|niveaux du haut))"),
   /** « Passe en R+4 », « Mets 5 étages ». « Passe au R+1 » demande à voir ce niveau. */
   setFloors: rule(`(?:${SET} (?:(?:le |l )?(?:batiment|immeuble|projet) |la residence )?(?:a|sur|en)|met(?:s|tre|tez)) ${LEVELS}(?! de plus| en plus| supp| de moins| en moins)(?: au total)?`),
   /** « Je veux un bâtiment de 4 étages », « Je voudrais un immeuble en R+4 » */
   wantFloors: rule(`(?:(?:(?:un|le) )?(?:batiment|immeuble|projet) (?:de type |de |sur |a |en )?|(?:un |du )(?=r\\+))?${LEVELS}(?: au total| en tout)?`),
-  /** Un étage précis pour des logements : le moteur choisit lui-même les niveaux. */
+  /** « En haut », « au premier niveau » : pas assez précis. Un niveau nommé est lu par `local-units.ts`. */
   placement: rule(
     "(?:(?:tous |toutes )?(?:au|a l|a la|sur l|sur le|dans le|du) (?:niveaux )?(?:r\\+\\d+|rdc|(?:dernier|premier) niveaux|niveaux \\d+|niveaux)|(?:tout )?(?:en )?(?:haut|bas))(?: du batiment| de l immeuble)?",
   ),
@@ -334,7 +352,7 @@ function interpretChange(sentence: string, metrics: ProgramMetrics): Interpretat
     } else if (opening.groups?.wish && !changesMix && (g = match(RULES.wantFloors))) {
       floorCount = levelsIn(g);
     } else if (changesMix && operations.length === 0 && match(RULES.placement)) {
-      return clarify(PLACEMENT, [requestText(changes)]);
+      return clarify(PLACEMENT, [sayMix(changes)]);
     } else if (!changesMix && match(RULES.place) && (match(FILLER), match(RULES.placement))) {
       return clarify(PLACEMENT, ["Répartis les logements de manière équilibrée"]);
     } else if ((g = match(RULES.redistribute))) {
@@ -379,24 +397,12 @@ function interpretChange(sentence: string, metrics: ProgramMetrics): Interpretat
 }
 
 const PLACEMENT =
-  "Je ne choisis pas encore l'étage de chaque logement : le moteur les répartit de manière équilibrée entre les niveaux. Je peux continuer sans préciser l'étage.";
+  "Pour choisir le niveau, nommez-le : « Ajoute 2 T3 au R+1 », « Déplace 2 T4 au dernier étage ». Sans précision, le moteur répartit les logements de manière équilibrée.";
 
 const askPart = (t: Typology, total: number, part: number, share: string, request: (n: number) => string): Interpretation => {
   const near = [...new Set([Math.floor(part), Math.ceil(part)])].filter((n) => n > 0 && n <= total);
   return clarify(`Le programme compte ${total} ${t} : ${share} ne tombe pas juste. Combien voulez-vous en changer ?`, near.map(request));
 };
-
-/** Réécrit une modification sous la forme d'une demande : « Remplace 5 T2 par 5 T3 ». */
-function requestText(changes: ByTypology<number>): string {
-  const added = TYPOLOGIES.filter((t) => changes[t] > 0);
-  const removed = TYPOLOGIES.filter((t) => changes[t] < 0);
-  if (added.length === 1 && removed.length === 1 && changes[added[0]] === -changes[removed[0]]) {
-    return `Remplace ${changes[added[0]]} ${removed[0]} par ${changes[added[0]]} ${added[0]}`;
-  }
-  const list = (types: Typology[]) => types.map((t) => `${Math.abs(changes[t])} ${t}`).join(", ");
-  const text = [removed.length > 0 && `retire ${list(removed)}`, added.length > 0 && `ajoute ${list(added)}`].filter(Boolean).join(" et ");
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
 
 /** Retirer un étage : ses logements partent-ils avec lui, ou sont-ils répartis plus bas ? */
 function clarifyFewerFloors(metrics: ProgramMetrics, removed: number): Interpretation {
@@ -410,7 +416,7 @@ function clarifyFewerFloors(metrics: ProgramMetrics, removed: number): Interpret
   if (units === 0 || units === metrics.totalUnits) return clarify(`Le bâtiment passerait à ${plural(floors, "niveau", "niveaux")}. Je le propose ?`, [`P${resize}`]);
   return clarify(`Que deviennent les ${units} logements ${where} ? Je peux les répartir sur les autres niveaux, ou les retirer aussi.`, [
     `P${resize}`,
-    `${requestText(counts)} et p${resize}`,
+    `${sayMix(counts)} et p${resize}`,
   ]);
 }
 

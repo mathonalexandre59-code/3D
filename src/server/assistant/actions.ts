@@ -16,6 +16,8 @@ const messageSchema = z.object({
   text: z.string().trim().min(1).max(MAX_MESSAGE_LENGTH),
   /** Le logement ouvert à l'écran, brouillon compris : seul le navigateur le connaît. */
   openUnit: z.string().min(1).max(MAX_UNIT_DESCRIPTION).nullable(),
+  /** Ce qui est choisi sur la maquette : « ce logement », « cet étage ». Décrit par le serveur. */
+  pointed: z.object({ unitId: z.string().max(100).nullable(), floor: z.number().int().min(0).max(100).nullable() }).default({ unitId: null, floor: null }),
   /** Les derniers échanges seulement : de quoi comprendre « plutôt 3 ». */
   history: z
     .array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(MAX_MESSAGE_LENGTH) }))
@@ -36,7 +38,7 @@ export async function interpretMessage(input: z.input<typeof messageSchema>): Pr
   if (!parsed.success) return { ok: false, reason: "unusable_answer" };
   const config = aiConfig();
   if (!config) return { ok: false, reason: "not_configured" };
-  const { projectId, scenarioId, openUnit, text, history } = parsed.data;
+  const { projectId, scenarioId, openUnit, pointed, text, history } = parsed.data;
   try {
     const scenarios = await (await projectRepository()).scenarios(projectId);
     const active = scenarios.find((s) => s.id === scenarioId);
@@ -48,6 +50,7 @@ export async function interpretMessage(input: z.input<typeof messageSchema>): Pr
         program: active.revision.program,
         scenarios: scenarios.map(({ id, name, isMain }) => ({ name, isMain, isActive: id === scenarioId })),
         openUnit,
+        pointed,
         text,
         history,
       },

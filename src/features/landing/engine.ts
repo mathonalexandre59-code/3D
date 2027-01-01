@@ -59,6 +59,7 @@ export function ask(said: string, program: Program): Answer {
     case "market":
       return say("L'analyse de marché demande la commune du projet. Dans l'application, elle met votre programme face aux données publiques de cette commune, avec leurs sources et leurs dates.");
     case "interior":
+    case "units":
       return say(IN_THE_APP);
     case "variants":
       return answerFrom(replyToVariants(understood, alone(program)), program);

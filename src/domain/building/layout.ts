@@ -125,6 +125,22 @@ export function toSite({ x, z, angle }: Pick<PlacedBuilding, "x" | "z" | "angle"
 export const cornersOnSite = (building: Pick<PlacedBuilding, "x" | "z" | "angle">, { x, z, width, depth }: Rect) =>
   ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([a, b]) => toSite(building, { x: x + (a * width) / 2, z: z + (b * depth) / 2 }));
 
+/** Vrai si l'un de ces logements montre une façade ou un pignon à qui regarde depuis ce point du terrain. */
+export function isInSight({ units, buildings }: Pick<BuildingLayout, "units" | "buildings">, unitIds: ReadonlySet<string>, from: { x: number; z: number }): boolean {
+  return units.some((unit) => {
+    if (!unitIds.has(unit.unitId)) return false;
+    const building = buildings.find((b) => b.index === unit.building)!;
+    const at = toSite(building, unit);
+    const length = Math.hypot(from.x - at.x, from.z - at.z) || 1;
+    const outwards = [{ x: 0, z: unit.side === "front" ? 1 : -1 }, ...(unit.gables.left ? [{ x: -1, z: 0 }] : []), ...(unit.gables.right ? [{ x: 1, z: 0 }] : [])];
+    return outwards.some((o) => {
+      const normal = toSite({ x: 0, z: 0, angle: building.angle }, o);
+      // De biais, une façade ne se lit plus.
+      return (normal.x * (from.x - at.x) + normal.z * (from.z - at.z)) / length > 0.25;
+    });
+  });
+}
+
 /** Hauteur d'un bâtiment, acrotère compris. */
 export const heightOf = (levels: number) => (levels === 0 ? 0 : levels * GEOMETRY.floorHeight + GEOMETRY.parapet);
 /** Le plus grand nombre de niveaux qui tient sous une hauteur. */

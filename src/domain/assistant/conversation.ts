@@ -13,7 +13,8 @@ const decision = {
   prompt: z.string().max(MAX_MESSAGE_LENGTH),
   scenarioId: z.uuid().nullable().default(null),
   baseRevisionId: z.uuid(),
-  status: z.enum(["pending", "accepted", "refused", "replaced"]),
+  /** `replaced` : une autre demande a pris sa place. `revised` : la suite l'a corrigée ou complétée. */
+  status: z.enum(["pending", "accepted", "refused", "replaced", "revised"]),
   byAi: z.boolean(),
 };
 
@@ -26,6 +27,25 @@ const entrySchema = z.discriminatedUnion("kind", [
     text: z.string().max(10_000),
     suggestions: z.array(z.string().max(200)).max(5),
     table: comparisonTableSchema.nullable(),
+    byAi: z.boolean(),
+  }),
+  // Une demande exécutée dans un logement ouvert : le brouillon a déjà changé, et le geste s'annule.
+  z.object({
+    id,
+    kind: z.literal("edit"),
+    key: z.uuid(),
+    /** Le numéro du logement, tel qu'il était alors. */
+    unit: z.string().max(20),
+    text: z.string().max(10_000),
+    /** Les pièces dont la surface change, en m². */
+    rows: z.array(z.object({ label: z.string().max(200), before: z.number().nullable(), after: z.number().nullable() })).max(30),
+    /** Ce que le contrôle du plan signale de nouveau. */
+    alerts: z.array(z.string().max(500)).max(10),
+    /** Vrai si seuls les sols ou les murs changent : cela se voit mieux en 3D. */
+    finishes: z.boolean(),
+    suggestions: z.array(z.string().max(200)).max(5),
+    /** draft : sur le plan, pas encore enregistré · undone : annulé · lost : abandonné avec le brouillon. */
+    status: z.enum(["draft", "saved", "undone", "lost"]),
     byAi: z.boolean(),
   }),
   z.object({
@@ -50,6 +70,7 @@ const entrySchema = z.discriminatedUnion("kind", [
 ]);
 export type Entry = z.infer<typeof entrySchema>;
 export type ProposalEntry = Extract<Entry, { kind: "proposal" }>;
+export type EditEntry = Extract<Entry, { kind: "edit" }>;
 export type VariantsEntry = Extract<Entry, { kind: "variants" }>;
 /** Ce que l'utilisateur doit encore accepter ou refuser. */
 export type DecisionEntry = ProposalEntry | VariantsEntry;
@@ -83,6 +104,8 @@ export function reconcileEntries(
   scenarios: readonly Pick<Scenario, "id">[] = [],
 ): Entry[] {
   return entries.map((entry) => {
+    // Un plan non enregistré ne survit pas à la fermeture de la page.
+    if (entry.kind === "edit" && entry.status === "draft") return { ...entry, status: "lost" };
     if (!isDecision(entry) || entry.status !== "pending") return entry;
     if (entry.kind === "variants") {
       const created = entry.items.map((item) => item.id).filter((id) => scenarios.some((s) => s.id === id));

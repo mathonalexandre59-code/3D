@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { interiorExamples, interpretInterior, type OpenUnit } from "@/domain/assistant";
+import { interiorExamples, interpretInterior, type InteriorReply, type OpenUnit } from "@/domain/assistant";
 import { layoutBuilding } from "@/domain/building";
 import { clearItems, interiorOf, planProblem, roomsOf, type Interior } from "@/domain/interior";
 import { HORIZON_BRIEF, programFromBrief } from "@/domain/projects";
@@ -113,12 +113,15 @@ describe("modifier l'intérieur", () => {
     expect(ask("Quelle est la surface de la chambre 1 ?")).toMatchObject({ kind: "message", text: expect.stringContaining("m²") });
     expect(ask("Ajoute une fenêtre")).toMatchObject({ kind: "message", text: expect.stringContaining("ne se modifient pas ici") });
   });
-  it("agrandir une pièce : propose des déplacements réalisables", () => {
-    const reply = ask("Agrandis la chambre 1") as { suggestions: string[] };
-    expect(reply.suggestions.length).toBeGreaterThan(0);
-    const area = (plan: Interior) => roomsOf(plan, open.shell).find((r) => r.name === "Chambre 1")!.area;
-    for (const suggestion of reply.suggestions) expect(area(edited(suggestion).plan), suggestion).toBeGreaterThan(area(open.plan));
-    for (const suggestion of (ask("Réduis le séjour") as { suggestions: string[] }).suggestions) edited(suggestion);
+  it("agrandir une pièce : le fait aussitôt, et propose d'autres déplacements réalisables", () => {
+    const area = (plan: Interior, name = "Chambre 1") => roomsOf(plan, open.shell).find((r) => r.name === name)!.area;
+    const { plan, unit: after } = edited("Agrandis la chambre 1");
+    expect(area(plan)).toBeGreaterThan(area(open.plan));
+    const { suggestions, again } = ask("Agrandis la chambre 1") as Extract<InteriorReply, { kind: "edit" }>;
+    expect(suggestions!.length).toBeGreaterThan(0);
+    const next = { ...after, subject: { type: "room" as const, id: roomsOf(plan, open.shell).find((r) => r.name === "Chambre 1")!.id }, again, before: open.plan };
+    for (const suggestion of suggestions!) expect(area(edited(suggestion, next).plan), suggestion).toBeGreaterThan(area(open.plan));
+    expect(area(edited("Réduis le séjour").plan, "Séjour · Cuisine")).toBeLessThan(area(open.plan, "Séjour · Cuisine"));
   });
   it("demande de quelle pièce il s'agit", () => {
     const reply = ask("Vide la chambre");

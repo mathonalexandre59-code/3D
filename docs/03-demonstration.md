@@ -53,6 +53,8 @@ Remplace cinq T2 par cinq T3, conserve le nombre total de logements et répartis
 
 - Montrez la carte de l'assistant : 10 → 5 T2, 20 → 25 T3, toujours 40 logements, 2 590 → 2 680 m².
 - Au-dessus de la maquette, passez de **Proposition** à **Actuel** et inversement.
+- Écrivez `Plutôt 4` : la carte et la maquette se corrigent, sans répéter la demande. Le bouton **+** de la carte
+  remet cinq logements.
 - Cliquez sur **Accepter**. Les chiffres et la maquette sont à jour.
 
 > « Rien n'a changé avant mon accord. Et ce n'est pas une IA qui calcule : c'est un moteur vérifiable,
@@ -62,9 +64,10 @@ Remplace cinq T2 par cinq T3, conserve le nombre total de logements et répartis
 
 - Écrivez `Visite un T3`. Vous êtes dans le séjour : faites glisser pour regarder, cliquez au sol pour avancer.
   En haut, cliquez sur **Chambre 1**, puis en bas à droite sur **Fin de journée**.
-- Écrivez `Peins le séjour en vert` : retournez dans le séjour, le mur a changé.
-- Cliquez sur **Plan**. Faites glisser une cloison : les surfaces des pièces suivent.
-- Écrivez `Ferme la cuisine` : une cloison et une porte apparaissent.
+- Écrivez `Peins le séjour en vert`, puis `Plutôt en bleu` : retournez dans le séjour, le mur a changé.
+- Cliquez sur **Plan**, puis écrivez `Agrandis la chambre 1` : la cloison déplacée est en bleu, l'ancienne en
+  pointillés, et la réponse donne les surfaces avant et après. Écrivez `C'était mieux avant` : le plan revient.
+- Écrivez `Ferme la cuisine` : une cloison et une porte apparaissent. On peut aussi les faire glisser à la souris.
 - Cochez **Aussi pour les 24 autres T3 identiques**, puis cliquez sur **Enregistrer**.
 - Cliquez sur **Bâtiment**, puis sur **R+1** : tout l'étage est meublé, avec vos T3 modifiés.
 
@@ -73,10 +76,9 @@ Remplace cinq T2 par cinq T3, conserve le nombre total de logements et répartis
 
 ### 5. Un T2 devient un T3 (1 minute 30)
 
-- Écrivez `Entre dans un T2`, puis `Transforme ce T2 en T3`. À droite, **Variantes** s'ouvre et donne les avantages et les
-  inconvénients de chaque plan.
-- Cliquez sur **Voir sur le plan** : les anciennes cloisons sont en pointillés. Passez de **Avant** à **Après**, sur le
-  plan puis dans **Maquette**.
+- Écrivez `Entre dans un T2`, puis `Transforme ce T2 en T3` : le nouveau plan s'affiche aussitôt, et les anciennes
+  cloisons sont en pointillés. Passez de **Avant** à **Après**, sur le plan puis dans **Maquette**.
+- Au-dessus du plan, cliquez sur **Comparer** : à droite, les avantages et les inconvénients sont mesurés.
 - Ouvrez **Analyse**, à droite : les chambres sont signalées, car elles mesurent moins de 9 m².
 - Cliquez sur **Abandonner**, puis sur **Bâtiment**.
 

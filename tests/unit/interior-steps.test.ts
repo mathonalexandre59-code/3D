@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   applyInteriorSteps,
+  describeEdit,
   describeOpenUnit,
   INTERIOR_FORMS,
   INTERIOR_WORDS,
@@ -55,20 +56,19 @@ describe("exécuter les phrases de l'IA", () => {
     expect(text.startsWith(`${NOTE}\n\n• Murs`)).toBe(true);
   });
   it("une phrase voit le résultat de la précédente", () => {
-    const { plan, text } = run(["Vide la chambre 1", "Ajoute 1 lit bébé dans la chambre 1"]);
+    const { plan } = run(["Vide la chambre 1", "Ajoute 1 lit bébé dans la chambre 1"]);
     const room = roomsOf(plan!, open.shell).find((r) => r.name === "Chambre 1")!;
     expect(itemsIn(plan!, room).map((i) => i.type)).toEqual(["crib"]);
-    expect(text).not.toContain("À vérifier");
     // La pièce agrandie garde son nom courant.
     const loft = run(["Supprime la cloison entre la chambre 1 et le séjour-cuisine", "Peins le séjour-cuisine en lin"]);
     expect(roomsOf(loft.plan!, open.shell).find((r) => r.kind === "living")).toMatchObject({ paint: "linen" });
   });
   it("dit ce qui n'a pas été fait, et ce que le plan y a perdu", () => {
-    const { plan, text, suggestions } = run(["Installe un jacuzzi dans la chambre 1", "Agrandis la chambre 1", "Peins la chambre 1 en bleu clair"]);
+    const { plan, text } = run(["Installe un jacuzzi dans la chambre 1", "Agrandis la chambre 1", "Peins la chambre 1 en bleu clair"]);
     expect(plan).not.toBeNull();
     expect(text).toContain("Je n'ai pas pu tout faire :\n\n« Installe un jacuzzi dans la chambre 1 » : je ne sais pas le faire.");
-    expect(suggestions[0]).toMatch(/^Déplace la cloison entre la chambre 1 et/);
-    expect(run(["Crée une pièce bureau dans le séjour-cuisine"]).text).toMatch(/À vérifier sur le plan : .*« Bureau » n'a pas de fenêtre\./);
+    const office = run(["Crée une pièce bureau dans le séjour-cuisine"]);
+    expect(describeEdit(open, { plan: office.plan!, text: office.text }).alerts).toContain("« Bureau » n'a pas de fenêtre.");
   });
   it("ne change rien quand rien n'est possible, et n'affiche pas l'intention", () => {
     expect(run(["Installe un jacuzzi"], NOTE)).toEqual({ plan: null, text: "« Installe un jacuzzi » : je ne sais pas le faire.", suggestions: [] });

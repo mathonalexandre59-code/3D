@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import type { BuildingLayout } from "@/domain/building";
-import { analyse, newBlocking, type Dwelling, type Goal, type Variant } from "@/domain/design";
+import type { Subject } from "@/domain/assistant";
+import { analyse, newBlocking, planChanges, type Dwelling, type Goal, type Variant } from "@/domain/design";
 import {
   fitPlan,
   interiorOf,
@@ -33,11 +34,23 @@ export type Selection =
   /** `along` : la portion de cloison désignée, entre deux jonctions. */
   | { type: "wall"; id: string; along: number };
 
+/** Une demande faite à l'assistant, et exécutée sur le plan. */
+export interface Asked {
+  /** La réponse correspondante, dans la conversation. */
+  key: string;
+  /** Ce dont on parlait, et la phrase à refaire : « encore », « peins-la ». */
+  about: Subject | null;
+  again: string | null;
+  /** Le plan dont la demande est partie. */
+  before: Interior;
+}
 /** Un état du brouillon : le plan, et le type du logement s'il est en train de changer. */
 interface Sketch {
   plan: Interior;
   typology: Typology;
   envelope: Typology;
+  /** La demande qui a donné ce plan. Absente pour un geste à la souris. */
+  asked?: Asked;
 }
 interface Draft {
   unitId: string;
@@ -55,6 +68,7 @@ export interface Options {
   from: Sketch;
 }
 const MEMORY = 80;
+const sketchOf = ({ plan, shell }: Variant): Sketch => ({ plan, typology: shell.typology, envelope: shell.envelope });
 const sameSketch = (a: Sketch, b: Sketch) => a.plan === b.plan && a.typology === b.typology && a.envelope === b.envelope;
 
 /**
@@ -155,9 +169,9 @@ export function useStudio(program: Program, layout: BuildingLayout, initialUnitI
       future: [],
     });
   };
-  const edit = (next: Interior | null | undefined) => {
+  const edit = (next: Interior | null | undefined, asked?: Asked) => {
     if (!next || !current || next === settled) return setLive(null);
-    push({ ...current, plan: next });
+    push({ ...current, plan: next, asked });
   };
   const undo = () => {
     if (!own || own.past.length === 0) return;
@@ -167,6 +181,12 @@ export function useStudio(program: Program, layout: BuildingLayout, initialUnitI
     if (!own || own.future.length === 0) return;
     setDraft({ ...own, now: own.future[0], past: [...own.past, own.now], future: own.future.slice(1) });
   };
+
+  const asked = own?.now.asked ?? null;
+  const shownVariant = options?.variants.find((v) => v.plan === drawn) ?? null;
+  /** Le plan d'où vient ce qui s'affiche, quand il vient d'une demande ou d'une variante : ce qui a changé se montre. */
+  const origin = asked?.before ?? (shownVariant && options ? options.from.plan : null);
+  const marks = useMemo(() => (origin && settled && shell && !tracing ? planChanges({ plan: origin, shell }, { plan: settled, shell }) : null), [origin, settled, shell, tracing]);
 
   const removeSelected = () => {
     if (!settled || !selection || selection.type === "room") return;
@@ -201,7 +221,13 @@ export function useStudio(program: Program, layout: BuildingLayout, initialUnitI
     goal,
     options,
     /** La variante que montre le brouillon. */
-    shownVariantId: options?.variants.find((v) => v.plan === own?.now.plan)?.id ?? null,
+    shownVariantId: shownVariant?.id ?? null,
+    /** La dernière demande faite à l'assistant, tant qu'aucun autre geste ne l'a suivie. */
+    asked,
+    /** Les demandes qui ont donné le brouillon, et celle que « Rétablir » referait. */
+    askedKeys: own ? [...own.past, own.now].flatMap((s) => s.asked?.key ?? []) : [],
+    nextAskedKey: own?.future[0]?.asked?.key ?? null,
+    marks,
     showsBefore: showsBefore && comparable,
     /** Vrai quand on regarde sans pouvoir modifier. */
     readOnly: false,
@@ -229,6 +255,17 @@ export function useStudio(program: Program, layout: BuildingLayout, initialUnitI
       const envelope = typology === shell.typology ? shell.envelope : typology;
       setDraft({ unitId: id, typology: shell.typology, base, now: { plan, typology, envelope }, past: [], future: [] });
     },
+    /** Ouvre un logement et y applique aussitôt une demande, ou y montre des variantes. */
+    enter: (id: string, arrival: { plan: Interior; asked: Asked } | { goal: Goal; variants: Variant[] }) => {
+      const target = interiorOf(program, id, layout);
+      if (!target) return;
+      const { shell } = target;
+      open(id, "plan");
+      const base: Sketch = { plan: target.plan, typology: shell.typology, envelope: shell.envelope };
+      const now: Sketch = "plan" in arrival ? { ...base, plan: arrival.plan, asked: arrival.asked } : sketchOf(arrival.variants[0]);
+      if ("variants" in arrival) setOptions({ goal: arrival.goal, variants: arrival.variants, from: base });
+      setDraft({ unitId: id, typology: shell.typology, base, now, past: [base], future: [] });
+    },
     /** Le relevé est terminé, ou repris : la suite est alors un projet, ou une correction. */
     setFinished: (finished: boolean) => {
       if (settled && isSurveyed(settled)) edit({ ...settled, survey: { ...settled.survey, finished } });
@@ -239,17 +276,21 @@ export function useStudio(program: Program, layout: BuildingLayout, initialUnitI
       setGoal({ roomId });
     },
     edit,
-    /** Présente des variantes, calculées à partir du plan à l'écran. */
+    /** Présente des variantes, calculées à partir du plan à l'écran : la première s'y affiche aussitôt. */
     propose: (goal: Goal, variants: Variant[]) => {
-      if (!current) return;
+      if (!current || variants.length === 0) return;
       setOptions({ goal, variants, from: own?.now ?? current });
-      setTab("variants");
+      setSelection(null);
+      // Le panneau ouvert les compare en détail. Fermé, il le reste : le plan suffit pour les parcourir.
+      setOwnTab("variants");
+      setMode((m) => (m === "walk" ? "plan" : m));
+      push(sketchOf(variants[0]));
     },
     /** Montre une variante dans le brouillon. `null` : revient au plan dont elles partent. */
     tryVariant: (variant: Variant | null) => {
       if (!options) return;
       setSelection(null);
-      push(variant ? { plan: variant.plan, typology: variant.shell.typology, envelope: variant.shell.envelope } : options.from);
+      push(variant ? sketchOf(variant) : options.from);
     },
     closeOptions: () => setOptions(null),
     undo,

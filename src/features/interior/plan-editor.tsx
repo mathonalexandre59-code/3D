@@ -2,7 +2,7 @@
 
 import { clsx } from "clsx";
 import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { removedSpans } from "@/domain/design";
+import { removedSpans, type PlanChanges } from "@/domain/design";
 import {
   addDoor,
   addFixture,
@@ -278,6 +278,12 @@ export function PlanEditor({ studio, underlay = null }: { studio: OpenStudio; un
   const items = [...plan.items].sort((a, b) => Number(Boolean(FURNITURE[b.type].flat)) - Number(Boolean(FURNITURE[a.type].flat)));
   const sketchWall = tool === "wall" ? sketch && wallOf("trace", sketch) : null;
   const former = useMemo(() => (studio.comparable ? removedSpans(studio.saved.plan, plan) : []), [studio.comparable, studio.saved.plan, plan]);
+  /** Ce que la dernière demande a changé. Caché pendant un geste à la souris. */
+  const marks = plan === settled ? studio.marks : null;
+  const grown = useMemo(
+    () => new Set([...(marks?.refinishedIds ?? []), ...(marks?.resized ?? []).flatMap((r) => (r.id !== null && (r.before ?? 0) < (r.after ?? 0) ? [r.id] : []))]),
+    [marks],
+  );
   /** Par-dessus le plan importé, le dessin reste transparent : on voit ce que l'on suit. */
   const isOver = underlay !== null;
 
@@ -304,6 +310,11 @@ export function PlanEditor({ studio, underlay = null }: { studio: OpenStudio; un
           <RoomFloor room={room} patternId={patternId} selected={isSelected("room", room.id)} />
         </g>
       ))}
+      {marks && (
+        <g pointerEvents="none" fill={BLUE} fillOpacity={0.1}>
+          {rooms.filter((r) => grown.has(r.id) && !isSelected("room", r.id)).flatMap((r) => r.cells.map((c, i) => <rect key={`${r.id}-${i}`} {...rect(c)} />))}
+        </g>
+      )}
 
       {items.map((item) => (
         <g
@@ -340,6 +351,7 @@ export function PlanEditor({ studio, underlay = null }: { studio: OpenStudio; un
         <Walls plan={plan} />
       </g>
       <FormerWalls spans={former} />
+      {marks && <Marks marks={marks} plan={plan} doors={doors} px={px} />}
 
       {/* Zones sensibles des cloisons, plus larges que le trait pour être faciles à attraper. */}
       {sections.map(({ wall, span, along, label }) => (
@@ -511,6 +523,29 @@ export function PlanEditor({ studio, underlay = null }: { studio: OpenStudio; un
         </g>
       )}
     </svg>
+  );
+}
+
+/** Ce qui vient de changer, en bleu : cloisons et portes nouvelles, meubles ajoutés ou déplacés. */
+function Marks({ marks, plan, doors, px }: { marks: PlanChanges; plan: Interior; doors: ReturnType<typeof placeDoors>; px: (n: number) => number }) {
+  return (
+    <g pointerEvents="none" data-testid="changes" fill="none" stroke={BLUE}>
+      {marks.walls.map(({ vertical, line, from, to }) => (
+        <path key={`${vertical}-${line}-${from}`} d={vertical ? `M${line} ${from} V${to}` : `M${from} ${line} H${to}`} strokeWidth={0.1} />
+      ))}
+      {doors
+        .filter((d) => marks.doorIds.includes(d.door.id))
+        .map((placed) => (
+          <DoorLeaf key={placed.door.id} placed={placed} />
+        ))}
+      {plan.items
+        .filter((i) => marks.itemIds.includes(i.id))
+        .map((item) => {
+          const area = itemArea(item);
+          const pad = px(4);
+          return <rect key={item.id} {...rect({ x0: area.x0 - pad, y0: area.y0 - pad, x1: area.x1 + pad, y1: area.y1 + pad })} rx={px(5)} strokeWidth={px(2)} />;
+        })}
+    </g>
   );
 }
 

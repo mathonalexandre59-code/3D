@@ -82,6 +82,32 @@ const setPlan = z.object({
   envelope: z.enum(TYPOLOGIES).optional(),
 });
 
+/**
+ * Change des logements précis : ceux que l'utilisateur a choisis sur la maquette, ou désignés par leur
+ * numéro ou leur niveau. Le reste du programme ne bouge pas. L'IA n'écrit jamais
+ * d'identifiant : ses phrases passent par les règles gratuites (`local-units.ts`).
+ */
+const changeUnits = z.object({
+  action: z.literal("change_units"),
+  unitIds: z.array(z.string().min(1).max(64)).min(1).max(LIMITS.maxUnits),
+  change: z.union([
+    z.object({ type: z.literal("remove") }),
+    /** Le logement prend la surface courante de son nouveau type. */
+    z.object({ type: z.literal("typology"), typology: z.enum(TYPOLOGIES) }),
+    z.object({ type: z.literal("area"), area: z.number().positive().max(LIMITS.maxUnitArea) }),
+    z.object({ type: z.literal("floor"), floor: z.number().int().min(0).max(LIMITS.maxFloors - 1) }),
+  ]),
+});
+export type UnitChange = z.infer<typeof changeUnits>["change"];
+
+/** Ajoute des logements à un niveau précis. Sans niveau, `update_typology_distribution` choisit. */
+const addUnits = z.object({
+  action: z.literal("add_units"),
+  typology: z.enum(TYPOLOGIES),
+  count: z.number().int().min(1).max(LIMITS.maxUnits),
+  floor: z.number().int().min(0).max(LIMITS.maxFloors - 1),
+});
+
 /** Règles de conception et prix unitaires. Elles se changent dans leur fenêtre, jamais par une phrase. */
 const setDesign = z.object({ action: z.literal("set_design_rules"), design: designSettingsSchema });
 
@@ -112,7 +138,7 @@ const spokenOperations = [
   lockTotal,
   setFigure,
 ] as const;
-export const operationSchema = z.union([...spokenOperations, setPlan, setDesign, setRequirements, setSite, buildOnSite]);
+export const operationSchema = z.union([...spokenOperations, changeUnits, addUnits, setPlan, setDesign, setRequirements, setSite, buildOnSite]);
 
 /** La demande doit laisser le nombre total de logements inchangé. */
 const preserveTotalUnits = z.boolean();

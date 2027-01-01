@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { spokenRequestSchema } from "../changes";
+import { spokenRequestSchema, type ChangeRequest } from "../changes";
 import { LIMITS, TYPOLOGIES } from "../program";
 
 /** Longueur maximale d'un message, en caractères. Borne aussi le coût d'un appel à l'IA. */
@@ -85,6 +85,8 @@ export const interpretationSchema = z.union([
     /** Les choix faits pour préciser une demande vague, à montrer à l'utilisateur. */
     note: z.string().max(300).nullable(),
   }),
+  /** Des logements désignés un par un, en phrases simples que les règles gratuites exécutent. */
+  z.object({ kind: z.literal("units"), steps: z.array(z.string().min(1).max(200)).min(1).max(6) }),
   /** Le marché local. Les chiffres viennent des données publiques, jamais de l'IA. */
   z.object({
     kind: z.literal("market"),
@@ -102,9 +104,16 @@ export const interpretationSchema = z.union([
   z.object({ kind: z.literal("unsupported"), topic: z.enum(UNSUPPORTED_TOPICS) }),
 ]);
 export type Interpretation = z.infer<typeof interpretationSchema>;
+export type Clarify = Extract<Interpretation, { kind: "clarify" }>;
+/**
+ * Ce que les règles gratuites comprennent. Elles peuvent désigner un logement par son identifiant,
+ * ce que l'IA ne fait jamais.
+ */
+export type Understood = Exclude<Interpretation, { kind: "change" }> | { kind: "change"; request: ChangeRequest; assumption: string | null };
 export type VariantsRequest = Extract<Interpretation, { kind: "variants" }>;
 export type ScenarioCommand = Extract<Interpretation, { kind: "scenario" }>;
 export type InteriorSteps = Extract<Interpretation, { kind: "interior" }>;
+export type UnitSteps = Extract<Interpretation, { kind: "units" }>;
 export type BriefLines = Extract<Interpretation, { kind: "brief" }>;
 export type MarketQuestion = Extract<Interpretation, { kind: "market" }>;
 export type HistoryCommand = Extract<Interpretation, { kind: "history" }>;

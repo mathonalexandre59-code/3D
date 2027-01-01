@@ -1,10 +1,12 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { interpretationSchema, type KnownScenario } from "@/domain/assistant";
+import { interpretationSchema, UNIT_FORMS, type KnownScenario } from "@/domain/assistant";
+import { layoutBuilding } from "@/domain/building";
 import { HORIZON_BRIEF, programFromBrief } from "@/domain/projects";
 import { aiConfig } from "@/server/ai/config";
 import { interpretWithAi } from "@/server/ai/interpret";
 import { strictJsonSchema, type Usage } from "@/server/ai/openai";
+import { INSTRUCTIONS } from "@/server/ai/prompt";
 import { runAiTest, testCases } from "@/server/ai/self-test";
 import type { UsageStatus } from "@/server/ai/usage";
 import { startFakeOpenAi } from "../fake-openai.mjs";
@@ -60,6 +62,18 @@ describe("appel à OpenAI (faux serveur)", () => {
     const request = { projectId: "p", program, openUnit: "T3 de 65 m²\n- le séjour : 28 m²", text: "Rends le salon plus chaleureux", history: [] };
     expect(await interpretWithAi({ config, usage }, request)).toMatchObject({ ok: true, interpretation: { kind: "interior", steps: [{}, {}, {}].map(() => expect.any(String)) } });
     expect(openAi.requests[0].body.input.at(-1).content).toContain("Logement ouvert : T3 de 65 m²\n- le séjour : 28 m²");
+  });
+
+  it("sait quel logement est choisi sur la maquette, et le désigne par son numéro", async () => {
+    const usage = { status: async () => ({ monthCalls: 0, monthCostUsd: 0, recentCalls: 0, allowed: true }), record: async () => {} };
+    const config = { apiKey: "clé-de-test", baseUrl: openAi.baseUrl, monthlyBudgetUsd: 5 };
+    const unit = layoutBuilding(program).units.find((u) => u.label === "A102")!;
+    await interpretWithAi({ config, usage }, { projectId: "p", program, pointed: { unitId: unit.unitId, floor: 2 }, text: "Rends le programme un peu plus familial", history: [] });
+    const { content } = openAi.requests[0].body.input.at(-1);
+    expect(content).toMatch(/Choisi sur la maquette : .*A102/);
+    expect(content).not.toContain(`"${unit.unitId}"`);
+    // Les formes que l'IA peut écrire sont dans les consignes, toujours les mêmes.
+    for (const form of UNIT_FORMS) expect(INSTRUCTIONS).toContain(form);
   });
 
   it("n'envoie que l'état chiffré du programme, sans conservation chez OpenAI", async () => {

@@ -1,5 +1,6 @@
 import { Plus } from "lucide-react";
 import { ButtonLink } from "@/components/ui/button";
+import { plural } from "@/domain/program";
 import { ProjectGrid } from "@/features/dashboard/project-grid";
 import { requireSession } from "@/server/auth/session";
 import { projectRepository } from "@/server/projects";
@@ -11,7 +12,15 @@ export default async function DashboardPage() {
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="font-display text-2xl font-bold sm:text-3xl">Projets</h1>
+        <div>
+          <h1 className="font-display text-2xl font-bold sm:text-3xl">Projets</h1>
+          {/* Un seul projet : sa carte le dit déjà. */}
+          {projects.length > 1 && (
+            <p className="mt-1 text-sm text-ink-muted">
+              {plural(projects.length, "projet")}, {plural(projects.reduce((sum, p) => sum + p.mainScenario.revision.program.units.length, 0), "logement")} à l&apos;étude
+            </p>
+          )}
+        </div>
         {mode !== "demo" && (
           <ButtonLink href="/projets/nouveau">
             <Plus className="size-4" aria-hidden />
@@ -26,7 +35,7 @@ export default async function DashboardPage() {
           <p className="mx-auto mt-2 max-w-md text-sm text-ink-soft">Un nom, une ville et quelques logements suffisent : la maquette est générée aussitôt.</p>
         </div>
       ) : (
-        <ProjectGrid projects={projects} canDelete={mode !== "demo"} />
+        <ProjectGrid projects={projects} canManage={mode !== "demo"} />
       )}
     </>
   );

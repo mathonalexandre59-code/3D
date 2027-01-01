@@ -10,7 +10,7 @@ import type { Interpretation } from "./interpretation";
 const END = "(?: (?:svp|stp|merci|s il (?:te|vous) plait))?[\\s.!?]*$";
 const AND = "(?: ?, ?| et | ?, et )";
 const VERB =
-  "(?:(?<exact>passe[rz]?|fixe[rz]?|vise[rz]?|avoir|porte[rz]?|arrive[rz]?)|met(?:s|tre|tez)|prevoi[rst]?|prevoyez|fai(?:s|re|tes)|compose[rz]?)";
+  "(?:(?<exact>passe[rz]?|fixe[rz]?|vise[rz]?|avoir|porte[rz]?|arrive[rz]?)|met(?:s|tre|tez)|prevoi[rst]?|prevoyez|(?:re)?fai(?:s|re|tes)|compose[rz]?)";
 const START = `^(?:${VERB} )?(?:(?:a|avec) )?(?:(?:le |ce |un |une )?(?:programme|projet|repartition|batiment|residence) (?:a |de |avec )?)?(?:un total de )?`;
 const TOTAL = "(?: (?<total>au total|en tout))?";
 

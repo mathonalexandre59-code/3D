@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { DEMO_REQUEST, createHorizonCopy, dataPanel, editAreas, expectMix, nextStep, openDetails, proposalBar, send, startProject, waitForSave } from "./assistant";
+import { DEMO_REQUEST, projectAction, createHorizonCopy, dataPanel, editAreas, expectMix, nextStep, openDetails, proposalBar, send, startProject, waitForSave } from "./assistant";
 
 async function openHorizon(page: Page) {
   await page.goto("/projets");
@@ -137,7 +137,7 @@ test("créer, retrouver puis supprimer un projet", async ({ page }) => {
 
   await page.goto("/projets");
   await expect(page.getByRole("listitem").filter({ hasText: name })).toContainText("20 logements");
-  await page.getByRole("button", { name: `Supprimer le projet ${name}` }).click();
+  await projectAction(page, name, "Supprimer");
   await page.getByRole("button", { name: "Supprimer le projet", exact: true }).click();
   await expect(page.getByText(name)).toHaveCount(0);
   expect((await page.goto(url))!.status()).toBe(404);

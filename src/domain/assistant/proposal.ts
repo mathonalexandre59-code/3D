@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { changedRows, comparisonRowSchema } from "../changes";
-import { checkProgram, computeMetrics, type Program } from "../program";
+import type { Program } from "../program";
 import { programActionSchema } from "../projects";
+import { checkCoherence } from "../review";
 
 /** Ce qu'une proposition peut faire : changer le programme, ou choisir le scénario principal. */
 const proposalActionSchema = z.union([
@@ -26,7 +27,7 @@ export const proposalSchema = z.object({
 });
 export type Proposal = z.infer<typeof proposalSchema>;
 
-const warningsOf = (program: Program) => checkProgram(computeMetrics(program)).map((w) => w.message);
+const warningsOf = (program: Program) => checkCoherence(program).map((w) => w.message);
 
 export function buildProposal(
   action: ProposalAction,

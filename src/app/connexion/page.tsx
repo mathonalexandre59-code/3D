@@ -27,7 +27,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/connexion"
         {lien === "a-verifier" && (
           <Notice className="mt-8">
             Ce lien a expiré ou a été ouvert dans un autre navigateur. Essayez de vous connecter :
-            votre adresse est peut-être déjà confirmée.
+            votre adresse est peut-être déjà confirmée. Pour un nouveau mot de passe, redemandez un lien.
           </Notice>
         )}
         {missing.length > 0 && (

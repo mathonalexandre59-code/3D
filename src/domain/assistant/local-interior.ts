@@ -188,7 +188,7 @@ export function interpretInterior(
   // Entrer et sortir.
   const enter =
     match(`(?<walk>visite[rz]?|promene-moi dans|fai(?:s|tes)(?:-moi)? visiter) ${UNIT_NAME}`) ??
-    match(`(?:(?:entre[rz]?|aller?|va|rentre[rz]?) (?:dans|a l interieur (?:du|de|de l)) |ouvr(?:e|ir|ez) |amenage[rz]? |montre[rz]?(?:-moi)? (?:l interieur (?:du |de l |de )|le plan (?:du |de l |de ))?)${UNIT_NAME}`);
+    match(`(?:(?:entre[rz]?|aller?|va|rentre[rz]?) (?:dans|a l interieur (?:du|de|de l)) |ouvr(?:e|ir|ez) |amenage[rz]? |zoome[rz]? sur |montre[rz]?(?:-moi)? (?:l interieur (?:du |de l |de )|le plan (?:du |de l |de ))?)${UNIT_NAME}`);
   if (enter) {
     const unit = units.find((u) => u.label.toLowerCase() === enter.unit);
     return unit

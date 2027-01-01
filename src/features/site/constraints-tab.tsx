@@ -2,12 +2,14 @@
 
 import { clsx } from "clsx";
 import { Ban, BookOpenText, Eye, EyeOff, MapPinned, Plus, Trash2 } from "lucide-react";
+import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Notice } from "@/components/ui/notice";
-import { TOPICS, TOPIC_RULES, offersOn, requirementsOn, ruleState, zonesOf, type Topic } from "@/domain/land";
+import { TOPICS, TOPIC_RULES, canReadAgain, isBetterReading, offersOn, requirementsOn, ruleState, zonesOf, type Topic } from "@/domain/land";
 import { describeExpected } from "@/domain/requirements";
-import { MAX_KEEP_OUTS, addKeepOut, newKeepOut, removeKeepOut, renameKeepOut, type Constraint, type ConstraintKind, type Site } from "@/domain/site";
+import { MAX_KEEP_OUTS, addKeepOut, newKeepOut, removeKeepOut, renameKeepOut, type Constraint, type ConstraintKind, type Land, type Site } from "@/domain/site";
+import { surveyLand } from "@/server/land/actions";
 import { Action } from "../interior/action";
 import { RULE_ICONS } from "../land/regulation-view";
 import { longDate } from "./plot-tab";
@@ -160,8 +162,9 @@ export function ConstraintsTab({ site, ground, selection, shownId, onShow, onSel
       <div className="space-y-3 px-5 py-4">
         {land && land.missing.length > 0 && (
           <Notice tone="warning" className="text-xs">
-            <p className="font-semibold">Non lu, à demander à la mairie</p>
+            <p className="font-semibold">{canReadAgain(land) ? "Non lu" : "Non lu, à demander à la mairie"}</p>
             <ul className="mt-1 space-y-1">{land.missing.map((text) => <li key={text}>{text}</li>)}</ul>
+            {canReadAgain(land) && <ReadAgain land={land} onRead={(next) => change({ ...site, land: next })} />}
           </Notice>
         )}
         <p className="text-xs leading-relaxed text-ink-muted">
@@ -169,6 +172,26 @@ export function ConstraintsTab({ site, ground, selection, shownId, onShow, onSel
           Informations indicatives, qui peuvent être incomplètes. Pour une réponse officielle, demandez un certificat d&apos;urbanisme à la mairie : c&apos;est gratuit.
         </p>
       </div>
+    </div>
+  );
+}
+
+/** Un service public était en panne : on l'interroge de nouveau, sans toucher au terrain ni aux bâtiments. */
+function ReadAgain({ land, onRead }: { land: Land; onRead: (land: Land) => void }) {
+  const [message, setMessage] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const read = () =>
+    startTransition(async () => {
+      const result = await surveyLand({ parcels: land.parcels.map((p) => p.id), address: land.address }).catch(() => null);
+      if (result?.status === "read" && isBetterReading(result.facts.land, land)) onRead(result.facts.land);
+      else setMessage("Toujours pas de réponse. Réessayez plus tard, ou demandez à la mairie.");
+    });
+  return (
+    <div className="mt-2" role="status">
+      {message && <p className="mb-1.5">{message}</p>}
+      <button type="button" disabled={pending} onClick={read} className="font-semibold text-navy underline underline-offset-4 disabled:opacity-60">
+        {pending ? "Lecture en cours…" : "Lire de nouveau"}
+      </button>
     </div>
   );
 }

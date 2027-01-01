@@ -57,6 +57,12 @@ export async function choose(page: Page, menu: string, item: string) {
   await page.getByRole("group", { name: `Actions sur ${menu}` }).getByRole("button", { name: item, exact: true }).click();
 }
 
+/** Une ligne du menu « … » d'un projet, dans la liste des projets. */
+export async function projectAction(page: Page, project: string, item: "Renommer" | "Télécharger une sauvegarde" | "Supprimer") {
+  await page.getByRole("button", { name: `Actions du projet ${project}`, exact: true }).click();
+  await page.getByRole("group", { name: `Actions du projet ${project}`, exact: true }).getByRole("button", { name: item, exact: true }).click();
+}
+
 /** Un outil du logement : dans la barre de droite, ou dans les onglets quand le panneau est ouvert. */
 export async function openTool(page: Page, name: "Meubler" | "Pièces" | "Variantes" | "Analyse") {
   const pattern = new RegExp(`^${name}`);

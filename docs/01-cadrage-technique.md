@@ -57,11 +57,12 @@ src/
     projects/             Projet, brief, Résidence Horizon, scénarios, historique et annulation
     changes/              Instructions structurées : vérification, calcul, comparaison, variantes, étude du terrain
     assistant/            Compréhension des phrases sans IA, lecture d'un brief, réponses, conversation
+    review/               Points de vigilance : une seule liste, pour la maquette, les scénarios et l'assistant
     documents/            Formats acceptés, reconnaissance d'un fichier à son contenu, noms
     sheets/               Document pour un client : pages, échelles, niveaux identiques réunis, place des textes
   server/                 Exécuté uniquement sur le serveur
     projects/             Enregistrement (Supabase, fichiers locaux ou démonstration), scénarios et versions
-    auth/                 Connexion, inscription, session
+    auth/                 Connexion, inscription, mot de passe, session
     ai/                   Appel à OpenAI, consignes, prix, plafonds, suivi des coûts
     assistant/            Interpréter un message, conserver la conversation
     documents/            Réserver, vérifier, renommer et supprimer un plan
@@ -87,9 +88,9 @@ qu'aucune vente précise ne puisse être retrouvée.
 | Où | Ce que l'on y fait |
 |---|---|
 | **La présentation**, à l'adresse principale (`/`) | Publique, sans compte. Elle utilise les composants et le moteur de l'application sur un projet fictif, dans le navigateur du visiteur ; elle n'appelle jamais l'IA et n'enregistre rien. Seules les données publiques d'une commune sont lues sur le serveur, sans compte (`src/server/market/presentation.ts`). L'application commence à `/projets`. |
-| **Projets** | Tous les projets, le dernier ouvert en premier. |
+| **Projets** | Tous les projets, le dernier ouvert en premier. Le menu « … » d'un projet permet de le renommer, d'en télécharger une sauvegarde ou de le supprimer. |
 | **Nouveau projet**, en trois étapes | Projet (nom, ville, brief, plan), Terrain (facultatif), Programme. On revient en arrière sans rien perdre. |
-| **Le projet**, trois étapes en haut | Terrain, Bâtiment, Scénarios. « Dossier » range les Consignes, le Marché et les Plans. L'écran ouvert est dans l'adresse (`?ecran=`). |
+| **Le projet**, trois étapes en haut | Terrain, Bâtiment, Scénarios. « Dossier » range les Consignes, le Marché et les Plans. L'écran ouvert est dans l'adresse (`?ecran=`), et la flèche « Précédent » du navigateur revient à l'écran d'avant. |
 | **À gauche**, sur tous les écrans | L'assistant, que l'on peut replier. Il l'est d'office sur « Terrain », où un point signale un message non lu. |
 | **À droite**, pour le bâtiment et le logement seulement | Le détail du programme, ou les outils du logement ouvert. Le panneau s'ouvre à la demande : l'essentiel est écrit sur la maquette. |
 
@@ -288,6 +289,18 @@ a donné ses prix unitaires.
 **La transformation d'un type** (T2 en T3) garde le logement à sa place et à sa surface. Le tableau de bord, la maquette et
 l'historique suivent. Les fenêtres sont redessinées pour le nouveau type : c'est signalé, car la façade des autres étages est concernée.
 
+### Sauvegarder et restaurer
+
+Un projet supprimé ne se récupère pas dans l'application. Deux protections se complètent :
+
+| | Ce qu'elle contient | Qui la fait |
+|---|---|---|
+| **Le fichier de sauvegarde**, depuis « Projets » (un projet) ou « Paramètres » (tous) | Nom, ville, scénarios affichés, terrain, consignes et intérieur des logements. **Ni l'historique, ni les conversations, ni les plans importés.** | L'utilisateur, quand il veut |
+| **Les sauvegardes de Supabase** | Toute la base, chaque jour, mais pas les fichiers | Supabase, avec l'offre Pro |
+
+Restaurer crée toujours de **nouveaux** projets, et ne remplace rien. Le fichier est relu et contrôlé par le serveur comme une
+saisie : un fichier modifié à la main n'entre que s'il respecte les mêmes règles. `src/domain/projects/backup.ts` fixe son format.
+
 ### Plans importés
 
 PDF, PNG, JPG et WebP, 50 Mo au maximum. L'application les **affiche** ; elle n'en tire aucune dimension ni aucune
@@ -425,9 +438,11 @@ dépendent surtout de vos retours et de l'ouverture des comptes.
 | **12. Parcelle réelle** ✅ | Recherche par adresse, cadastre, voisins, zone du PLU, servitudes, risques, lecture du règlement, gabarit en 3D, tracé sur un plan | Une adresse donne la vraie parcelle et ses contraintes sourcées, et les règles confirmées encadrent l'étude |
 | **13. L'essentiel d'abord** ✅ | Trois étapes et un « Dossier », détail sur demande, scénarios en cartes, création allégée | Tout ce qui était affiché reste accessible en un clic ou deux, et les essais automatiques le vérifient |
 | **14. Document pour un client** ✅ | PDF A4 à l'échelle : maquette, terrain, niveaux et logements, aperçu, envoi depuis un téléphone | Le PDF téléchargé contient les chiffres du projet, au bon format, sans aucun montant |
+| **15. Audit du produit** ✅ | Cahier des charges rejoué point par point, phrases jamais essayées, mot de passe oublié, renommer, sauvegarder et restaurer | Chaque défaut trouvé est corrigé et a son essai automatique |
 
-Avant un pilote : réinitialisation du mot de passe, invitation de collègues, envoi d'e-mails
-professionnel, sauvegardes de la base **et des fichiers**, politique de confidentialité (RGPD).
+Avant un pilote, il manque : un service d'envoi d'e-mails professionnel (sans lui, un client ne peut ni confirmer son compte, ni
+retrouver son mot de passe), l'invitation de collègues, les sauvegardes automatiques de la base (offre Pro de Supabase), une copie des
+plans importés, et une politique de confidentialité (RGPD).
 
 ## 7. Services payants
 
@@ -461,15 +476,17 @@ moins cher encore, [est arrêté depuis le 11 décembre 2026](https://developers
   **Tester l'IA** de la page Paramètres la refait à tout moment.
 
 Trois protections : un budget mensuel par organisation (5 $ par défaut), 10 appels par minute et par
-personne, et le plafond bloquant à régler chez OpenAI (voir le guide d'installation).
+personne, et le plafond bloquant à régler chez OpenAI (voir le guide d'installation). Chaque nouveau compte crée une
+organisation, donc un nouveau budget : avant d'ouvrir les inscriptions, le plafond d'OpenAI est le seul qui limite le total.
 
 ## 8. Ce qui est réellement fonctionnel
 
 | Fonctionne et testé | À confirmer à l'usage | Absent |
 |---|---|---|
-| Tableau de bord, création de projet, comptes, isolation entre clients | | Lecture automatique du dessin d'un plan, formats DXF, DWG et IFC |
+| Tableau de bord, création de projet, comptes, isolation entre clients ; renommer, sauvegarder, restaurer | | Lecture automatique du dessin d'un plan, formats DXF, DWG et IFC |
 | Calculs, répartition par niveau, contrôles, maquette 3D | | Données du quartier, programmes concurrents, demande de logement social |
-| Conversation : demandes courantes et questions, sans IA. Elle est conservée | Demandes libres avec OpenAI : connexion réelle vérifiée, quatre phrases essayées seulement ; les demandes sur le terrain n'ont été essayées qu'avec un faux serveur | Invitations, mot de passe oublié |
+| Conversation : demandes courantes et questions, sans IA. Elle est conservée | Demandes libres avec OpenAI : connexion réelle vérifiée, quatre phrases essayées seulement ; les demandes sur le terrain n'ont été essayées qu'avec un faux serveur | Invitations |
+| Mot de passe oublié ou à changer | Arrivée de l'e-mail chez un client : il faut un service d'envoi professionnel. Essayé avec une boîte aux lettres factice | |
 | Prix, budget et parties communes donnés par l'utilisateur, montant estimatif | | |
 | Démonstration remise à zéro en un clic, maquette en grand pour une projection | | |
 | Proposition montrée dans la maquette et les chiffres ; accepter, modifier, refuser | | |

@@ -13,6 +13,7 @@ import {
   type NewRevision,
   type NewScenario,
   type Project,
+  type ProjectDetails,
 } from "@/domain/projects";
 import type { NewProject, ProjectRepository } from "./repository";
 
@@ -158,9 +159,15 @@ export class LocalProjectRepository implements ProjectRepository {
   }
 
   setCommune(id: string, communeCode: string) {
+    return this.edit(id, { communeCode });
+  }
+  setDetails(id: string, { name, city, communeCode }: ProjectDetails) {
+    return this.edit(id, { name, city, communeCode });
+  }
+  private edit(id: string, change: Partial<ProjectDetails>) {
     return inOrder(this.file(id), async () => {
       const record = await this.read(id);
-      if (record) await this.save({ ...record, communeCode, updatedAt: new Date().toISOString() });
+      if (record) await this.save({ ...record, ...change, updatedAt: new Date().toISOString() });
       return record !== null;
     });
   }

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { startFromSite, startWithProgram, type ProjectStart } from "@/domain/assistant";
-import { briefErrors, programFromBrief, projectBriefSchema, scenarioService } from "@/domain/projects";
+import { backupProjectSchema, briefErrors, programFromBrief, projectBriefSchema, projectDetailsSchema, restoredName, scenarioService, type BackupProject, type ProjectDetails } from "@/domain/projects";
 import { requireSession } from "../auth/session";
 import { documentStore } from "../documents";
 import { loadCommunes } from "../market/files";
@@ -79,6 +79,45 @@ export async function deleteProject(id: string): Promise<ActionResult> {
   }
   revalidatePath("/projets");
   return {};
+}
+
+/** Change le nom et la ville. Les données de marché suivent la commune choisie. */
+export async function renameProject(id: string, input: ProjectDetails): Promise<ActionResult> {
+  await requireSession();
+  const parsed = projectDetailsSchema.safeParse(input);
+  if (!parsed.success) return { error: "Certaines informations sont à corriger.", fieldErrors: briefErrors(parsed.error) };
+  const { communeCode } = parsed.data;
+  try {
+    if (communeCode && !(await loadCommunes()).has(communeCode)) return { fieldErrors: { city: "Choisissez la commune dans la liste." } };
+    if (!(await (await projectRepository()).setDetails(String(id), parsed.data))) return { error: "Ce projet n'existe plus ou vous n'avez pas le droit de le modifier." };
+  } catch (error) {
+    return failure("changement de nom impossible", error);
+  }
+  revalidatePath("/", "layout");
+  return {};
+}
+
+/** Recrée un projet à partir d'une sauvegarde. Rien de ce qui existe n'est modifié ni remplacé. */
+export async function restoreProject(input: BackupProject): Promise<ActionResult & { id?: string; name?: string }> {
+  await requireSession();
+  const parsed = backupProjectSchema.safeParse(input);
+  if (!parsed.success) return { error: "Ce projet est abîmé dans la sauvegarde : il n'a pas été restauré." };
+  const { city, brief, scenarios } = parsed.data;
+  let id: string | null = null;
+  try {
+    const repository = await projectRepository();
+    const communeCode = parsed.data.communeCode && (await loadCommunes()).has(parsed.data.communeCode) ? parsed.data.communeCode : null;
+    const name = restoredName(parsed.data.name, (await repository.list()).map((p) => p.name));
+    id = await repository.create({ name, city, communeCode, brief, program: scenarios[0].program });
+    const result = await scenarioService(repository, id).restore(scenarios);
+    if (result.status === "error") throw new Error(result.message);
+    revalidatePath("/", "layout");
+    return { id, name };
+  } catch (error) {
+    // Un projet restauré à moitié tromperait : mieux vaut qu'il n'existe pas.
+    if (id) await removeProject(id).catch((e) => console.error("[projets] restauration partielle non effacée :", e));
+    return failure("restauration impossible", error);
+  }
 }
 
 /** Une Résidence Horizon neuve remplace celles de l'utilisateur. Ses autres projets ne sont pas touchés. */

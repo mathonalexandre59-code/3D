@@ -4,12 +4,12 @@ import { formatDate } from "@/components/format-date";
 import { LinkPending } from "@/components/ui/link-pending";
 import { plural } from "@/domain/program";
 import type { Project } from "@/domain/projects";
-import { DeleteProjectButton } from "./delete-project-button";
+import { ProjectMenu } from "./project-menu";
 
 const openedAt = (project: Project) => Date.parse(project.lastOpenedAt ?? project.updatedAt);
 
 /** Tous les projets, en une seule liste : le dernier ouvert vient en premier. */
-export function ProjectGrid({ projects, canDelete }: { projects: Project[]; canDelete: boolean }) {
+export function ProjectGrid({ projects, canManage }: { projects: Project[]; canManage: boolean }) {
   return (
     <ul aria-label="Projets, du dernier ouvert au plus ancien" className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
       {projects
@@ -17,8 +17,8 @@ export function ProjectGrid({ projects, canDelete }: { projects: Project[]; canD
         .map((project) => {
           const { program } = project.mainScenario.revision;
           return (
-            <li key={project.id} className="group relative flex flex-col overflow-hidden rounded-xl border border-line bg-surface transition-shadow hover:shadow-float">
-              <div className="bg-linear-to-b from-[#eaf0f7] to-[#f7f9fb] px-6 pt-5">
+            <li key={project.id} className="group relative flex flex-col rounded-xl border border-line bg-surface transition-shadow hover:shadow-float">
+              <div className="rounded-t-xl bg-linear-to-b from-[#eaf0f7] to-[#f7f9fb] px-6 pt-5">
                 <ProgramElevation program={program} />
               </div>
               <div className="flex flex-1 items-end gap-2 py-4 pr-3 pl-5">
@@ -39,10 +39,9 @@ export function ProjectGrid({ projects, canDelete }: { projects: Project[]; canD
                     {project.isDemo && " · Projet fictif"}
                   </p>
                 </div>
-                {canDelete && (
-                  // Discret jusqu'au survol ; toujours visible sur un écran tactile et au clavier.
-                  <div className="relative opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
-                    <DeleteProjectButton id={project.id} name={project.name} />
+                {canManage && (
+                  <div className="relative shrink-0">
+                    <ProjectMenu project={project} />
                   </div>
                 )}
               </div>

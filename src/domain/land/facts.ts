@@ -415,6 +415,12 @@ export function landFacts(plot: Plot, answers: LandAnswers, today: string): Land
   return { outline, assumedShape: false, streets: others ? publicSides(outline, neighbours) : [], north: 0, latitude: Math.round(anchor.lat * 1000) / 1000, reference: land.address, land };
 }
 
+/** Vrai si un service était en panne pendant le relevé : le même relevé, plus tard, en dirait davantage. */
+export const canReadAgain = ({ missing }: Pick<Land, "missing">) => missing.some((text) => /n'a pas (?:répondu|tout renvoyé)|^L'altitude/.test(text));
+
+/** Un nouveau relevé des mêmes parcelles ne remplace l'ancien que s'il en dit plus. */
+export const isBetterReading = (next: Land, previous: Land) => next.missing.length < previous.missing.length;
+
 /** Le cadre de la carte à demander pour connaître les voisins. */
 export const surroundings = ({ parcels }: Pick<Plot, "parcels">): Bounds => boundsOf(parcels.flatMap((p) => p.rings.flat()), LAND_LIMITS.reach);
 

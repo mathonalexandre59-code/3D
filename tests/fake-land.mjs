@@ -82,8 +82,13 @@ export function landAnswer(address) {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const port = Number(process.argv[2]);
+  // Géorisques est en panne pour la première lecture de la parcelle ZZ 3, et pour son second essai automatique.
+  let outages = 2;
   createServer((request, response) => {
-    const answer = request.url === "/" ? {} : landAnswer(`http://127.0.0.1:${port}${request.url}`);
+    const url = new URL(`http://127.0.0.1:${port}${request.url}`);
+    const [lon] = (url.searchParams.get("latlon") ?? "").split(",").map(Number);
+    if (lon > place(70, 0)[0] && outages-- > 0) return response.writeHead(503).end();
+    const answer = request.url === "/" ? {} : landAnswer(url.href);
     response.writeHead(answer ? 200 : 404, { "Content-Type": "application/json" });
     response.end(JSON.stringify(answer ?? {}));
   }).listen(port, "127.0.0.1");

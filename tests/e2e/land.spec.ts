@@ -130,6 +130,22 @@ test("dit son adresse à l'assistant, règle ses distances et voit le gabarit en
   await expect(land(page)).toContainText("Parcelles ZZ 1, ZZ 2");
 });
 
+test("interroge de nouveau un service qui était en panne, sans toucher au terrain", async ({ page }) => {
+  await createHorizonCopy(page);
+  await send(page, "Mon terrain est la parcelle ZZ 3 à Lille");
+  await expect(map(page)).toContainText("1 parcelle, 1 980 m²");
+  await map(page).getByRole("button", { name: "Utiliser ce terrain" }).click();
+  await land(page).getByRole("tab", { name: "Contraintes" }).click();
+  await expect(land(page)).toContainText("Les risques : Géorisques n'a pas répondu.");
+  await expect(land(page)).not.toContainText("Retrait gonflement des argiles");
+  await land(page).getByRole("button", { name: "Enregistrer" }).click();
+  await land(page).getByRole("button", { name: "Lire de nouveau" }).click();
+  await expect(land(page)).toContainText("Retrait gonflement des argiles");
+  await expect(land(page)).not.toContainText("n'a pas répondu");
+  await land(page).getByRole("button", { name: "Enregistrer" }).click();
+  await expect(conversation(page)).toContainText("version 3");
+});
+
 test("retrace le terrain sur un plan : l'échelle vient de l'utilisateur", async ({ page }) => {
   await createHorizonCopy(page);
   await goTo(page, "Terrain");

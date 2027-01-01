@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exampleRequests, interpretDecision, interpretLocally, interpretationSchema, replyTo } from "@/domain/assistant";
+import { exampleRequests, interpretDecision, interpretLocally, interpretationSchema, replyTo, viewRequested } from "@/domain/assistant";
 import { applyChange } from "@/domain/changes";
 import { TYPOLOGIES, byTypology, computeMetrics, type ByTypology } from "@/domain/program";
 import { HORIZON_BRIEF, programFromBrief } from "@/domain/projects";
@@ -250,7 +250,10 @@ describe("n'exécute jamais une demande comprise à moitié", () => {
     "Remplace les T2 par un T3",
     "Ajoute 3 T4 ou 4 T3",
     "Combien de T4 faut-il ajouter pour atteindre 3 000 m² ?",
-    "Que se passe-t-il si je supprime les T2 ?",
+    "Si on ajoute 3 T4, que devient le budget ?",
+    "Remplace tous les T2 et les T3 par des T4",
+    "Ajoute 3 T4 mais pas au rez-de-chaussée",
+    "Ajoute 3 T4 et supprime le projet",
     "Quelle surface faut-il pour un T3 ?",
     "Combien de logements sociaux ?",
     "Conserve le nombre de T2",
@@ -274,4 +277,93 @@ describe("les plans importés", () => {
     expect(understand(text)).toEqual({ kind: "unsupported", topic: "documents" });
     expect(answer(text)).toContain("« Redessiner un logement »");
   });
+});
+
+describe("formulations courantes, comprises sans IA depuis l'audit", () => {
+  it.each([
+    ["Il me faudrait 4 T3 de plus", [mix({ T3: 4 })]],
+    ["On a besoin de 5 T2 de plus", [mix({ T2: 5 })]],
+    ["Passe en R+4", [{ action: "set_floor_count", floorCount: 5 }]],
+    ["Je voudrais un immeuble en R+4", [{ action: "set_floor_count", floorCount: 5 }]],
+    ["Mets 5 étages", [{ action: "set_floor_count", floorCount: 5 }]],
+    ["Mets 2 étages de plus", [{ action: "set_floor_count", floorCount: 5 }]],
+    ["Les T4 doivent faire 85 m²", [{ action: "set_typology_area", typology: "T4", area: 85 }]],
+    ["Convertis 20 % des T3 en T4", [mix({ T3: -4, T4: 4 })]],
+    ["Avec 3 T2 en moins et 3 T3 en plus", [mix({ T2: -3, T3: 3 })]],
+  ])("%s", (text, expected) => expect(operations(text)).toEqual(expected));
+
+  it("montre l'effet d'une hypothèse, sans rien changer", () => {
+    for (const text of ["Et si on ajoutait 2 T5 ?", "Que se passe-t-il si on ajoute 2 T5 ?"]) {
+      expect(understand(text), text).toMatchObject({ kind: "change", assumption: "Voici ce que cela donnerait.", request: { operations: [mix({ T5: 2 })] } });
+    }
+  });
+
+  it("n'arrondit jamais une part, et ne la prend jamais pour le tout", () => {
+    const result = understand("Supprime 25 % des T2");
+    if (result?.kind !== "clarify") throw new Error("Une question était attendue");
+    expect(result.question).toContain("25 % ne tombe pas juste");
+    expect(result.suggestions).toEqual(["Retire 2 T2", "Retire 3 T2"]);
+  });
+
+  it("ne propose que des remplacements quand le total ne doit pas changer", () => {
+    for (const text of ["Je veux davantage de logements familiaux sans changer le total", "Garde 40 logements mais avec plus de T3"]) {
+      const result = understand(text);
+      if (result?.kind !== "clarify") throw new Error(text);
+      expect(result.suggestions.length, text).toBeGreaterThan(0);
+      for (const s of result.suggestions) {
+        expect(s).toMatch(/^Remplace/);
+        expect(understand(s)?.kind).toBe("change");
+      }
+    }
+  });
+
+  it("donne la fiche d'un logement et la part d'une typologie", () => {
+    expect(answer("Quelle est la surface du logement A102 ?")).toMatch(/A102 est un T\d de .* au R\+1/);
+    expect(answer("Quel est le type du logement Z999 ?")).toContain("Je ne trouve pas");
+    expect(answer("Quel est le pourcentage de T2 ?")).toContain("25 % des logements");
+  });
+
+  it("donne la hauteur de la maquette même sans terrain", () => {
+    expect(answer("Quelle est la hauteur du bâtiment ?")).toContain("9,3 m de haut (R+2)");
+  });
+
+  it.each([
+    ["Sauvegarde le projet", "Télécharger une sauvegarde"],
+    ["Renomme le projet en Les Tilleuls", "Renommer"],
+    ["Change la ville du projet", "Renommer"],
+    ["Supprime le projet", "une confirmation vous sera demandée"],
+    ["Crée un nouveau projet", "Nouveau projet"],
+    ["Exporte en IFC", "n'existe pas encore"],
+    ["Importe un plan", "déposez-y un PDF ou une image"],
+    ["Importe ma maquette BIM", "ne sont pas encore pris en charge"],
+    ["Tu peux faire quoi ?", "Rien ne change sans votre accord"],
+    ["Y a-t-il des problèmes ?", "Aucune incohérence détectée"],
+  ])("« %s » : dit où aller", (text, expected) => expect(answer(text)).toContain(expected));
+});
+
+describe("regarder la maquette autrement, sans IA", () => {
+  const look = (text: string) => viewRequested(text, horizon);
+  it.each([
+    ["Montre-moi le R+1", { kind: "floor", floor: 1 }],
+    ["Affiche l'étage 2", { kind: "floor", floor: 2 }],
+    ["Passe au rez-de-chaussée", { kind: "floor", floor: 0 }],
+    ["Montre le dernier étage", { kind: "floor", floor: 2 }],
+    ["Affiche tout le bâtiment", { kind: "floor", floor: null }],
+    ["Masque le R+2", { kind: "hide", floor: 2 }],
+    ["Vue de dessus", { kind: "camera", view: "top" }],
+    ["Mets en vue de face s'il te plaît", { kind: "camera", view: "facade" }],
+    ["Vue d'ensemble", { kind: "camera", view: "perspective" }],
+    ["Zoome un peu", { kind: "zoom", direction: "in" }],
+    ["Dézoome", { kind: "zoom", direction: "out" }],
+  ])("%s", (text, expected) => expect(look(text)).toEqual(expected));
+
+  it("demande quel niveau, ou dit qu'il n'existe pas", () => {
+    expect(look("Montre le niveau 2")).toMatchObject({ kind: "say", suggestions: ["Montre le R+1", "Montre le R+2"] });
+    expect(look("Montre le R+7")).toMatchObject({ kind: "say", text: expect.stringContaining("n'a pas de niveau R+7") });
+  });
+
+  it.each(["Passe à 4 étages", "Passe en R+4", "Montre les points de vigilance", "Montre le plan du A102", "Ajoute un étage", "Montre le R+1 et ajoute 3 T4", "Supprime le dernier étage", "Affiche le budget", "Retire le T2 du R+1"])(
+    "« %s » n'est pas une façon de regarder",
+    (text) => expect(look(text)).toBeNull(),
+  );
 });

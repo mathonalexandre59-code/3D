@@ -1,4 +1,4 @@
-import { floorLabel, formatArea } from "../format";
+import { floorLabel, formatArea, formatEuros } from "../format";
 import type { ProgramMetrics } from "../metrics";
 import { TYPOLOGIES } from "../typology";
 
@@ -62,7 +62,17 @@ const typologyAreaOrder: Rule = {
   },
 };
 
-export const RULES: readonly Rule[] = [emptyFloor, unbalancedFloors, typologyAreaOrder];
+/** Deux montants donnés par l'utilisateur, qui se contredisent. Aucun prix n'est supposé. */
+const overBudget: Rule = {
+  id: "over-budget",
+  category: "coherence",
+  check: ({ estimatedAmount, budget }) =>
+    estimatedAmount !== null && budget !== null && estimatedAmount > budget
+      ? [`Le montant estimatif (${formatEuros(estimatedAmount)}) dépasse le budget prévisionnel (${formatEuros(budget)}).`]
+      : [],
+};
+
+export const RULES: readonly Rule[] = [emptyFloor, unbalancedFloors, typologyAreaOrder, overBudget];
 
 export function checkProgram(
   metrics: ProgramMetrics,

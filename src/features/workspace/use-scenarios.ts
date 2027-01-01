@@ -21,15 +21,17 @@ import {
   renameScenario,
   setMainScenario,
 } from "@/server/projects/scenario-actions";
-import { useUrlParam } from "./use-url-param";
 
 const OFFLINE: Failure = {
   status: "error",
   message: "La connexion a échoué. Vérifiez votre réseau, puis réessayez.",
 };
 
+/** Restaurer une sauvegarde se fait depuis « Paramètres », jamais dans un projet ouvert. */
+type OpenProjectService = Omit<ScenarioService, "restore">;
+
 /** Les opérations, exécutées par le serveur. */
-const remoteService = (projectId: string): ScenarioService => ({
+const remoteService = (projectId: string): OpenProjectService => ({
   open: (id) => openScenario(projectId, id),
   loadRevision: (scenarioId, revisionId) => loadRevision(projectId, scenarioId, revisionId),
   commit: (input) => commitAction(projectId, input),
@@ -40,7 +42,7 @@ const remoteService = (projectId: string): ScenarioService => ({
 });
 
 /** Mode démonstration : les mêmes opérations, dans la mémoire du navigateur. */
-const screenService = (projectId: string, scenarios: Scenario[]): ScenarioService =>
+const screenService = (projectId: string, scenarios: Scenario[]): OpenProjectService =>
   scenarioService(
     new MemoryScenarioStore(
       scenarios.map(({ revision, ...s }) => ({ ...s, currentId: revision.id, revisions: [revision] })),
@@ -75,8 +77,6 @@ export function useScenarios({
   const [committing, setCommitting] = useState(false);
   const active = scenarios.find((s) => s.id === activeId) ?? mainScenarioOf(scenarios);
   const { revision } = active;
-
-  useUrlParam("scenario", active.isMain ? null : active.id, canSave);
 
   // Une version ne change jamais : inutile de la retélécharger.
   const known = useRef(new Map<string, ProgramRevision>());

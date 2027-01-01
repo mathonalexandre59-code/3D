@@ -80,7 +80,22 @@ relancez pas `installation.sql`.
 
 **L'e-mail n'arrive pas ?** Le service d'envoi fourni par Supabase est prévu pour les essais : il est
 très limité et peut n'écrire qu'aux membres de votre équipe Supabase. Il faudra un service d'envoi
-professionnel avant d'inviter des clients.
+professionnel avant d'inviter des clients : il se règle dans Supabase, **Authentication**, puis **Emails**, puis **SMTP Settings**.
+
+**Mot de passe oublié ?** Sur la page **Connexion**, cliquez sur **Mot de passe oublié ?**, puis ouvrez le lien reçu dans le même
+navigateur. Pour le changer sans l'avoir oublié : page **Paramètres**, **Changer de mot de passe**. Vos autres appareils sont alors
+déconnectés.
+
+## Sauvegarder vos projets
+
+- **Un projet** : page **Projets**, bouton **…** sur sa carte, puis **Télécharger une sauvegarde**.
+- **Tous les projets** : page **Paramètres**, **Télécharger tous les projets**. Faites-le avant une présentation importante.
+- **Restaurer** : page **Paramètres**, **Restaurer une sauvegarde**, puis choisissez le fichier. De nouveaux projets sont créés ;
+  rien n'est remplacé.
+
+Le fichier contient les scénarios, le terrain, les consignes et les logements aménagés. Il ne contient ni l'historique, ni les
+conversations, ni les plans importés : gardez-en les originaux. Il n'est pas protégé par un mot de passe : rangez-le comme un
+document de travail confidentiel.
 
 ## Étape 5 — Connecter l'IA d'OpenAI (facultatif et payant)
 

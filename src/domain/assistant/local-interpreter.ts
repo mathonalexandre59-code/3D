@@ -13,10 +13,11 @@ import {
 } from "../program";
 import { neighbour } from "./examples";
 import type { Interpretation } from "./interpretation";
+import { interpretAppRequest } from "./local-app";
 import { interpretBrief, interpretSiteQuestion } from "./local-brief";
 import { interpretHistory } from "./local-history";
 import { interpretMarket } from "./local-market";
-import { interpretQuestion } from "./local-questions";
+import { interpretQuestion, interpretUnitQuestion } from "./local-questions";
 import { interpretScenario, mentionsScenario, type KnownScenario } from "./local-scenarios";
 import { interpretSmallTalk } from "./local-small-talk";
 import { interpretTarget } from "./local-targets";
@@ -40,6 +41,8 @@ export function interpretLocally(
     const rest = sentence.slice(opening[0].length);
     return (
       interpretSmallTalk(sentence, metrics) ??
+      interpretAppRequest(rest) ??
+      interpretUnitQuestion(sentence, program) ??
       interpretChange(sentence, metrics) ??
       interpretTarget(rest, metrics) ??
       interpretHistory(rest) ??
@@ -61,21 +64,27 @@ export function interpretLocally(
 
 /** Petits mots sans effet sur le sens, admis entre deux morceaux de phrase. */
 const FILLER =
-  /(?:[\s,;:.!?]+|(?:et|puis|ensuite|enfin|aussi|egalement|tout en|en|merci|svp|stp|s il te plait|s il vous plait)(?![a-z0-9]))+/y;
+  /(?:[\s,;:.!?]+|(?:et|mais|avec|puis|ensuite|enfin|aussi|egalement|tout en|en|merci|svp|stp|s il te plait|s il vous plait)(?![a-z0-9]))+/y;
 
 /** Politesse et rappel du contexte, au début : « Sur cette résidence de 40 logements, peux-tu… » */
 const OPENING =
-  /^(?:(?:bonjour|bonsoir|salut)[\s,!.]*)?(?:(?:sur|dans|pour) (?:cette|ce|cet|la|le) (?:residence|projet|programme|batiment|immeuble)(?: horizon)?(?: de (?<total>\d+) logements)?[\s,]*)?(?:(?:est ce que )?(?:tu peux|vous pouvez|(?:peux|pourrais)[ -]tu|(?:pouvez|pourriez)[ -]vous|(?<wish>je (?:veux|voudrais|souhaite)|j aimerais|il (?:faut|faudrait))|merci de) )?/;
+  /^(?:(?:bonjour|bonsoir|salut)[\s,!.]*)?(?:(?:sur|dans|pour) (?:cette|ce|cet|la|le) (?:residence|projet|programme|batiment|immeuble)(?: horizon)?(?: de (?<total>\d+) logements)?[\s,]*)?(?:(?:est ce que )?(?:tu peux|vous pouvez|(?:peux|pourrais)[ -]tu|(?:pouvez|pourriez)[ -]vous|(?<wish>je (?:veux|voudrais|souhaite)|j aimerais|il (?:(?:me|nous) )?(?:faut|faudrait)|(?:j ai|on a|nous avons) besoin (?:de|d)|(?:peut|pourrait)[ -]on|(?<trial>(?:et |que se passe[ -]t[ -]il |qu est[ -]ce que (?:ca|cela) (?:donne|donnerait|change|changerait) |ca donne quoi )?si (?:on|je|tu|vous|nous)))|merci de) )?/;
 
 const type = (name: string) => `t(?<${name}>[1-5])`;
-/** « 5 », « les 5 », « un » → exact · « la moitié des » → half · « les », « tous les » → all · « des » → vague. */
+/** Terminaisons admises : « ajoute », « ajouter », et « si on ajoutait ». */
+const ENDING = "(?:e[rz]?|ait|ais|ions|ons)";
+const ADD = `(?:r?ajout|cre)${ENDING}`;
+const REMOVE = `(?:retir|supprim|enlev|ot)${ENDING}`;
+/** « 5 », « les 5 », « un » → exact · « 10 % des » → percent · « la moitié des » → half · « les », « tous les » → all · « des » → vague. */
 const COUNT =
-  "(?:(?:les |des )?(?<exact>\\d+|une?)|(?<half>la moitie (?:des|de))|(?<all>tous les|toutes les|les)|(?<vague>des|quelques|plus de|davantage de))";
+  "(?:(?:les |des )?(?<exact>\\d+|une?)|(?<percent>\\d+(?:\\.\\d+)?) ?(?:%|pour ?cent) (?:des|de)|(?<half>la moitie (?:des|de))|(?<all>tous les|toutes les|les)|(?<vague>des|quelques|plus de|davantage de))";
 const NUMBER = "(?<number>\\d+(?:\\.\\d+)?)";
 const MORE = "(?: de plus| supplementaires?| en plus)?";
 const DOWN = "(?<down>redui(?:s|re|sez)|(?:diminu|baiss)e[rz]?)";
 const UP = "(?<up>agrandi(?:s|r|ssez)|augmente[rz]?)";
-const SET = "(?:(?:pass|fix|regl|port|modifi|chang|ramen)e[rz]?|met(?:s|tre|tez))";
+const SET = `(?:(?:pass|fix|regl|port|modifi|chang|ramen)${ENDING}|met(?:s|tre|tez|tait|tais|tions))`;
+/** « 5 niveaux », ou « R+4 » : le rez-de-chaussée compte. */
+const LEVELS = "(?:(?<floors>\\d+) niveaux|r\\+(?<top>\\d+))";
 const AREA = "(?:surface|taille|superficie)(?: habitable)?(?: moyenne)?";
 /** « la surface moyenne des », « la surface d'un », « tous les ». */
 const AREA_OF = `(?:(?:la |les )?${AREA} (?:pour |de )?(?:tous )?(?:des|les|du|d une?|de chaque|de) |(?:tous )?les )`;
@@ -90,18 +99,20 @@ const rule = (source: string) => new RegExp(`${source}(?![a-z0-9])`, "y");
 
 const RULES = {
   replace: rule(
-    `(?:remplace|transforme|converti|echange|change|pass|met(?:s|tre|tez)(?![a-z]))[a-z]* ${COUNT} ${type("from")} (?:par|en|contre) (?:(?:(?<target>\\d+|une?)|des|les|autant de) )?${type("to")}`,
+    `(?:remplac|transform|converti|echang|chang|pass|met(?:s|tre|tez|tait|tais)(?![a-z]))[a-z]* ${COUNT} ${type("from")} (?:par|en|contre) (?:(?:(?<target>\\d+|une?)|des|les|autant de) )?${type("to")}`,
   ),
-  add: rule(`(?:ajoute|rajoute|cree)[rz]? (?:encore )?${COUNT} ${type("type")}${MORE}`),
+  add: rule(`${ADD} (?:encore )?${COUNT} ${type("type")}${MORE}`),
   /** « Mets 3 T4 de plus », « 2 T2 de moins » : la quantité est relative. */
   moreUnits: rule(
     `(?:(?:met(?:s|tre|tez)|prevoi[rst]?|prevoyez) )?(?<exact>\\d+|une?) ${type("type")} (?:(?<more>de plus|supplementaires?|en plus)|de moins|en moins)`,
   ),
   double: rule(`double[rz]? (?:le nombre (?:de |des |d )|les )${type("type")}`),
-  remove: rule(`(?:retire|supprime|enleve|ote)[rz]? ${COUNT} ${type("type")}`),
+  remove: rule(`${REMOVE} ${COUNT} ${type("type")}`),
   /** « Ajoute 2 T3 et 3 T4 » : le verbe vaut aussi pour la suite. */
   andUnits: rule(`(?<exact>\\d+|une?) ${type("type")}${MORE}`),
   setArea: rule(`(?:${DOWN}|${UP}|${SET}) ${AREA_OF}${type("type")} a ${NUMBER} ?m2`),
+  /** « Les T4 doivent faire 85 m² ». Avec « au moins », c'est une consigne : elle est lue ailleurs. */
+  mustArea: rule(`(?:(?:les|des|mes) )?${type("type")} (?:doivent|devraient|devront) (?:faire|mesurer|avoir|passer a|etre a|etre de) ${NUMBER} ?m2`),
   andArea: rule(`(?:celles? )?(?:des|les) ${type("type")} a ${NUMBER} ?m2`),
   /** « Agrandis les T3 », « des T3 plus grands » : de combien ? */
   vagueArea: rule(`(?:${DOWN}|${UP}) ${AREA_OF}${type("type")}`),
@@ -126,13 +137,12 @@ const RULES = {
   clearFigure: rule(
     "(?:retire|supprime|enleve|efface|ote)[rz]? (?:le |les |la surface des )(?<figure>prix(?: au m2)?|budget(?: previsionnel)?|parties communes)",
   ),
-  addFloors: rule("(?:ajoute|rajoute)[rz]? (?<floors>\\d+|une?) niveaux(?: de plus| supplementaires?)?"),
-  removeFloors: rule("(?:retire|enleve|supprime|ote)[rz]? (?:(?<floors>\\d+|une?) niveaux|le (?:dernier niveaux|niveaux du haut))"),
-  setFloors: rule(
-    `${SET} (?:(?:le |l )?(?:batiment|immeuble|projet) |la residence )?(?:a|sur) (?<floors>\\d+) niveaux(?: au total)?`,
-  ),
-  /** « Je veux un bâtiment de 4 étages » */
-  wantFloors: rule("(?:(?:un|le) (?:batiment|immeuble) (?:de |sur |a )?)?(?<floors>\\d+) niveaux(?: au total| en tout)?"),
+  addFloors: rule(`(?:${ADD} (?<floors>\\d+|une?) niveaux(?: de plus| supplementaires?| en plus)?|met(?:s|tre|tez) (?<more>\\d+|une?) niveaux (?:de plus|supplementaires?|en plus))`),
+  removeFloors: rule(REMOVE + " (?:(?<floors>\\d+|une?) niveaux|le (?:dernier niveaux|niveaux du haut))"),
+  /** « Passe en R+4 », « Mets 5 étages ». « Passe au R+1 » demande à voir ce niveau. */
+  setFloors: rule(`(?:${SET} (?:(?:le |l )?(?:batiment|immeuble|projet) |la residence )?(?:a|sur|en)|met(?:s|tre|tez)) ${LEVELS}(?! de plus| en plus| supp| de moins| en moins)(?: au total)?`),
+  /** « Je veux un bâtiment de 4 étages », « Je voudrais un immeuble en R+4 » */
+  wantFloors: rule(`(?:(?:(?:un|le) )?(?:batiment|immeuble|projet) (?:de type |de |sur |a |en )?|(?:un |du )(?=r\\+))?${LEVELS}(?: au total| en tout)?`),
   /** Un étage précis pour des logements : le moteur choisit lui-même les niveaux. */
   placement: rule(
     "(?:(?:tous |toutes )?(?:au|a l|a la|sur l|sur le|dans le|du) (?:niveaux )?(?:r\\+\\d+|rdc|(?:dernier|premier) niveaux|niveaux \\d+|niveaux)|(?:tout )?(?:en )?(?:haut|bas))(?: du batiment| de l immeuble)?",
@@ -142,13 +152,17 @@ const RULES = {
   ),
   /** Souhait trop vague pour être chiffré sans inventer : on demande une précision. */
   wantMore: rule(
-    `(?:davantage|plus) de (?:(?:(?:grands )?logements(?: familiaux| plus grands)?)|${type("type")})`,
+    `(?:(?:met(?:s|tre|tez)|prevoi[rst]?|prevoyez) )?(?:davantage|plus) de (?:(?<small>petits logements|petites surfaces|logements plus petits)|(?:(?:grands )?logements(?: familiaux| plus grands)?)|${type("type")})`,
   ),
 };
 
 /** « Je ne veux plus de T2 » : les retirer, ou les remplacer ? */
 const NO_MORE = /^(?:je ne veux|je ne voudrais|on ne veut) plus (?:de |aucun |des )?t(?<type>[1-5])[\s.!]*$/;
 
+/** « Sans changer le total », dit après coup. */
+const KEEPS = /\bsans (?:changer|modifier|toucher)\b|\b(?:conserv|gard|maint)[a-z]*\b|\bmeme (?:nombre|total)\b|\btotal constant\b/;
+/** Le nombre de niveaux, rez-de-chaussée compris. */
+const levelsIn = (g: Record<string, string | undefined>) => (g.top ? Number(g.top) + 1 : Number(g.floors));
 const toCount = (value: string) => (/^une?$/.test(value) ? 1 : Number(value));
 
 const clarify = (question: string, suggestions: string[] = []): Interpretation => ({
@@ -194,14 +208,25 @@ function interpretChange(sentence: string, metrics: ProgramMetrics): Interpretat
   let redistributedOver: number | null = null;
   let floorCount: number | null = null;
   const operations: SpokenOperation[] = [];
-  const assumptions: string[] = [];
+  // « Et si on ajoutait 2 T5 ? » : la proposition montre l'effet, et c'est justement la question.
+  const assumptions: string[] = opening.groups?.trial ? ["Voici ce que cela donnerait."] : [];
   /** Verbe qui reste valable pour la suite d'une énumération. */
   let ongoing = null as "add" | "remove" | "area" | null;
 
   const count = (t: Typology) => metrics.byTypology[t].count;
   const averageArea = (t: Typology) => metrics.byTypology[t].averageArea;
-  /** La moitié d'un nombre impair n'existe pas : on demande au lieu d'arrondir. */
-  const halfOf = (t: Typology) => (count(t) % 2 === 0 ? count(t) / 2 : null);
+  /** « La moitié », « 10 % » : si cela ne tombe pas juste, on demande au lieu d'arrondir. */
+  const partOf = (g: Record<string, string | undefined>, t: Typology) => {
+    const share = g.half ? 50 : g.percent ? Number(g.percent) : null;
+    return share === null ? null : Math.round(count(t) * share * 1000) / 100_000;
+  };
+  /** Le nombre de logements visé, ou la question à poser s'il n'est pas entier. */
+  const wanted = (g: Record<string, string | undefined>, t: Typology, request: (n: number) => string): number | Interpretation => {
+    if (g.exact) return toCount(g.exact);
+    const part = partOf(g, t);
+    if (part === null) return allOf(t);
+    return Number.isInteger(part) && part > 0 ? part : askPart(t, count(t), part, g.half ? "la moitié" : `${g.percent!.replace(".", ",")} %`, request);
+  };
   const allOf = (t: Typology) => {
     assumptions.push(`J'ai compris que la demande porte sur les ${count(t)} ${t} du programme.`);
     return count(t);
@@ -221,8 +246,8 @@ function interpretChange(sentence: string, metrics: ProgramMetrics): Interpretat
         const n = Math.min(3, count(from));
         return clarify(`Combien de ${from} voulez-vous remplacer ?`, [`Remplace ${n} ${from} par ${n} ${to}`]);
       }
-      if (g.half && halfOf(from) === null) return askHalf(from, count(from), (n) => `Remplace ${n} ${from} par ${n} ${to}`);
-      const removed = g.exact ? toCount(g.exact) : g.half ? halfOf(from)! : allOf(from);
+      const removed = wanted(g, from, (n) => `Remplace ${n} ${from} par ${n} ${to}`);
+      if (typeof removed !== "number") return removed;
       // « Remplace les 5 T2 par un T3 » est ambigu : un en tout, ou un pour chacun ?
       if (g.target && /^une?$/.test(g.target) && removed > 1) return null;
       changes[from] -= removed;
@@ -247,14 +272,15 @@ function interpretChange(sentence: string, metrics: ProgramMetrics): Interpretat
       const t = `T${g.type}` as Typology;
       if (count(t) === 0) return clarify(`Le programme ne contient aucun ${t} à retirer.`);
       if (g.vague) return clarify(`Combien de ${t} voulez-vous retirer ?`, [`Retire ${Math.min(3, count(t))} ${t}`]);
-      if (g.half && halfOf(t) === null) return askHalf(t, count(t), (n) => `Retire ${n} ${t}`);
-      changes[t] -= g.exact ? toCount(g.exact) : g.half ? halfOf(t)! : allOf(t);
+      const removed = wanted(g, t, (n) => `Retire ${n} ${t}`);
+      if (typeof removed !== "number") return removed;
+      changes[t] -= removed;
       changesMix = true;
       ongoing = "remove";
     } else if ((previous === "add" || previous === "remove") && (g = match(RULES.andUnits))) {
       changes[`T${g.type}` as Typology] += (previous === "add" ? 1 : -1) * toCount(g.exact!);
       ongoing = previous;
-    } else if ((g = match(RULES.setArea)) || (previous === "area" && (g = match(RULES.andArea)))) {
+    } else if ((g = match(RULES.setArea)) || (g = match(RULES.mustArea)) || (previous === "area" && (g = match(RULES.andArea)))) {
       const [t, area] = [`T${g.type}` as Typology, Number(g.number)];
       const current = averageArea(t);
       // « Réduis les T2 à 50 m² » alors qu'ils font 47 m² : la demande se contredit.
@@ -300,13 +326,13 @@ function interpretChange(sentence: string, metrics: ProgramMetrics): Interpretat
     } else if (match(RULES.freeTotal)) {
       operations.push({ action: "lock_total_units", totalUnits: null });
     } else if ((g = match(RULES.setFloors))) {
-      floorCount = Number(g.floors);
+      floorCount = levelsIn(g);
     } else if ((g = match(RULES.addFloors))) {
-      floorCount = metrics.floorCount + toCount(g.floors!);
+      floorCount = metrics.floorCount + toCount((g.floors ?? g.more)!);
     } else if ((g = match(RULES.removeFloors))) {
       return clarifyFewerFloors(metrics, toCount(g.floors ?? "un"));
     } else if (opening.groups?.wish && !changesMix && (g = match(RULES.wantFloors))) {
-      floorCount = Number(g.floors);
+      floorCount = levelsIn(g);
     } else if (changesMix && operations.length === 0 && match(RULES.placement)) {
       return clarify(PLACEMENT, [requestText(changes)]);
     } else if (!changesMix && match(RULES.place) && (match(FILLER), match(RULES.placement))) {
@@ -314,7 +340,8 @@ function interpretChange(sentence: string, metrics: ProgramMetrics): Interpretat
     } else if ((g = match(RULES.redistribute))) {
       redistributedOver = Number(g.floors ?? 0);
     } else if ((g = match(RULES.wantMore))) {
-      return clarifyMore(metrics, g.type ? (`T${g.type}` as Typology) : null);
+      const keeps = keepTotal || keptNumber === metrics.totalUnits || KEEPS.test(sentence.slice(position));
+      return clarifyMore(metrics, g.small ? "T2" : g.type ? (`T${g.type}` as Typology) : null, keeps);
     } else {
       return null;
     }
@@ -354,11 +381,10 @@ function interpretChange(sentence: string, metrics: ProgramMetrics): Interpretat
 const PLACEMENT =
   "Je ne choisis pas encore l'étage de chaque logement : le moteur les répartit de manière équilibrée entre les niveaux. Je peux continuer sans préciser l'étage.";
 
-const askHalf = (t: Typology, total: number, request: (n: number) => string): Interpretation =>
-  clarify(`Le programme compte ${total} ${t}, un nombre impair. Combien voulez-vous en changer ?`, [
-    request((total - 1) / 2),
-    request((total + 1) / 2),
-  ].filter((text) => !/ 0 /.test(text)));
+const askPart = (t: Typology, total: number, part: number, share: string, request: (n: number) => string): Interpretation => {
+  const near = [...new Set([Math.floor(part), Math.ceil(part)])].filter((n) => n > 0 && n <= total);
+  return clarify(`Le programme compte ${total} ${t} : ${share} ne tombe pas juste. Combien voulez-vous en changer ?`, near.map(request));
+};
 
 /** Réécrit une modification sous la forme d'une demande : « Remplace 5 T2 par 5 T3 ». */
 function requestText(changes: ByTypology<number>): string {
@@ -391,18 +417,38 @@ function clarifyFewerFloors(metrics: ProgramMetrics, removed: number): Interpret
 const tooFewFloors = (metrics: ProgramMetrics) =>
   `Le bâtiment compte ${plural(metrics.floorCount, "niveau", "niveaux")} : il doit en garder au moins un.`;
 
-function clarifyMore(metrics: ProgramMetrics, wanted: Typology | null): Interpretation {
-  const small = (["T1", "T2"] as const).filter((t) => t !== wanted && metrics.byTypology[t].count > 0).at(-1);
-  const large = wanted ?? "T4";
-  const n = small ? Math.min(5, metrics.byTypology[small].count) : 5;
-  return clarify(
-    wanted
+/** Un souhait sans chiffre : des demandes précises à choisir. `keeps` : le total ne doit pas changer. */
+function clarifyMore(metrics: ProgramMetrics, wanted: Typology | null, keeps: boolean): Interpretation {
+  const target = wanted ?? "T4";
+  const rank = (t: Typology) => TYPOLOGIES.indexOf(t);
+  // Les types à remplacer : pour agrandir, les plus petits d'abord ; pour des petits logements, les plus grands.
+  const others = TYPOLOGIES.filter((t) => t !== target && metrics.byTypology[t].count > 0);
+  const smaller = others.filter((t) => rank(t) < rank(target)).reverse();
+  const larger = others.filter((t) => rank(t) > rank(target));
+  const swap = (from: Typology, to: Typology) => {
+    const n = Math.min(5, metrics.byTypology[from].count);
+    return `Remplace ${n} ${from} par ${n} ${to}`;
+  };
+  const source = wanted === null ? (["T1", "T2"] as const).filter((t) => metrics.byTypology[t].count > 0).at(-1) : (smaller[0] ?? larger[0]);
+  const swaps =
+    wanted === null
+      ? source
+        ? [swap(source, target), swap(source, "T3")]
+        : metrics.byTypology.T3.count > 0
+          ? [swap("T3", target)]
+          : []
+      : keeps
+        ? [...smaller.slice(0, 1), ...larger.slice(0, 1)].map((t) => swap(t, target))
+        : source
+          ? [swap(source, target)]
+          : [];
+  const n = source ? Math.min(5, metrics.byTypology[source].count) : 5;
+  const question = keeps
+    ? swaps.length > 0
+      ? `Le total reste à ${plural(metrics.totalUnits, "logement")} : il faut donc en remplacer. Lesquels ?`
+      : "Sans changer le total, je ne vois pas quels logements remplacer. Précisez les types, par exemple « Remplace 3 T3 par 3 T4 »."
+    : wanted
       ? `Combien de ${wanted} voulez-vous, et faut-il les ajouter ou remplacer d'autres logements ?`
-      : "Je peux agrandir une partie des logements ou en ajouter de nouveaux. Quelle piste préférez-vous ?",
-    [
-      ...(small ? [`Remplace ${n} ${small} par ${n} ${large}`] : []),
-      ...(small && !wanted ? [`Remplace ${n} ${small} par ${n} T3`] : []),
-      `Ajoute ${n} ${large}`,
-    ],
-  );
+      : "Je peux agrandir une partie des logements ou en ajouter de nouveaux. Quelle piste préférez-vous ?";
+  return clarify(question, keeps ? swaps : [...swaps, `Ajoute ${n} ${target}`]);
 }

@@ -13,7 +13,7 @@ const THANKS = phrase(
   "(?:(?:ok|super|parfait|tres bien|genial)[\\s,!.]*)?(?:merci(?: (?:beaucoup|bien|a toi|a vous|pour tout))?|super|parfait|tres bien|genial|bravo)",
 );
 const HELP = phrase(
-  `(?:${HELLO}[\\s,!.]*)?(?:(?:a l )?aide(?:[ -]moi)?|help|(?:tu peux|peux[ -]tu|vous pouvez|pouvez[ -]vous) m aider|j ai besoin d aide|(?:que|qu est[ -]ce que|dis[ -]moi ce que) (?:(?:sais|peux)[ -]tu|(?:savez|pouvez)[ -]vous|tu (?:sais|peux)|vous (?:savez|pouvez)) faire|comment (?:ca marche|ca fonctionne|faire|t utiliser)|(?:quelles? sont )?tes (?:fonctions|capacites|possibilites))(?: ${POLITE})?`,
+  `(?:${HELLO}[\\s,!.]*)?(?:(?:a l )?aide(?:[ -]moi)?|help|(?:tu peux|peux[ -]tu|vous pouvez|pouvez[ -]vous) m aider|j ai besoin d aide|(?:que|qu est[ -]ce que|dis[ -]moi ce que) (?:(?:sais|peux)[ -]tu|(?:savez|pouvez)[ -]vous|tu (?:sais|peux)|vous (?:savez|pouvez)) faire|(?:tu|vous) (?:sais|peux|savez|pouvez) faire quoi|(?:tu es|vous etes) qui|qui (?:es[ -]tu|etes[ -]vous)|a quoi (?:tu sers|sers[ -]tu|servez[ -]vous)|comment (?:ca marche|ca fonctionne|faire|t utiliser)|(?:quelles? sont )?tes (?:fonctions|capacites|possibilites))(?: ${POLITE})?`,
 );
 
 const say = (question: string, suggestions: string[] = []): Interpretation => ({ kind: "clarify", question, suggestions });

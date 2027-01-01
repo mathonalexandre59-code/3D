@@ -102,7 +102,7 @@ test("redessiner un logement sur un plan : échelle, contour, ouvertures, cloiso
     await studio(page).getByRole("button", { name: "Ajouter une porte" }).click();
     await clickHome(page, x, y);
   }
-  await studio(page).getByRole("button", { name: "Sélectionner", exact: true }).click();
+  await studio(page).getByRole("button", { name: "Modifier un élément", exact: true }).click();
   for (const [x, y, kind] of [[1.3, 1, "bedroom"], [3.8, 1, "bedroom"], [7, 1.2, "living"], [1.2, 6.4, "bathroom"], [3.7, 4.4, "entrance"]] as const) {
     await clickHome(page, x, y);
     await page.getByLabel("Usage").selectOption(kind);

@@ -8,6 +8,7 @@ import type {
   NewScenario,
   ProgramRevision,
   Project,
+  ProjectDetails,
   RevisionInfo,
   SaveResult,
   Scenario,
@@ -150,6 +151,13 @@ export class SupabaseProjectRepository implements ProjectRepository {
   async setCommune(id: string, communeCode: string) {
     if (!z.uuid().safeParse(id).success) return false;
     const { data, error } = await this.client.from("projects").update({ commune_code: communeCode }).eq("id", id).select("id");
+    if (error) throw error;
+    return data.length === 1;
+  }
+
+  async setDetails(id: string, { name, city, communeCode }: ProjectDetails) {
+    if (!z.uuid().safeParse(id).success) return false;
+    const { data, error } = await this.client.from("projects").update({ name, city, commune_code: communeCode }).eq("id", id).select("id");
     if (error) throw error;
     return data.length === 1;
   }

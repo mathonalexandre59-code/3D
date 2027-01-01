@@ -9,6 +9,9 @@ const HOW = "(?: (?:par|dans un) (?:mail|e-mail|email|courriel|message))?";
 const END = "(?:[\\s,]*(?:svp|stp|merci|s il (?:te|vous) plait))?[\\s.!?]*$";
 const REQUEST = new RegExp(`${OPENING}(?:${VERB}) (?:moi )?(?:en pdf )?${THING}${AS}${WHOM}${HOW}${AS}${END}`);
 
+/** « Exporte en PDF », « Télécharge » : sans dire quoi, c'est ce que l'on regarde. */
+const BARE = new RegExp(`${OPENING}(?:exporte|telecharge|imprime)(?:[rz]|s)?(?:[ -]moi)?(?: (?:ca|cela|tout))?${AS}${WHOM}${HOW}${END}`);
+
 /** Ce que l'utilisateur veut remettre à un client. */
 export interface ExportRequest {
   scope: "project" | "unit" | null;
@@ -22,6 +25,7 @@ export interface ExportRequest {
  */
 export function exportRequested(text: string): ExportRequest | null {
   const sentence = normalize(text);
+  if (BARE.test(sentence)) return { scope: null, label: null };
   const found = REQUEST.exec(sentence);
   if (!found) return null;
   // « Fais un plan », « crée un projet » : une création, pas un export.

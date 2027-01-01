@@ -1,8 +1,9 @@
 import { ChevronDown } from "lucide-react";
 import type { Metadata } from "next";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { formatDollars, plural } from "@/domain/program";
 import { AiTest } from "@/features/settings/ai-test";
+import { Backups } from "@/features/settings/backups";
 import { ResetDemoButton } from "@/features/dashboard/reset-demo-button";
 import { aiConfig } from "@/server/ai/config";
 import { usageStore } from "@/server/ai/usage";
@@ -38,14 +39,18 @@ export default async function SettingsPage() {
       {email && (
         <Section title="Compte">
           <p className="font-medium text-ink">{email}</p>
-          <form action={signOut}>
-            <Button type="submit" variant="secondary">Se déconnecter</Button>
-          </form>
+          <div className="flex flex-wrap gap-3">
+            <form action={signOut}>
+              <Button type="submit" variant="secondary">Se déconnecter</Button>
+            </form>
+            <ButtonLink href="/mot-de-passe" variant="quiet">Changer de mot de passe</ButtonLink>
+          </div>
         </Section>
       )}
       <Section title="Enregistrement des projets">
         <p className="font-medium text-ink">{storageTitle}</p>
         <p>{storageText}</p>
+        {mode !== "demo" && <Backups />}
       </Section>
       <Section title="Assistant IA">
         {config && usage ? (

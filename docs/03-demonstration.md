@@ -162,7 +162,7 @@ Fermez l'aperçu. En bas à droite de la maquette, cliquez sur **Agrandir la maq
 | Connaît-elle les prix du marché ? | Oui, à l'échelle de la commune : loyers d'annonce, ventes, parc social et taille des ménages, d'après des données publiques citées et datées. Elle ne connaît ni le quartier, ni les programmes concurrents, ni le nombre de demandeurs, et elle le dit. |
 | Que peut-on remettre à un client ? | Un PDF au format A4, à l'échelle : la maquette, les surfaces, le terrain et les plans. Il est créé sur votre appareil, et c'est vous qui l'envoyez. Il porte la mention « indicatif, non contractuel ». L'export vers un logiciel d'architecte (IFC, DXF) n'existe pas encore. |
 | Où sont nos données ? | Dans une base hébergée en Irlande. Chaque organisation ne voit que ses projets ; cette séparation est testée à chaque modification du code. |
-| Peut-on l'utiliser demain ? | Pour un essai avec un projet fictif, oui. Avant un pilote sur des données réelles, il reste les invitations, le mot de passe oublié, les sauvegardes et le cadrage RGPD. |
+| Peut-on l'utiliser demain ? | Pour un essai avec un projet fictif, oui. Avant un pilote sur des données réelles, il reste l'invitation de collègues, l'envoi d'e-mails professionnel, les sauvegardes automatiques et le cadrage RGPD. Vous pouvez déjà télécharger une sauvegarde de vos projets, et la restaurer. |
 
 ## Si quelque chose se passe mal
 

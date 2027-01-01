@@ -1,6 +1,6 @@
+import { heightOf } from "../building";
 import {
   TYPOLOGIES,
-  checkProgram,
   computeMetrics,
   floorLabel,
   formatArea,
@@ -11,7 +11,8 @@ import {
   sumAreas,
   type Program,
 } from "../program";
-import { checkRequirements, isBuiltIn, measureProgram } from "../requirements";
+import { checkRequirements, measureProgram } from "../requirements";
+import { describeCheck, describeReview } from "../review";
 import { shadingNeighbours, sunlightOf } from "../site";
 import type { Query, UnsupportedTopic } from "./interpretation";
 
@@ -39,7 +40,7 @@ export function answerQuery(query: Query, program: Program): string {
     case "unit_count":
       return units.length === 0
         ? `Il n'y a aucun ${typology ?? "logement"}${where}.`
-        : `Le programme compte ${what(units.length)}${where}.`;
+        : `Le programme compte ${what(units.length)}${where}${typology && floor === null ? `, soit ${formatNumber(Math.round((units.length / metrics.totalUnits) * 1000) / 10)} % des logements` : ""}.`;
     case "habitable_area":
       return units.length === 0
         ? `Il n'y a aucun ${typology ?? "logement"}${where}.`
@@ -73,14 +74,8 @@ export function answerQuery(query: Query, program: Program): string {
         ? "Ni prix au m², ni budget, ni parties communes ne sont renseignés pour ce projet. Je n'invente pas de prix : donnez-moi le vôtre, par exemple « Le prix est de 3 200 € par m² », et je calcule le montant."
         : `Données renseignées : ${known.join(", ")}.`;
     }
-    case "warnings": {
-      const warnings = checkProgram(metrics);
-      const disclaimer =
-        "Ces contrôles portent sur la cohérence des données saisies. Ils ne remplacent pas l'avis d'un professionnel sur la réglementation.";
-      return warnings.length === 0
-        ? `Aucune incohérence détectée. ${disclaimer}`
-        : ["Points de vigilance :", ...warnings.map((w) => w.message), disclaimer].join("\n");
-    }
+    case "warnings":
+      return describeReview(program);
     case "site":
       return describeGround(program);
     case "requirements":
@@ -100,7 +95,11 @@ const meters = (value: number) => `${formatNumber(Math.round(value * 10) / 10)} 
 function describeGround(program: Program): string {
   const { site: measure, layout } = measureProgram(program);
   if (!program.site || !measure) {
-    return "Le terrain n'est pas renseigné. Donnez-moi sa surface (« Je dispose d'un terrain de 2 500 m² »), ou dessinez-le dans l'écran « Terrain ».";
+    const { buildings, size } = layout;
+    return [
+      `Dans la maquette, le bâtiment fait ${meters(heightOf(buildings[0]?.levels ?? program.floorCount))} de haut (${floorLabel(program.floorCount - 1)}) et ${meters(size.width)} de long.`,
+      "Le terrain n'est pas renseigné : je ne peux pas encore mesurer l'emprise au sol, les distances, les espaces verts ni le stationnement. Donnez-moi sa surface (« Je dispose d'un terrain de 2 500 m² »), ou dessinez-le dans l'écran « Terrain ».",
+    ].join("\n");
   }
   const share = (area: number) => `${formatArea(Math.round(area))} (${formatNumber(Math.round((area / measure.area) * 100))} %)`;
   const sun = sunlightOf(program.site, layout);
@@ -125,7 +124,7 @@ function describeCompliance(program: Program): string {
   }
   const of = (state: (typeof checks)[number]["state"]) => checks.filter((c) => c.state === state);
   const lines = (title: string, list: typeof checks) =>
-    list.length === 0 ? [] : [`${title} :`, ...list.map((c) => `• ${c.requirement.subject === "note" && !isBuiltIn(c.requirement) ? c.requirement.text : `${c.label} : ${c.actual}, pour ${c.expected}`}`)];
+    list.length === 0 ? [] : [`${title} :`, ...list.map((c) => `• ${describeCheck(c)}`)];
   return [
     ...lines("Non respecté", of("broken")),
     ...lines("Respecté", of("met")),

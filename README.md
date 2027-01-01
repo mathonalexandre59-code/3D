@@ -26,6 +26,7 @@ social et taille des ménages, chacune avec sa source et sa date. L'application 
 Le bouton « Exporter » prépare un PDF A4 à l'échelle pour un client : maquette, surfaces, terrain et plans, ou un seul logement.
 L'IA d'OpenAI, facultative, traduit les demandes plus libres, pour le programme comme pour les logements. Le bouton
 « Tester l'IA » des Paramètres vérifie la connexion, la qualité et le coût.
+Un projet se renomme, se télécharge en fichier de sauvegarde et se restaure.
 
 | Document | Contenu |
 |---|---|

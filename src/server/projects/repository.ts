@@ -1,6 +1,6 @@
 import type { Entry } from "@/domain/assistant";
 import type { Program } from "@/domain/program";
-import type { Project, ScenarioStore } from "@/domain/projects";
+import type { Project, ProjectDetails, ScenarioStore } from "@/domain/projects";
 
 export interface NewProject {
   name: string;
@@ -24,6 +24,8 @@ export interface ProjectRepository extends ScenarioStore {
   delete(id: string): Promise<boolean>;
   /** Renvoie `false` si le projet n'existe pas ou si l'utilisateur ne peut pas le modifier. */
   setCommune(id: string, communeCode: string): Promise<boolean>;
+  /** Change le nom et la ville. Renvoie `false` si le projet n'existe pas ou si l'utilisateur ne peut pas le modifier. */
+  setDetails(id: string, details: ProjectDetails): Promise<boolean>;
   /** Conversation de l'utilisateur avec l'assistant, dans ce projet. */
   getConversation(projectId: string): Promise<Entry[]>;
   saveConversation(projectId: string, entries: Entry[]): Promise<void>;

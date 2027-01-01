@@ -149,7 +149,6 @@ describe("questions sur les plans", () => {
       "Ajoute 2 T3 comme sur le plan",
       "Quelle est la surface d'après le PDF ?",
       "Ouvre les plans du RDC",
-      "Importe ma maquette BIM",
     ]) {
       expect(interpretLocally(text, program), text).toEqual({ kind: "unsupported", topic: "documents" });
     }

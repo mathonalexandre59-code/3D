@@ -17,14 +17,15 @@ import {
   type ExportRequest,
   type InteriorSteps,
   type OpenUnit,
+  type ViewRequest,
 } from "@/domain/assistant";
 import { layoutBuilding } from "@/domain/building";
 import { applyChange, describeUnitChanges, studySite, unitChanges, type ChangeRequest, type Operation } from "@/domain/changes";
 import type { ProjectDocument } from "@/domain/documents";
 import type { MarketProfile } from "@/domain/market";
-import { scanProgram, type DesignSettings } from "@/domain/design";
+import type { DesignSettings } from "@/domain/design";
 import { interiorOf, isSurveyed, roomsOf, type Interior, type Surveyed } from "@/domain/interior";
-import { checkProgram, computeMetrics, plural, type Typology } from "@/domain/program";
+import { computeMetrics, floorLabel, plural, type Typology } from "@/domain/program";
 import {
   MAX_SCENARIOS,
   actionTo,
@@ -38,7 +39,7 @@ import {
   type RevisionInfo,
   type Scenario,
 } from "@/domain/projects";
-import { checkRequirements, measureProgram } from "@/domain/requirements";
+import { reviewProgram } from "@/domain/review";
 import { communeOfParcel } from "@/domain/land";
 import { LAYOUT_LABELS, latitudeOf } from "@/domain/site";
 import { AssistantPanel } from "../assistant/assistant-panel";
@@ -60,14 +61,15 @@ import { useGround } from "../site/use-ground";
 import { SurveyView } from "../survey/survey-view";
 import { useSurvey } from "../survey/use-survey";
 import { useWebgl } from "../viewer3d/use-webgl";
+import type { ViewerHandle } from "../viewer3d/viewer";
 import { ViewerPanel } from "../viewer3d/viewer-panel";
 import { DataPanel } from "./data-panel";
 import { ProposalBar, VersionBar } from "./preview-bar";
 import { PROPOSAL, usePreviews } from "./use-previews";
 import { useScenarios } from "./use-scenarios";
-import { useUrlParam } from "./use-url-param";
+import { useScreenAddress } from "./use-screen-address";
 import { WorkspaceHeader } from "./workspace-header";
-import { PLACES, type Place } from "./workspace-nav";
+import { PLACES, placeOf, type Place } from "./workspace-nav";
 
 // L'export ne sert qu'à la demande : il n'est téléchargé qu'à ce moment-là.
 const ExportDialog = dynamic(() => import("../export/export-dialog").then((m) => m.ExportDialog), { ssr: false });
@@ -181,8 +183,6 @@ export function Workspace({
   const showsModel = place === "building" && !surveying;
   /** Les données accompagnent le bâtiment et ses logements. Les autres écrans contiennent déjà les leurs. */
   const shownTab: Tab = tab === "data" && !showsModel ? "model" : tab;
-  useUrlParam("plan", openDocument?.id ?? null, canSave);
-  useUrlParam("ecran", place === "building" || openDocument || surveying ? null : PLACES.find((p) => p.id === place)!.slug, canSave);
 
   /** Montre un programme dans la maquette, à la place de la comparaison ou d'un plan. */
   const showModel = useCallback((next: View = CURRENT) => {
@@ -230,9 +230,9 @@ export function Workspace({
   const currentLayout = useMemo(() => layoutBuilding(revision.program), [revision.program]);
   const studio = useStudio(revision.program, currentLayout, unitId);
   const webgl = useWebgl();
+  const viewer = useRef<ViewerHandle>(null);
   /** L'intérieur d'un logement recouvre la maquette, sauf quand on regarde autre chose. */
   const interior = showsModel && view.type === "current" && isOpen(studio) ? studio : null;
-  useUrlParam("logement", interior?.unitId ?? null, canSave);
   /** Le logement ouvert, vu par l'assistant : le brouillon, et la pièce choisie. */
   const openUnit: OpenUnit | null = interior && {
     saved: interior.saved,
@@ -296,6 +296,7 @@ export function Workspace({
     onMissingCommune: showMarket,
     onInterior: (text) => answerInterior(text),
     onExport: (request) => answerExport(request),
+    onView: (request) => answerView(request),
     onFindLand: (query) => {
       setLandSearch(({ id }) => ({ query, id: id + 1 }));
       showGround("site");
@@ -337,13 +338,9 @@ export function Workspace({
   }, [changes, showsOther]);
 
   const metrics = useMemo(() => computeMetrics(program), [program]);
-  const warnings = useMemo(() => checkProgram(metrics), [metrics]);
   const layout = useMemo(() => layoutBuilding(program), [program]);
-  const alerts = useMemo(() => scanProgram(program, layout), [program, layout]);
-  const checks = useMemo(() => (program.site || program.requirements.length > 0 ? checkRequirements(measureProgram(program)) : []), [program]);
+  const { warnings, checks, alerts, points } = useMemo(() => reviewProgram(program, layout), [program, layout]);
   const gaps = checks.filter((c) => c.state === "broken").length;
-  /** Ce qui mérite un regard dans le bâtiment. Zéro ne veut pas dire « conforme » : rien d'autre n'a été vérifié. */
-  const points = warnings.length + gaps + alerts.length;
   const arrangedUnitIds = useMemo(() => new Set(program.plans.flatMap((p) => p.unitIds)), [program]);
   const savedUnitIds = useMemo(() => new Set(revision.program.plans.flatMap((p) => p.unitIds)), [revision.program]);
   const activeIds = useMemo(() => activeRevisionIds(history, revision), [history, revision]);
@@ -669,6 +666,27 @@ export function Workspace({
     }
   }
 
+  /** « Montre le R+1 », « Vue de dessus » : on regarde la maquette autrement, le programme ne change pas. */
+  function answerView(request: ViewRequest): { text: string; suggestions: string[] } {
+    const say = (text: string, suggestions: string[] = []) => ({ text, suggestions });
+    if (request.kind === "say") return say(request.text, request.suggestions);
+    if (surveying || (interior && studio.dirty)) return say("Terminez ou enregistrez d'abord ce que vous dessinez, puis revenez au bâtiment.");
+    if (interior) studio.close();
+    setOverlay(null);
+    setTab("model");
+    if (request.kind === "floor") {
+      selectFloor(request.floor);
+      return say(request.floor === null ? "Voici tout le bâtiment." : `Voici le niveau ${floorLabel(request.floor)}. Cliquez sur un logement pour le sélectionner ou y entrer.`, request.floor === null ? [] : ["Affiche tout le bâtiment"]);
+    }
+    if (request.kind === "hide") {
+      if (!hiddenFloors.has(request.floor)) toggleFloor(request.floor);
+      return say(`Le niveau ${floorLabel(request.floor)} est masqué.`, ["Affiche tout le bâtiment"]);
+    }
+    if (!webgl) return say("La maquette 3D n'est pas disponible dans ce navigateur : il n'y a pas de point de vue à changer.");
+    if (request.kind === "zoom") viewer.current?.zoom(request.direction);
+    else viewer.current?.show(request.view);
+    return say("C'est fait. Ces vues sont aussi dans « Affichage », en bas de la maquette.");
+  }
   /** Le logement ouvert, si son relevé peut être corrigé sur le plan importé. */
   const revisable =
     interior && isSurveyed(interior.settled) && findDocument(interior.settled.survey.document.id)
@@ -685,6 +703,31 @@ export function Workspace({
     if (surveying) closeTracing();
     else if (interior) leaveStudio(null);
   };
+  /** « Précédent » et « Suivant » du navigateur : montre l'écran que dit l'adresse. */
+  function showAddress(params: URLSearchParams) {
+    const asked = findDocument(params.get("plan") ?? undefined);
+    const next = placeOf(params.get("ecran"));
+    const unitId = params.get("logement");
+    if (asked) {
+      setTab("model");
+      return setOverlay({ type: "document", id: asked.id });
+    }
+    if (next !== "building") return go(next);
+    if (unitId && currentLayout.units.some((u) => u.unitId === unitId)) return leaveStudio(unitId);
+    if (interior) return leaveStudio(null);
+    studio.close();
+    setOverlay(null);
+  }
+  useScreenAddress(
+    {
+      ecran: place === "building" || openDocument || surveying ? null : PLACES.find((p) => p.id === place)!.slug,
+      plan: openDocument?.id ?? null,
+      logement: interior?.unitId ?? null,
+      scenario: active.isMain ? null : active.id,
+    },
+    canSave,
+    showAddress,
+  );
   const undo = undoTarget(history, revision);
   const undoLast =
     undo &&
@@ -916,6 +959,7 @@ export function Workspace({
             )}
             <div className="isolate h-full" inert={!showsModel || interior !== null}>
               <ViewerPanel
+                viewer={viewer}
                 program={program}
                 layout={layout}
                 metrics={metrics}

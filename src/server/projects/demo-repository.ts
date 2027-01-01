@@ -34,6 +34,7 @@ export class DemoProjectRepository implements ProjectRepository {
   create = readOnly;
   delete = readOnly;
   setCommune = readOnly;
+  setDetails = readOnly;
   addRevision = readOnly;
   moveTo = readOnly;
   createScenarios = readOnly;

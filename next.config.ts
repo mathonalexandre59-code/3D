@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // Un projet restauré depuis une sauvegarde peut dépasser la limite courante de 1 Mo.
+  experimental: { serverActions: { bodySizeLimit: "4mb" } },
   // Lus pendant l'exécution (`src/server/market/files.ts`) : la compilation ne peut pas le deviner.
   outputFileTracingIncludes: { "/*": ["./data/market/**/*.json"] },
   turbopack: {

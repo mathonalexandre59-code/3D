@@ -2,6 +2,7 @@ import { z } from "zod";
 import { applyChange, changeRequestSchema, describeChange } from "../changes";
 import { programActionSchema, programAfter } from "./action";
 import type { NewScenario, SaveResult, ScenarioStore } from "./scenario-store";
+import type { BackupProject } from "./backup";
 import { MAX_SCENARIOS, nextScenarioNames, sameName, scenarioNameSchema } from "./scenarios";
 import type { ProgramRevision, RevisionInfo, Scenario } from "./types";
 
@@ -137,6 +138,22 @@ export function scenarioService(store: ScenarioStore, projectId: string) {
       if (status === "limit") {
         return failure(`Un projet est limité à ${MAX_SCENARIOS} scénarios. Supprimez-en un avant d'en créer un autre.`);
       }
+      return refreshed();
+    },
+
+    /**
+     * Remet les scénarios d'une sauvegarde dans un projet qui vient d'être créé avec le programme du
+     * premier. Chacun repart à sa version 1 : la sauvegarde ne contient pas l'historique.
+     */
+    async restore(saved: BackupProject["scenarios"]): Promise<ScenariosResult> {
+      const [first] = await store.scenarios(projectId);
+      if (!first) return NO_PROJECT;
+      const ids = saved.map((_, i) => (i === 0 ? first.id : crypto.randomUUID()));
+      if (saved[0].name !== first.name && !(await store.renameScenario(projectId, first.id, saved[0].name))) return READ_ONLY;
+      const others = saved.slice(1).map(({ name, program }, i) => ({ id: ids[i + 1], name, program, prompt: null, summary: "Restauré depuis une sauvegarde" }));
+      if (others.length > 0 && (await store.createScenarios(projectId, others)) !== "saved") return READ_ONLY;
+      const main = saved.findIndex((s) => s.isMain);
+      if (main > 0 && !(await store.setMainScenario(projectId, ids[main]))) return READ_ONLY;
       return refreshed();
     },
 

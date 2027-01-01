@@ -14,6 +14,7 @@ import {
   replyToMarket,
   replyToScenario,
   replyToVariants,
+  viewRequested,
   type DecisionEntry,
   type Entry,
   type ExportRequest,
@@ -23,6 +24,7 @@ import {
   type Reply,
   type VariantItem,
   type VariantsEntry,
+  type ViewRequest,
 } from "@/domain/assistant";
 import type { MarketProfile } from "@/domain/market";
 import { computeMetrics } from "@/domain/program";
@@ -72,6 +74,7 @@ export function useConversation({
   onMissingCommune,
   onInterior,
   onExport,
+  onView,
   onFindLand,
   openUnit,
   onInteriorSteps,
@@ -95,6 +98,8 @@ export function useConversation({
   onInterior: (text: string) => { text: string; suggestions: string[] } | null;
   /** L'utilisateur veut un document à remettre à un client. Rend la réponse à écrire. */
   onExport: (request: ExportRequest) => string;
+  /** L'utilisateur veut regarder la maquette autrement : un niveau, un point de vue. */
+  onView: (request: ViewRequest) => { text: string; suggestions: string[] };
   /** L'utilisateur donne l'adresse ou la référence de son terrain : la carte s'ouvre dessus. */
   onFindLand: (query: string) => void;
   /** Le logement ouvert, tel qu'on le décrit à l'IA. `null` si l'on regarde le bâtiment. */
@@ -194,6 +199,11 @@ export function useConversation({
     // L'intérieur des logements : les phrases simples se traitent dans le navigateur, sans IA.
     const interior = onInterior(text);
     if (interior) return note(interior.text, interior.suggestions);
+    const look = viewRequested(text, revision.program);
+    if (look) {
+      const { text: answer, suggestions } = onView(look);
+      return note(answer, suggestions);
+    }
     const land = landToFind(text);
     if (land) {
       onFindLand(land);

@@ -8,7 +8,7 @@ import { applyChange, workingAssumptions, type Operation } from "@/domain/change
 import { DEFAULT_DESIGN, proposeVariants } from "@/domain/design";
 import { divideRoom, drawWall, interiorOf, measuredArea, placeOpening, roomsOf, startSurvey, type Interior, type Surveyed } from "@/domain/interior";
 import type { Program } from "@/domain/program";
-import { scenarioService, type NewScenario } from "@/domain/projects";
+import { scenarioService, toBackup, type NewScenario } from "@/domain/projects";
 import { newSite, rectangle } from "@/domain/site";
 import { LocalUsageStore, SupabaseUsageStore } from "@/server/ai/usage";
 import { LocalProjectRepository } from "@/server/projects/local-repository";
@@ -418,6 +418,30 @@ function repositoryContract(open: () => Promise<ProjectRepository>) {
     expect(await repository.setCommune(crypto.randomUUID(), "59512")).toBe(false);
   });
 
+  it("renomme un projet et change sa ville", async () => {
+    const id = await repository.create({ ...horizon(), communeCode: "59512" });
+    expect(await repository.setDetails(id, { name: "Les Tilleuls", city: "Ailleurs", communeCode: null })).toBe(true);
+    expect(await repository.get(id)).toMatchObject({ name: "Les Tilleuls", city: "Ailleurs", communeCode: null, scenarioCount: 1 });
+    expect(await repository.setDetails(crypto.randomUUID(), { name: "X", city: "Y", communeCode: null })).toBe(false);
+  });
+
+  it("restaure une sauvegarde : mêmes scénarios, même ordre, même principal", async () => {
+    const id = await repository.create(horizon());
+    const service = scenarioService(repository, id);
+    const [first] = await repository.scenarios(id);
+    const extra = ["Scénario B", "Plus dense"].map((name) => ({ id: crypto.randomUUID(), name, request: { operations: [{ action: "set_floor_count" as const, floorCount: 5 }], preserveTotalUnits: true } }));
+    await service.create({ scenarioId: first.id, revisionId: first.revision.id, drafts: extra, prompt: null });
+    await service.setMain(extra[0].id);
+    const saved = toBackup((await repository.get(id))!, await repository.scenarios(id));
+    expect(saved.scenarios.map((s) => s.isMain)).toEqual([false, true, false]);
+
+    const copy = await repository.create({ ...saved, program: saved.scenarios[0].program });
+    expect((await scenarioService(repository, copy).restore(saved.scenarios)).status).toBe("saved");
+    expect(toBackup((await repository.get(copy))!, await repository.scenarios(copy))).toEqual(saved);
+    // L'original n'a pas bougé.
+    expect(toBackup((await repository.get(id))!, await repository.scenarios(id))).toEqual(saved);
+  });
+
   it("supprime un projet", async () => {
     const id = await repository.create(horizon());
     expect(await repository.delete(id)).toBe(true);
@@ -553,6 +577,17 @@ describe.skipIf(!hasSupabase)("stockage Supabase", () => {
       }
       const { error } = await anonymous().from("projects").update({ commune_code: "59512" }).eq("id", projectId).select("id");
       expect(error?.code).toBe("42501");
+    });
+
+    it("réserve le nom et la ville aux éditeurs du projet", async () => {
+      const details = { name: "Nouveau nom", city: "Nouvelle ville", communeCode: null };
+      const viewer = new SupabaseProjectRepository(await newColleague(alice, "viewer"));
+      const editor = new SupabaseProjectRepository(await newColleague(alice, "editor"));
+      expect(await new SupabaseProjectRepository(bob).setDetails(projectId, details)).toBe(false);
+      expect(await viewer.setDetails(projectId, details)).toBe(false);
+      expect((await viewer.get(projectId))!.name).not.toBe("Nouveau nom");
+      expect(await editor.setDetails(projectId, details)).toBe(true);
+      expect(await viewer.get(projectId)).toMatchObject({ name: "Nouveau nom", city: "Nouvelle ville" });
     });
 
     it("empêche Bob d'ajouter une version au programme d'Alice", async () => {

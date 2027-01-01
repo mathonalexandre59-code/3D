@@ -3,7 +3,7 @@
 import { clsx } from "clsx";
 import { BoxSelect, Building2, ChevronDown, ChevronRight, DoorOpen, Maximize2, Minimize2, Minus, PanelTop, Plus, Rotate3d, Sofa, Sun, TriangleAlert, X } from "lucide-react";
 import dynamic from "next/dynamic";
-import { Component, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, useMemo, useState, type ReactNode, type RefObject } from "react";
 import { ProgramElevation } from "@/components/charts/program-elevation";
 import { Swatch } from "@/components/charts/swatch";
 import { TypologyCounts } from "@/components/charts/typology-counts";
@@ -46,6 +46,8 @@ const VIEWS: { view: CameraView; label: string; icon: typeof Rotate3d }[] = [
 ];
 
 export interface ViewerPanelProps {
+  /** Pour changer de point de vue depuis l'extérieur, par exemple à la demande de l'assistant. */
+  viewer: RefObject<ViewerHandle | null>;
   program: Program;
   layout: BuildingLayout;
   metrics: ProgramMetrics;
@@ -71,8 +73,7 @@ export interface ViewerPanelProps {
 }
 
 export function ViewerPanel(props: ViewerPanelProps) {
-  const { program, layout, activeFloor, hiddenFloors, selectedUnitId } = props;
-  const viewer = useRef<ViewerHandle>(null);
+  const { viewer, program, layout, activeFloor, hiddenFloors, selectedUnitId } = props;
   const webgl = useWebgl();
   const selected = layout.units.find((u) => u.unitId === selectedUnitId);
   /** À l'étage étudié, les logements sont ouverts et meublés, ou montrés comme des volumes pleins. */

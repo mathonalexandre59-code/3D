@@ -28,7 +28,7 @@ const MODES: { id: StudioMode; label: string; icon: LucideIcon }[] = [
 ];
 /** Les outils courants, toujours visibles. */
 const TOOLS: { id: Tool; name: string; label: string; icon: LucideIcon; hint: string }[] = [
-  { id: "select", name: "Modifier", label: "Sélectionner", icon: MousePointer2, hint: "" },
+  { id: "select", name: "Modifier", label: "Modifier un élément", icon: MousePointer2, hint: "" },
   { id: "wall", name: "Cloison", label: "Tracer une cloison", icon: PenLine, hint: "Appuyez sur le plan, puis tirez pour tracer la cloison. Elle s'aligne d'elle-même sur les murs." },
   { id: "door", name: "Porte", label: "Ajouter une porte", icon: DoorOpen, hint: "Cliquez sur une cloison pour y placer une porte." },
 ];

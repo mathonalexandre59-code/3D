@@ -13,7 +13,6 @@ import { Screen } from "@/components/ui/screen";
 import { COMPARED_FORMATS, compareAll, isDifferent, type ComparedValue } from "@/domain/changes";
 import {
   TYPOLOGIES,
-  checkProgram,
   computeMetrics,
   floorLabel,
   formatNumber,
@@ -22,6 +21,7 @@ import {
   type Program,
 } from "@/domain/program";
 import { checkRequirements, measureProgram, type RequirementCheck } from "@/domain/requirements";
+import { checkCoherence } from "@/domain/review";
 import { StateIcon } from "../requirements/check-row";
 import { SiteThumbnail } from "../site/site-plan";
 
@@ -197,7 +197,7 @@ function FullComparison({ scenarios, checks }: { scenarios: ComparedScenario[]; 
   const [showsAll, setShowsAll] = useState(false);
   const rows = rowsFor(scenarios.map((s) => s.program));
   const reference = Math.max(0, scenarios.findIndex((s) => s.isMain));
-  const warnings = scenarios.map((s) => checkProgram(computeMetrics(s.program)).length);
+  const warnings = scenarios.map((s) => checkCoherence(s.program).length);
   const hasEconomics = rows.some((r) => r.unit === "euro");
   // D'abord l'essentiel et ce qui distingue les scénarios ; le reste, à la demande.
   const isKey = (r: (typeof rows)[number]) => r.key === "total" || r.key === "area" || isDifferent(r);

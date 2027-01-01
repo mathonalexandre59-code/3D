@@ -106,8 +106,9 @@ export function NewProject() {
       screen.current = open ?? null;
     }
     const address = `/projets/${createdId.current}`;
+    // « Précédent » ramène à la liste des projets, et non à un formulaire déjà envoyé.
     if (!plan) {
-      router.push(screen.current ? `${address}?ecran=${screen.current}` : address);
+      router.replace(screen.current ? `${address}?ecran=${screen.current}` : address);
       return;
     }
     const result = await remoteLibrary(createdId.current)
@@ -115,7 +116,7 @@ export function NewProject() {
       .catch(() => ({ status: "error" as const, message: "La connexion a échoué pendant l'envoi." }))
       .finally(() => setProgress(null));
     if (result.status === "saved") {
-      router.push(`${address}?plan=${plan.document.id}`);
+      router.replace(`${address}?plan=${plan.document.id}`);
       return;
     }
     setIsCreated(true);
@@ -233,7 +234,7 @@ export function NewProject() {
               </Button>
             )}
             {isCreated && !pending && (
-              <Button variant="secondary" onClick={() => router.push(`/projets/${createdId.current}`)}>
+              <Button variant="secondary" onClick={() => router.replace(`/projets/${createdId.current}`)}>
                 Ouvrir le projet sans le plan
               </Button>
             )}

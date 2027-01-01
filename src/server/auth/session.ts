@@ -44,3 +44,10 @@ export const requireSession = cache(async (): Promise<Session> => {
   if (!data?.claims) redirect("/connexion");
   return { mode, email: typeof data.claims.email === "string" ? data.claims.email : null };
 });
+
+/** Le visiteur arrive du lien reçu par e-mail : il a prouvé que l'adresse est la sienne. */
+export async function comesFromResetLink(): Promise<boolean> {
+  const { data } = await (await createSupabaseClient()).auth.getClaims();
+  const methods: unknown = data?.claims.amr;
+  return Array.isArray(methods) && methods.some((m) => m === "recovery" || m?.method === "recovery");
+}

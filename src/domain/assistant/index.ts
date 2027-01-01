@@ -10,6 +10,7 @@ export { interiorExamples, interpretInterior, openUnitFirst, type InteriorReply,
 export { exportRequested, type ExportRequest } from "./local-export";
 export { landToFind } from "./local-land";
 export { interpretDecision } from "./local-small-talk";
+export { viewRequested, type ViewRequest } from "./local-view";
 export { replyToMarket } from "./market-reply";
 export * from "./proposal";
 export { findScenario, type KnownScenario } from "./local-scenarios";

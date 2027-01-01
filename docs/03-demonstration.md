@@ -34,12 +34,14 @@ social de sa commune. C'est le vrai moteur, mais l'IA n'y est jamais appelée : 
 
 ### 2. La Résidence Horizon (1 minute)
 
-Ouvrez le projet. Faites tourner la maquette avec la souris, cliquez sur un logement, puis sur **R+1** à droite.
+Ouvrez le projet. Faites tourner la maquette avec la souris et approchez-vous avec la molette. En bas, cliquez sur
+**Par type** : chaque logement prend la couleur de son type ; un second clic rend les façades. Cliquez sur un logement, puis sur **R+1** à droite.
 Revenez avec **Tous**. La carte en haut à gauche dit l'essentiel ; **Voir le détail** ouvre les chiffres, les logements et
 l'historique, et la croix referme le panneau. En haut, montrez les trois étapes, **Terrain**, **Bâtiment** et
 **Scénarios** ; les consignes, le marché et les plans sont rangés dans **Dossier**. L'assistant reste à gauche.
 
-> « C'est un projet fictif. Chaque logement de la maquette vient du programme : son type, sa surface, son étage. »
+> « C'est un projet fictif. Chaque logement de la maquette vient du programme : son type, sa surface, son étage.
+> Les matières et les arbres, eux, sont une illustration : l'architecte dessinera les vraies façades. »
 
 ### 3. La phrase (2 minutes) — le cœur de la démonstration
 
@@ -152,7 +154,7 @@ Fermez l'aperçu. En bas à droite de la maquette, cliquez sur **Agrandir la maq
 |---|---|
 | Est-ce de l'IA ? | Oui, pour comprendre les phrases libres : l'application interroge alors OpenAI, pour bien moins d'un centime par demande. Les demandes courantes sont comprises par des règles, sans IA. (Avant la présentation, cliquez sur « Tester l'IA » dans Paramètres.) Dans tous les cas, l'IA n'interprète que la phrase : le moteur calcule. |
 | Lit-elle nos documents ? | Le texte d'un PDF, oui : elle y cherche les consignes chiffrées, montre la phrase et la page, et vous cochez ce que vous gardez. Un PDF scanné n'a pas de texte. Le dessin d'un plan n'est pas mesuré : elle l'affiche, et vous redessinez un logement par-dessus : vous donnez l'échelle avec deux points, puis vous tracez les murs, les portes et les fenêtres. Toutes les dimensions viennent de vos tracés, aucune n'est devinée. |
-| La maquette est-elle le vrai projet ? | Non, c'est une volumétrie indicative, générée à partir du programme et du terrain que vous avez dessiné. Elle ne remplace pas le travail de l'architecte. |
+| La maquette est-elle le vrai projet ? | Non, c'est une volumétrie indicative, générée à partir du programme et du terrain que vous avez dessiné. La brique, l'enduit, les fenêtres et les arbres sont une illustration. Elle ne remplace pas le travail de l'architecte. |
 | Le plan des logements est-il celui de l'architecte ? | Non, sauf si vous l'avez redessiné sur le plan importé. Sinon, l'application propose un plan de départ pour chaque type, que l'on modifie. Les surfaces des pièces sont indicatives. Les murs extérieurs, les fenêtres et la porte d'entrée viennent de la maquette. |
 | Peut-on mettre nos propres meubles ? | Pas encore : le catalogue contient des meubles courants, sans marque ni prix. |
 | D'où viennent les règles d'urbanisme ? | De vous, toujours. À partir de l'adresse, l'application trouve la zone du PLU, ouvre le règlement publié par la commune et propose les chiffres qu'elle y lit, avec la phrase et la page. Vous retenez, corrigez ou ignorez chacun. Un PLU a des exceptions et des renvois qu'elle ne sait pas interpréter : seul le service instructeur tranche. |

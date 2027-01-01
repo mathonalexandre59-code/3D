@@ -11,14 +11,17 @@ import { BuildingModel } from "../viewer3d/building-model";
 import { SLAB, WALL_HEIGHT, fitFrame, floorBase } from "../viewer3d/geometry";
 import { LabelLayer, LabelProjector, type Label } from "../viewer3d/labels";
 import { SiteGround } from "../viewer3d/site-ground";
+import { PHOTO, Stage } from "../viewer3d/stage";
 import { Surroundings } from "../viewer3d/surroundings";
 import { pixelRatio } from "../viewer3d/use-webgl";
-import { Ready, StudioLight, unit } from "./scene";
+import { Ready, unit } from "./scene";
 import { useInView } from "./use-in-view";
 import { useReducedMotion } from "./use-reduced-motion";
 
 const NONE: ReadonlySet<number> = new Set();
 const nothing = () => {};
+/** Ici, seul le programme change les volumes. */
+const NOTHING_ELSE: readonly unknown[] = [];
 const FROM = unit([1.12, 0.5, 1]);
 /**
  * Le cadre où la maquette touche les quatre bords, largeur sur hauteur. Dans un cadre plus étroit, elle est réduite
@@ -118,7 +121,7 @@ export default function HeroScene({ program, highlighted, onReady }: { program: 
       }}
     >
       <Canvas
-        flat
+        gl={PHOTO}
         shadows="percentage"
         frameloop={moving ? "always" : "demand"}
         dpr={pixelRatio(1.75)}
@@ -126,21 +129,23 @@ export default function HeroScene({ program, highlighted, onReady }: { program: 
         role="img"
         aria-label="Maquette 3D du programme affiché. Ses chiffres sont écrits juste à côté."
       >
-        <StudioLight layout={layout} watch={highlighted} />
-        <group position={[-layout.center.x, 0, -layout.center.z]}>
-          {ground ? <SiteGround {...ground} layout={layout} /> : <Surroundings layout={layout} />}
-          <BuildingModel
-            layout={layout}
-            hiddenFloors={NONE}
-            activeFloor={null}
-            highlightedUnitIds={highlighted}
-            selectedUnitId={null}
-            hoveredUnitId={hoveredId}
-            interiors={null}
-            onSelectUnit={nothing}
-            onHoverUnit={setHoveredId}
-          />
-        </group>
+        <Stage layout={layout} streetAngle={front} watch={NOTHING_ELSE}>
+          <group position={[-layout.center.x, 0, -layout.center.z]}>
+            {ground ? <SiteGround {...ground} layout={layout} /> : <Surroundings layout={layout} />}
+            <BuildingModel
+              layout={layout}
+              hiddenFloors={NONE}
+              activeFloor={null}
+              highlightedUnitIds={highlighted}
+              selectedUnitId={null}
+              hoveredUnitId={hoveredId}
+              interiors={null}
+              colored={false}
+              onSelectUnit={nothing}
+              onHoverUnit={setHoveredId}
+            />
+          </group>
+        </Stage>
         <Rig layout={layout} front={front} turn={turn} moving={moving} />
         <LabelProjector labels={labels} elements={elements} />
         <Refresher refreshRef={refresh} />

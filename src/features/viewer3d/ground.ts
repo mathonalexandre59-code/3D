@@ -37,8 +37,7 @@ export interface Ground {
   lanes: Box[];
   paths: Box[];
   marks: Box[];
-  cars: Box[];
-  cabins: Box[];
+  cars: { x: number; z: number; angle: number }[];
   /** Entrée du stationnement en sous-sol. */
   ramps: Box[];
   terraces: Box[];
@@ -128,8 +127,7 @@ export function groundOf(site: Site, layout: BuildingLayout, measure: SiteMeasur
   // ───────────── Stationnement ─────────────
   const lanes = strips(measure.lanes, 0.05);
   const marks: Box[] = [];
-  const cars: Box[] = [];
-  const cabins: Box[] = [];
+  const cars: Ground["cars"] = [];
   for (const bay of measure.bays) {
     const along = direction(bay.angle);
     const across = direction(bay.angle + 90);
@@ -146,8 +144,7 @@ export function groundOf(site: Site, layout: BuildingLayout, measure: SiteMeasur
         // Une partie des places reste vide : on voit qu'elles sont dessinées une par une.
         const c = add(p, along, spaceWidth / 2);
         if (varies(c.x, c.y) > 0.62) continue;
-        cars.push({ position: [c.x, 0.55, c.y], size: [1.75, 0.75, 4.1], angle: bay.angle });
-        cabins.push({ position: [c.x, 1.15, c.y], size: [1.5, 0.55, 2.1], angle: bay.angle });
+        cars.push({ x: c.x, z: c.y, angle: bay.angle });
       }
     }
   }
@@ -209,7 +206,7 @@ export function groundOf(site: Site, layout: BuildingLayout, measure: SiteMeasur
     lawn: signedArea(site.outline) > 0 ? site.outline : [...site.outline].reverse(),
     limits, roads, sidewalks, dashes, lanes, plots, neighbours,
     paths: strips(measure.paths, 0.07),
-    marks, cars, cabins, ramps, terraces, trees, people,
+    marks, cars, ramps, terraces, trees, people,
   };
 }
 

@@ -1,48 +1,33 @@
 "use client";
 
 import { Edges } from "@react-three/drei";
-import { memo, useMemo } from "react";
-import { Color } from "three";
+import { memo, useCallback, useMemo } from "react";
+import { Color, MeshBasicMaterial } from "three";
 import { COMMON_COLOR, TYPOLOGY_COLORS } from "@/components/typology-colors";
 import type { BuildingLayout, Cage, PlacedUnit } from "@/domain/building";
 import type { UnitInterior } from "@/domain/interior";
-import { SLAB, WALL_HEIGHT, cutFloor, floorBase, floorDetails, roofBoxes } from "./geometry";
+import { SLAB, WALL_HEIGHT, cutFloor, floorBase, floorDetails, matterOf, roofBoxes, type Wall } from "./geometry";
 import { InstancedBoxes } from "./instanced-boxes";
-import { INTERIOR_CUT, Interiors, floorTint } from "./interiors";
-
-const WHITE = "#f6f8fa";
+import { INTERIOR_CUT, Interiors } from "./interiors";
+import { paintOf } from "./matter/matters";
 
 /** Couleur éclaircie, pour ce qui passe au second plan : étages inférieurs, logements inchangés. */
-const faded = (color: string) => `#${new Color(color).lerp(new Color("#e8edf3"), 0.72).getHexString()}`;
+const mixed = (color: string, other: string, amount: number) => `#${new Color(color).lerp(new Color(other), amount).getHexString()}`;
+const faded = (color: string) => mixed(color, "#e9e7e2", 0.74);
 
-const UnitVolume = memo(function UnitVolume({
-  unit,
-  selected,
-  hovered,
-  muted,
-  shape,
-  onSelect,
-  onHover,
-}: {
+/** La zone cliquable d'un logement. Elle ne se dessine pas : on voit les vraies façades. */
+const unseen = new MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+const UnitZone = memo(function UnitZone({ unit, height, selected, onSelect, onHover }: {
   unit: PlacedUnit;
-  /** « open » : on voit l'intérieur, il ne reste du volume que le sol. « cut » : plein, à la hauteur des murs coupés. */
-  shape: "whole" | "open" | "cut";
+  height: number;
   selected: boolean;
-  hovered: boolean;
-  muted: boolean;
   onSelect: (unitId: string) => void;
   onHover: (unitId: string | null) => void;
 }) {
-  const fill = TYPOLOGY_COLORS[unit.typology].fill;
-  const open = shape === "open";
-  const height = { whole: WALL_HEIGHT, open: 0.03, cut: INTERIOR_CUT }[shape];
-  const y = floorBase(unit.floor) + SLAB + height / 2;
-
   return (
     <mesh
-      position={[unit.x, y, unit.z]}
-      castShadow
-      receiveShadow
+      position={[unit.x, floorBase(unit.floor) + SLAB + height / 2, unit.z]}
+      material={unseen}
       onPointerOver={(event) => {
         event.stopPropagation();
         onHover(unit.unitId);
@@ -54,14 +39,8 @@ const UnitVolume = memo(function UnitVolume({
         if (event.delta <= 5) onSelect(unit.unitId);
       }}
     >
-      <boxGeometry args={[unit.width - 0.05, height, unit.depth - 0.02]} />
-      <meshStandardMaterial
-        color={open ? floorTint(fill, muted ? 0.9 : 0.7) : muted ? faded(fill) : fill}
-        roughness={0.9}
-        emissive={fill}
-        emissiveIntensity={selected ? 0.42 : hovered ? 0.22 : 0}
-      />
-      {selected && <Edges scale={1.004} color="#0e1b2e" lineWidth={3} />}
+      <boxGeometry args={[unit.width + 0.3, height, unit.depth + 0.38]} />
+      {selected && <Edges scale={1.002} color="#0e1b2e" lineWidth={2.5} />}
     </mesh>
   );
 });
@@ -71,6 +50,7 @@ const Floor = memo(function Floor({
   floor,
   muted,
   interiors,
+  colored,
   highlightedUnitIds,
   selectedUnitId,
   hoveredUnitId,
@@ -82,6 +62,7 @@ const Floor = memo(function Floor({
   muted: boolean;
   /** Les logements meublés de ce niveau, ou `null` pour des volumes pleins. Un logement absent de la liste reste plein. */
   interiors: readonly UnitInterior[] | null;
+  colored: boolean;
   highlightedUnitIds: ReadonlySet<string> | null;
   /** `null` si le logement concerné est à un autre niveau : évite de redessiner celui-ci. */
   selectedUnitId: string | null;
@@ -90,95 +71,98 @@ const Floor = memo(function Floor({
   onHoverUnit: (unitId: string | null) => void;
 }) {
   const isOpen = interiors !== null;
-  const details = useMemo(() => {
-    const whole = floorDetails(layout, floor);
-    return isOpen ? cutFloor(whole, floor, INTERIOR_CUT) : whole;
-  }, [layout, floor, isOpen]);
   const units = useMemo(() => layout.units.filter((u) => u.floor === floor), [layout, floor]);
+  const { details, walls } = useMemo(() => {
+    const opened = new Set(interiors?.map((i) => i.shell.unitId));
+    const whole = floorDetails(layout, floor);
+    // Derrière la façade, chaque logement est un volume plein, sauf s'il est ouvert.
+    const bodies = units
+      .filter((u) => !opened.has(u.unitId))
+      .map((u): Wall => ({
+        unitId: u.unitId,
+        matter: matterOf(layout.cages, layout.cages.find((c) => c.name === u.cage)!, floor),
+        position: [u.x, floorBase(floor) + layout.floorHeight / 2, u.z],
+        size: [u.width, layout.floorHeight, u.depth],
+      }));
+    whole.walls.push(...bodies);
+    const details = isOpen ? cutFloor(whole, floor, INTERIOR_CUT) : whole;
+    return { details, walls: (["brick", "render"] as const).map((matter) => ({ matter, boxes: details.walls.filter((w) => w.matter === matter) })) };
+  }, [layout, floor, units, isOpen, interiors]);
 
-  const opened = new Set(interiors?.map((i) => i.shell.unitId));
-  const isMuted = (unitId: string) => muted || (highlightedUnitIds !== null && !highlightedUnitIds.has(unitId));
-  const colorOf = (unitId: string) => {
-    const { fill } = TYPOLOGY_COLORS[units.find((u) => u.unitId === unitId)!.typology];
-    return isMuted(unitId) ? faded(fill) : fill;
-  };
+  /** La couleur d'un logement : celle de son type, sur toute la façade ou seulement quand il est désigné. */
+  const unitPaint = useCallback(
+    (unitId: string) => {
+      const { fill } = TYPOLOGY_COLORS[units.find((u) => u.unitId === unitId)!.typology];
+      const isNamed = highlightedUnitIds?.has(unitId) ?? false;
+      const isBack = muted || (highlightedUnitIds !== null && !isNamed);
+      if (unitId === selectedUnitId) return paintOf(fill, 0.94);
+      if (unitId === hoveredUnitId) return colored ? paintOf(mixed(isBack ? faded(fill) : fill, "#ffffff", 0.4), 1) : paintOf(fill, 0.6);
+      if (colored) return paintOf(mixed(isBack ? faded(fill) : fill, "#ffffff", 0.14), 1);
+      return isNamed && !muted ? paintOf(fill, 0.94) : null;
+    },
+    [units, highlightedUnitIds, muted, colored, selectedUnitId, hoveredUnitId],
+  );
+  const floorPaint = useCallback(
+    (unitId: string) => {
+      const paint = unitPaint(unitId);
+      // Sous les meubles, une teinte claire suffit.
+      return paint && paintOf(mixed(`#${new Color(paint[0], paint[1], paint[2]).getHexString()}`, "#ffffff", 0.55), colored ? 0.9 : paint[3] * 0.8);
+    },
+    [unitPaint, colored],
+  );
+  const common = useMemo(() => paintOf(muted ? faded(COMMON_COLOR) : COMMON_COLOR, 1), [muted]);
+  const commonPaint = useCallback(() => (colored ? common : null), [colored, common]);
 
   return (
     <group>
-      {interiors && <Interiors interiors={interiors} colorOf={colorOf} />}
+      {interiors && <Interiors interiors={interiors} floorPaint={floorPaint} />}
       {units.map((unit) => (
-        <UnitVolume
-          key={unit.unitId}
-          unit={unit}
-          shape={!isOpen ? "whole" : opened.has(unit.unitId) ? "open" : "cut"}
-          muted={isMuted(unit.unitId)}
-          selected={unit.unitId === selectedUnitId}
-          hovered={unit.unitId === hoveredUnitId}
-          onSelect={onSelectUnit}
-          onHover={onHoverUnit}
-        />
+        <UnitZone key={unit.unitId} unit={unit} height={isOpen ? INTERIOR_CUT : WALL_HEIGHT} selected={unit.unitId === selectedUnitId} onSelect={onSelectUnit} onHover={onHoverUnit} />
       ))}
-
-      <InstancedBoxes boxes={details.slabs} castShadow receiveShadow>
-        <meshStandardMaterial color={WHITE} roughness={0.95} />
-      </InstancedBoxes>
-      <InstancedBoxes boxes={details.fins} castShadow receiveShadow>
-        <meshStandardMaterial color={WHITE} roughness={0.95} />
-      </InstancedBoxes>
-      <InstancedBoxes boxes={details.frames}>
-        <meshStandardMaterial color={WHITE} roughness={0.8} />
-      </InstancedBoxes>
-      <InstancedBoxes boxes={details.glazing} glass receiveShadow>
-        {/* Étage au second plan : une teinte claire recouvre le dégradé. */}
-        <meshStandardMaterial key={String(muted)} vertexColors={!muted} color={muted ? "#b4c0ce" : "#ffffff"} roughness={0.3} />
-      </InstancedBoxes>
-      <InstancedBoxes boxes={details.blinds}>
-        <meshStandardMaterial color={muted ? "#dfe5ec" : "#eef1f4"} roughness={0.9} />
-      </InstancedBoxes>
-      <InstancedBoxes boxes={details.railings}>
-        <meshStandardMaterial color="#e3edf6" transparent opacity={0.42} roughness={0.2} depthWrite={false} />
-      </InstancedBoxes>
-      <InstancedBoxes boxes={details.handrails}>
-        <meshStandardMaterial color="#7d8da2" roughness={0.6} />
-      </InstancedBoxes>
-      <InstancedBoxes boxes={details.corridors} receiveShadow castShadow>
-        <meshStandardMaterial color="#e6ebf1" roughness={0.95} />
-      </InstancedBoxes>
-      <InstancedBoxes boxes={details.residuals} receiveShadow castShadow>
-        <meshStandardMaterial color={muted ? faded(COMMON_COLOR) : COMMON_COLOR} roughness={0.95} />
-      </InstancedBoxes>
-      <InstancedBoxes boxes={details.coreWalls} receiveShadow castShadow>
-        <meshStandardMaterial color="#e9edf2" roughness={0.95} />
-      </InstancedBoxes>
-      <InstancedBoxes boxes={details.stairs} receiveShadow>
-        <meshStandardMaterial color="#8fa0b5" roughness={0.9} />
-      </InstancedBoxes>
-      <InstancedBoxes boxes={details.mullions}>
-        <meshStandardMaterial color="#14305a" roughness={0.6} />
-      </InstancedBoxes>
-      <InstancedBoxes boxes={details.doors}>
-        <meshStandardMaterial color="#14305a" roughness={0.5} />
-      </InstancedBoxes>
-      <InstancedBoxes boxes={details.coreGlass}>
-        <meshStandardMaterial color="#b9d3ea" transparent opacity={0.28} roughness={0.1} depthWrite={false} />
-      </InstancedBoxes>
+      {walls.map(({ matter, boxes }) => (
+        <Walls key={matter} matter={matter} boxes={boxes} unitPaint={unitPaint} common={colored ? common : null} />
+      ))}
+      <InstancedBoxes boxes={details.slabs} matter="slab" castShadow />
+      <InstancedBoxes boxes={details.balconies} matter="concrete" castShadow />
+      <InstancedBoxes boxes={details.sills} matter="sill" />
+      <InstancedBoxes boxes={details.frames} matter="metal" />
+      <InstancedBoxes boxes={details.glazing} matter="pane" />
+      <InstancedBoxes boxes={details.shutters} matter="shutter" />
+      <InstancedBoxes boxes={details.handrails} matter="metal" castShadow />
+      <InstancedBoxes boxes={details.corridors} matter="common" castShadow />
+      <InstancedBoxes boxes={details.residuals} matter="common" paint={commonPaint} castShadow />
+      <InstancedBoxes boxes={details.coreWalls} matter="common" castShadow />
+      <InstancedBoxes boxes={details.stairs} matter="stair" />
+      <InstancedBoxes boxes={details.mullions} matter="metal" />
+      <InstancedBoxes boxes={details.doors} matter="door" />
+      <InstancedBoxes boxes={details.coreGlass} matter="clear" />
+      <InstancedBoxes boxes={details.railings} matter="bars" />
     </group>
   );
 });
 
-function Roof({ cage }: { cage: Cage }) {
-  const { light, surface, dark } = useMemo(() => roofBoxes(cage), [cage]);
+type Paint = ReturnType<typeof paintOf> | null;
+function Walls({ matter, boxes, unitPaint, common }: { matter: Wall["matter"]; boxes: readonly Wall[]; unitPaint: (unitId: string) => Paint; common: Paint }) {
+  const paint = useCallback(
+    (i: number) => {
+      const { unitId } = boxes[i];
+      return unitId === null ? common : unitPaint(unitId);
+    },
+    [boxes, unitPaint, common],
+  );
+  return <InstancedBoxes boxes={boxes} matter={matter} paint={paint} overlap={0.012} castShadow />;
+}
+
+function Roof({ cage, matter }: { cage: Cage; matter: Wall["matter"] }) {
+  const { parapets, copings, gravel, shed, equipment } = useMemo(() => roofBoxes(cage), [cage]);
+  const bare = useCallback(() => null, []);
   return (
     <>
-      <InstancedBoxes boxes={light} castShadow receiveShadow>
-        <meshStandardMaterial color={WHITE} roughness={0.95} />
-      </InstancedBoxes>
-      <InstancedBoxes boxes={surface} receiveShadow>
-        <meshStandardMaterial color="#d3dae3" roughness={1} />
-      </InstancedBoxes>
-      <InstancedBoxes boxes={dark} castShadow receiveShadow>
-        <meshStandardMaterial color="#a3b0c0" roughness={0.8} />
-      </InstancedBoxes>
+      <InstancedBoxes boxes={parapets} matter={matter} paint={bare} castShadow />
+      <InstancedBoxes boxes={copings} matter="coping" castShadow />
+      <InstancedBoxes boxes={gravel} matter="gravel" />
+      <InstancedBoxes boxes={shed} matter="common" paint={bare} castShadow />
+      <InstancedBoxes boxes={equipment} matter="equipment" castShadow />
     </>
   );
 }
@@ -186,9 +170,11 @@ function Roof({ cage }: { cage: Cage }) {
 export interface BuildingModelProps {
   layout: BuildingLayout;
   hiddenFloors: ReadonlySet<number>;
-  /** Étage étudié : ceux du dessus sont retirés, ceux du dessous éclaircis. */
+  /** Étage étudié : ceux du dessus sont retirés. */
   activeFloor: number | null;
-  /** Si renseigné, tous les autres logements sont éclaircis. */
+  /** Vrai : chaque logement est peint à la couleur de son type. Faux : de vraies matières de façade. */
+  colored: boolean;
+  /** Si renseigné, ces logements prennent la couleur de leur type et les autres passent au second plan. */
   highlightedUnitIds: ReadonlySet<string> | null;
   selectedUnitId: string | null;
   /** L'intérieur des logements de l'étage étudié, ou `null` pour ne montrer que les volumes. */
@@ -238,6 +224,7 @@ function OneBuilding(props: Props) {
             floor={floor}
             muted={activeFloor !== null && floor < activeFloor}
             interiors={floor === activeFloor ? interiors : null}
+            colored={props.colored}
             highlightedUnitIds={props.highlightedUnitIds}
             selectedUnitId={ifOnFloor(selectedUnitId, floor)}
             hoveredUnitId={ifOnFloor(hoveredUnitId, floor)}
@@ -248,7 +235,7 @@ function OneBuilding(props: Props) {
       )}
       {activeFloor === null &&
         layout.cages.map((cage) =>
-          cage.levels > 0 && isVisible(cage.levels - 1) ? <Roof key={cage.name} cage={cage} /> : null,
+          cage.levels > 0 && isVisible(cage.levels - 1) ? <Roof key={cage.name} cage={cage} matter={matterOf(layout.cages, cage, cage.levels - 1)} /> : null,
         )}
     </group>
   );

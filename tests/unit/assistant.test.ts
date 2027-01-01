@@ -355,6 +355,13 @@ describe("regarder la maquette autrement, sans IA", () => {
     ["Vue d'ensemble", { kind: "camera", view: "perspective" }],
     ["Zoome un peu", { kind: "zoom", direction: "in" }],
     ["Dézoome", { kind: "zoom", direction: "out" }],
+    ["Affiche les couleurs par type", { kind: "colors", byType: true }],
+    ["Couleurs par typologie", { kind: "colors", byType: true }],
+    ["Colore les logements par type", { kind: "colors", byType: true }],
+    ["Montre les types de logements en couleur", { kind: "colors", byType: true }],
+    ["Vue réaliste", { kind: "colors", byType: false }],
+    ["Remets les façades", { kind: "colors", byType: false }],
+    ["Enlève les couleurs", { kind: "colors", byType: false }],
   ])("%s", (text, expected) => expect(look(text)).toEqual(expected));
 
   it("demande quel niveau, ou dit qu'il n'existe pas", () => {
@@ -362,7 +369,7 @@ describe("regarder la maquette autrement, sans IA", () => {
     expect(look("Montre le R+7")).toMatchObject({ kind: "say", text: expect.stringContaining("n'a pas de niveau R+7") });
   });
 
-  it.each(["Passe à 4 étages", "Passe en R+4", "Montre les points de vigilance", "Montre le plan du A102", "Ajoute un étage", "Montre le R+1 et ajoute 3 T4", "Supprime le dernier étage", "Affiche le budget", "Retire le T2 du R+1"])(
+  it.each(["Passe à 4 étages", "Passe en R+4", "Montre les points de vigilance", "Montre le plan du A102", "Ajoute un étage", "Montre le R+1 et ajoute 3 T4", "Supprime le dernier étage", "Affiche le budget", "Retire le T2 du R+1", "Combien de types de logements ?", "Retire les T2 de la façade"])(
     "« %s » n'est pas une façon de regarder",
     (text) => expect(look(text)).toBeNull(),
   );

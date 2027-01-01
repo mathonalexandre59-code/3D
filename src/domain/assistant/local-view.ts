@@ -11,6 +11,8 @@ export type ViewRequest =
   | { kind: "hide"; floor: number }
   | { kind: "camera"; view: "perspective" | "facade" | "top" }
   | { kind: "zoom"; direction: "in" | "out" }
+  /** Chaque logement à la couleur de son type, ou de vraies matières de façade. */
+  | { kind: "colors"; byType: boolean }
   | { kind: "say"; text: string; suggestions: string[] };
 
 const OPENING = "(?:(?:est ce que )?(?:tu peux|vous pouvez|(?:peux|pourrais)[ -]tu|(?:pouvez|pourriez)[ -]vous|je (?:veux|voudrais|souhaite)|j aimerais) )?(?:me )?";
@@ -33,6 +35,13 @@ const FACADE = phrase(`${CHANGE_VIEW}(?:vue (?:de face|de la rue|de la facade|co
 const OVERVIEW = phrase(`${CHANGE_VIEW}vue (?:d ensemble|generale|en perspective)|recentre[rz]?(?: (?:la maquette|la vue|le batiment))?`);
 const ZOOM_IN = phrase(`(?:zoome[rz]?|rapproche[rz]?(?:[ -](?:toi|vous|moi))?)(?: (?:un peu|encore|plus|sur ${MODEL}|dans ${MODEL}))*`);
 const ZOOM_OUT = phrase(`(?:dezoome[rz]?|eloigne[rz]?(?:[ -](?:toi|vous|moi))?|recule[rz]?)(?: (?:un peu|encore|plus|${MODEL}|de ${MODEL}))*`);
+const TYPES = "(?:types?|typologies?)(?: de logements)?";
+const BY_TYPE = phrase(
+  `(?:(?:${SHOW}|met(?:s|tre|tez)|active[rz]?) )?(?:les )?couleurs? (?:par|des|de chaque|selon (?:les|le)) ${TYPES}|colore[rz]? (?:(?:les|la|le) (?:logements|maquette|batiment|facades?) )?(?:par|selon (?:les|le)) ${TYPES}|(?:${SHOW}) (?:les )?${TYPES} en couleurs?`,
+);
+const NATURAL = phrase(
+  `(?:(?:${SHOW}|remet(?:s|tre|tez)|passe[rz]?(?: en)?) )?(?:la |en )?(?:vue |vraie |vraies |rendu )?realiste|(?:${SHOW}|remet(?:s|tre|tez)) les (?:vraies )?(?:facades|matieres)|(?:masque|cache|enleve|retire|ote|desactive)[rz]? les couleurs(?: (?:par|des) ${TYPES})?`,
+);
 const TURN = phrase(`(?:fai(?:s|re|tes) )?(?:tourne[rz]?|pivote[rz]?)(?: (?:autour(?: (?:du batiment|de la maquette))?|${MODEL}))?`);
 const ROOF = phrase("(?:masque|cache|enleve|retire|ote)[rz]? (?:le |la )(?:toit|toiture)");
 
@@ -61,6 +70,8 @@ export function viewRequested(text: string, { floorCount }: Pick<Program, "floor
   if (OVERVIEW.test(sentence)) return { kind: "camera", view: "perspective" };
   if (ZOOM_OUT.test(sentence)) return { kind: "zoom", direction: "out" };
   if (ZOOM_IN.test(sentence)) return { kind: "zoom", direction: "in" };
+  if (BY_TYPE.test(sentence)) return { kind: "colors", byType: true };
+  if (NATURAL.test(sentence)) return { kind: "colors", byType: false };
   if (TURN.test(sentence)) return say("Faites glisser la maquette avec la souris, ou avec un doigt, pour tourner autour du bâtiment.");
   if (ROOF.test(sentence)) return say("Choisissez un niveau, à droite de la maquette : tout ce qui est au-dessus disparaît, et l'on voit l'intérieur des logements.", [`Montre le ${floorLabel(floorCount - 1)}`]);
   return null;

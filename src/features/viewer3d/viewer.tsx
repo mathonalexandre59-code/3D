@@ -20,7 +20,8 @@ import type { Envelope } from "@/domain/changes";
 import type { BuildingModelProps } from "./building-model";
 import { SLAB, WALL_HEIGHT, floorBase } from "./geometry";
 import { LabelLayer, LabelProjector, type Label } from "./labels";
-import { Scene, streetAngleOf, viewpointOf, type CameraView, type ShownSite, type SunDirection } from "./scene";
+import { Scene, streetAngleOf, viewpointOf, type CameraView, type ShownSite } from "./scene";
+import { PHOTO, type SunDirection } from "./stage";
 import { pixelRatio } from "./use-webgl";
 
 export interface ViewerHandle {
@@ -186,8 +187,7 @@ export default function Viewer({
   return (
     <div className="relative h-full" style={{ cursor: hoveredUnitId ? "pointer" : "grab" }}>
       <Canvas
-        // `flat` : pas de correction de teinte, les couleurs restent celles de la légende.
-        flat
+        gl={PHOTO}
         shadows="percentage"
         // N'affiche une image que si quelque chose change : économise la batterie.
         frameloop="demand"

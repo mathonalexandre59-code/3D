@@ -284,6 +284,22 @@ sans IA, et modifient le brouillon ouvert.
 - **Le plan 2D** suit les usages d'un plan d'architecte : murs pleins, vitrages en traits fins, mobilier au trait gris.
 - La vue par les fenêtres est un arrière-plan flou et neutre : l'application ne connaît pas le voisinage.
 
+### La maquette du bâtiment
+
+La maquette (`src/features/viewer3d`) montre par défaut un vrai bâtiment : brique et enduit, fenêtres en retrait, balcons,
+toit en gravier, arbres et rue. Les couleurs par type de logement sont à un clic (« Par type »), ou en une phrase
+(« Couleurs par type », « Vue réaliste »), sans IA. Dans les deux cas, un logement survolé, choisi ou modifié par une
+proposition prend la couleur de son type.
+
+- **Les volumes viennent du programme** (`geometry.ts`) : étages, logements, fenêtres, balcons, escaliers. Les matières, les
+  volets, les arbres, les voitures et les passants sont une illustration, et l'écran comme le PDF le disent. Les voisins d'une vraie
+  parcelle restent des volumes blancs : leurs façades ne sont pas connues.
+- **Les matières** (`matter/`) sont à l'échelle : une brique mesure la même chose sur un mur d'un mètre ou de dix. Leurs images
+  (`public/exterior`, 1,1 Mo) sont fabriquées par `scripts/exterior/textures.py`.
+- **La lumière du ciel est calculée** pour chaque bâtiment (`matter/sky-light.ts`) : plus faible sous un balcon ou entre deux
+  immeubles. Le calcul est fait par la carte graphique, seulement quand la maquette change. Les pièces derrière les vitres sont un trompe-l'œil.
+- **Sans carte graphique**, la maquette garde ses matières mais perd le relief, les nuances et le calcul du ciel.
+
 ### Conception des logements
 
 Le module `src/domain/design` compare un plan à des règles et cherche d'autres plans. Il ne fait appel à aucune IA :
@@ -466,6 +482,7 @@ dépendent surtout de vos retours et de l'ouverture des comptes.
 | **14. Document pour un client** ✅ | PDF A4 à l'échelle : maquette, terrain, niveaux et logements, aperçu, envoi depuis un téléphone | Le PDF téléchargé contient les chiffres du projet, au bon format, sans aucun montant |
 | **15. Audit du produit** ✅ | Cahier des charges rejoué point par point, phrases jamais essayées, mot de passe oublié, renommer, sauvegarder et restaurer | Chaque défaut trouvé est corrigé et a son essai automatique |
 | **16. Travail à plusieurs** ✅ | Invitation par un lien, présence, mises à jour en direct, auteurs dans l'historique, modifications simultanées | Trois personnes, dans trois navigateurs, modifient le même projet sans rien perdre |
+| **17. Maquette réaliste** ✅ | Matières, fenêtres, balcons, végétation et lumière du bâtiment ; couleurs par type à la demande | La même maquette sert à l'écran, dans le PDF et sur la page de présentation, et reste utilisable sans carte graphique |
 
 Avant un pilote, il manque : un service d'envoi d'e-mails professionnel (sans lui, un client ne peut ni confirmer son compte, ni
 retrouver son mot de passe), les sauvegardes automatiques de la base (offre Pro de Supabase), une copie des
@@ -511,7 +528,7 @@ organisation, donc un nouveau budget : avant d'ouvrir les inscriptions, le plafo
 | Fonctionne et testé | À confirmer à l'usage | Absent |
 |---|---|---|
 | Tableau de bord, création de projet, comptes, isolation entre clients ; renommer, sauvegarder, restaurer | | Lecture automatique du dessin d'un plan, formats DXF, DWG et IFC |
-| Calculs, répartition par niveau, contrôles, maquette 3D | | Données du quartier, programmes concurrents, demande de logement social |
+| Calculs, répartition par niveau, contrôles, maquette 3D avec façades d'illustration | Fluidité sur vos ordinateurs : essayée sans carte graphique, pas sur un vrai parc de postes | Données du quartier, programmes concurrents, demande de logement social |
 | Conversation : demandes courantes et questions, sans IA. Elle est conservée | Demandes libres avec OpenAI : connexion réelle vérifiée, quatre phrases essayées seulement ; les demandes sur le terrain n'ont été essayées qu'avec un faux serveur | |
 | À plusieurs sur un projet : inviter par un lien, se voir, recevoir les changements, modifier en même temps, retirer quelqu'un | Confort avec de vrais collègues : essayé avec trois navigateurs automatiques. L'invité reçoit un e-mail de confirmation : voir la ligne suivante | Accès en lecture seule (prévu dans la base, pas à l'écran), invitation envoyée par l'application, commentaires |
 | Mot de passe oublié ou à changer | Arrivée de l'e-mail chez un client : il faut un service d'envoi professionnel. Essayé avec une boîte aux lettres factice | |

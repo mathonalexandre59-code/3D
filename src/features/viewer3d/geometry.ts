@@ -24,14 +24,26 @@ export const SLAB = 0.3;
 export const WALL_HEIGHT = GEOMETRY.floorHeight - SLAB;
 export const floorBase = (floor: number) => floor * GEOMETRY.floorHeight;
 
+/** Une partie de façade : à quel logement elle appartient, pour la peindre à sa couleur, et sa matière. */
+export interface Wall extends Box {
+  /** `null` : partie commune. */
+  unitId: string | null;
+  matter: "brick" | "render";
+}
+
 /** Éléments d'architecture d'un niveau, regroupés par matériau. */
 export interface FloorDetails {
   slabs: Box[];
-  /** Refends blancs : ils séparent les logements en façade, comme les nez de dalle séparent les niveaux. */
-  fins: Box[];
+  /** Les façades, percées autour de chaque ouverture. */
+  walls: Wall[];
+  /** Dalles des balcons et auvent de l'entrée. */
+  balconies: Box[];
+  sills: Box[];
   frames: Box[];
   glazing: Box[];
-  blinds: Box[];
+  /** Volets roulants plus ou moins baissés. */
+  shutters: Box[];
+  /** Barreaudage des garde-corps, et ses lisses. */
   railings: Box[];
   handrails: Box[];
   corridors: Box[];
@@ -45,10 +57,12 @@ export interface FloorDetails {
 
 const emptyFloor = (): FloorDetails => ({
   slabs: [],
-  fins: [],
+  walls: [],
+  balconies: [],
+  sills: [],
   frames: [],
   glazing: [],
-  blinds: [],
+  shutters: [],
   railings: [],
   handrails: [],
   corridors: [],
@@ -60,8 +74,9 @@ const emptyFloor = (): FloorDetails => ({
   doors: [],
 });
 
-/** Débord des dalles et des refends par rapport au mur : c'est lui qui dessine la façade. */
-const RELIEF = 0.12;
+/** Épaisseur de la façade, devant le volume du logement : les fenêtres sont posées au fond. */
+export const SKIN = 0.18;
+const FRAME = 0.065;
 
 /** Un choix varié mais toujours identique pour un même endroit : la maquette ne change pas toute seule. */
 export const varies = (...values: number[]) => {
@@ -69,67 +84,102 @@ export const varies = (...values: number[]) => {
   return n - Math.floor(n);
 };
 
-/** Ouvertures et balcon d'un logement, sur la façade située du côté `direction` (+1 avant, −1 arrière). */
-function addFacade(out: FloorDetails, unit: PlacedUnit, direction: 1 | -1, withBalcony: boolean) {
-  const base = floorBase(unit.floor) + SLAB;
-  const face = unit.z + (direction * unit.depth) / 2;
-  const opening = (x: number, bottom: number, width: number, height: number) => {
-    const y = base + bottom + height / 2;
-    out.frames.push({ position: [x, y, face + direction * 0.03], size: [width + 0.18, height + 0.18, 0.12] });
-    out.glazing.push({ position: [x, y, face + direction * 0.06], size: [width, height, 0.1] });
-    // Montant central de la fenêtre.
-    out.frames.push({ position: [x, y, face + direction * 0.08], size: [0.07, height, 0.1] });
-    // Quelques stores plus ou moins baissés : une façade habitée n'est jamais uniforme.
-    const closed = varies(x, unit.floor, direction);
-    if (closed > 0.55) {
-      const drop = height * (closed > 0.85 ? 0.62 : 0.3);
-      out.blinds.push({ position: [x, base + bottom + height - drop / 2, face + direction * 0.075], size: [width, drop, 0.09] });
-    }
+/** Une face du bâtiment : `along` la parcourt, `line` est sa place sur l'autre axe, `out` son côté extérieur. */
+interface Face {
+  axis: "x" | "z";
+  line: number;
+  out: 1 | -1;
+}
+/** Une boîte donnée le long d'une façade : de `a` à `b`, de `low` à `high`, et de `near` à `far` devant la face. */
+function onFace({ axis, line, out }: Face, [a, b]: [number, number], [low, high]: [number, number], [near, far]: [number, number]): Box {
+  const across = line + (out * (near + far)) / 2;
+  const [along, long, deep] = [(a + b) / 2, b - a, far - near];
+  return axis === "x"
+    ? { position: [along, (low + high) / 2, across], size: [long, high - low, deep] }
+    : { position: [across, (low + high) / 2, along], size: [deep, high - low, long] };
+}
+
+interface Hole {
+  at: number;
+  width: number;
+  bottom: number;
+  height: number;
+  /** Une porte-fenêtre à deux vantaux, ou une fenêtre. */
+  leaves: number;
+}
+
+/** Un mur de façade et ses ouvertures : des pleins autour des vides, puis les menuiseries au fond. */
+function addWall(out: FloorDetails, face: Face, [from, to]: [number, number], floor: number, holes: readonly Hole[], skin: Pick<Wall, "unitId" | "matter">) {
+  const base = floorBase(floor);
+  const top = base + GEOMETRY.floorHeight;
+  const wall = (span: [number, number], rise: [number, number]) => {
+    if (span[1] - span[0] > 0.001 && rise[1] - rise[0] > 0.001) out.walls.push({ ...onFace(face, span, rise, [0, SKIN]), ...skin });
   };
+  let done = from;
+  for (const { at, width, bottom, height, leaves } of [...holes].sort((a, b) => a.at - b.at)) {
+    const [a, b] = [at - width / 2, at + width / 2];
+    const [low, high] = [base + SLAB + bottom, base + SLAB + bottom + height];
+    wall([done, a], [base, top]);
+    wall([a, b], [base, low]);
+    wall([a, b], [high, top]);
+    done = b;
 
-  const { width: living, x: livingX } = livingBay(unit);
-  const isRear = (unit.side === "front" ? 1 : -1) !== direction;
-  for (const { x, bottom, width, height } of isRear ? rearOpenings(unit) : facadeOpenings(unit)) opening(x, bottom, width, height);
-
-  for (const side of [-1, 1]) {
-    out.fins.push({
-      position: [unit.x + (side * unit.width) / 2, base + WALL_HEIGHT / 2, face + (direction * RELIEF) / 2],
-      size: [0.2, WALL_HEIGHT, RELIEF],
-    });
+    out.glazing.push(onFace(face, [a, b], [low, high], [0.01, 0.035]));
+    const bar = (span: [number, number], rise: [number, number]) => out.frames.push(onFace(face, span, rise, [0.012, 0.075]));
+    bar([a, a + FRAME], [low, high]);
+    bar([b - FRAME, b], [low, high]);
+    bar([a, b], [high - FRAME, high]);
+    bar([a, b], [low, low + FRAME]);
+    for (let i = 1; i < leaves; i++) {
+      const x = a + (width * i) / leaves;
+      bar([x - FRAME * 0.7, x + FRAME * 0.7], [low, high]);
+    }
+    if (bottom > 0.3) out.sills.push(onFace(face, [a - 0.03, b + 0.03], [low - 0.035, low + 0.005], [0.06, SKIN + 0.045]));
+    // Quelques volets plus ou moins baissés : une façade habitée n'est jamais uniforme.
+    const closed = skin.unitId === null ? 0 : varies(at, floor, face.out);
+    if (closed > 0.62) out.shutters.push(onFace(face, [a, b], [high - height * (closed > 0.95 && height < 1.6 ? 1 : closed > 0.8 ? 0.42 : 0.2), high], [0.08, 0.1]));
   }
+  wall([done, to], [base, top]);
+}
+
+/** Garde-corps à barreaux : une lisse haute, une lisse basse, et les barreaux entre les deux. */
+function addRailing(out: FloorDetails, face: Face, [a, b]: [number, number], base: number, at: number) {
+  out.railings.push(onFace(face, [a, b], [base + 0.09, base + 1], [at - 0.006, at + 0.006]));
+  out.handrails.push(onFace(face, [a, b], [base + 1, base + 1.045], [at - 0.025, at + 0.025]), onFace(face, [a, b], [base + 0.06, base + 0.09], [at - 0.012, at + 0.012]));
+}
+
+/** Façade d'un logement, du côté `direction` (+1 avant, −1 arrière), et son balcon. */
+function addFacade(out: FloorDetails, unit: PlacedUnit, direction: 1 | -1, withBalcony: boolean, matter: Wall["matter"]) {
+  const face: Face = { axis: "x", line: unit.z + (direction * unit.depth) / 2, out: direction };
+  const isRear = (unit.side === "front" ? 1 : -1) !== direction;
+  const holes = (isRear ? rearOpenings(unit) : facadeOpenings(unit)).map((o): Hole => ({ ...o, at: o.x, leaves: o.width > 2.4 ? 3 : o.width > 1 ? 2 : 1 }));
+  // Au bout du bâtiment, la façade couvre aussi l'épaisseur du pignon.
+  const ends: [number, number] = [unit.x - unit.width / 2 - (unit.gables.left ? SKIN : 0), unit.x + unit.width / 2 + (unit.gables.right ? SKIN : 0)];
+  addWall(out, face, ends, unit.floor, holes, { unitId: unit.unitId, matter });
 
   if (!withBalcony || unit.floor === 0) return;
-  const height = 1;
+  const { width, x } = livingBay(unit);
+  const base = floorBase(unit.floor) + SLAB;
   if (outdoorSpace(unit) === "railing") {
     // Simple garde-corps devant la porte-fenêtre.
-    out.railings.push({ position: [livingX, base + 0.52, face + direction * 0.2], size: [living - 0.8, 0.95, 0.05] });
-    out.handrails.push({ position: [livingX, base + height, face + direction * 0.2], size: [living - 0.7, 0.06, 0.08] });
+    const french = holes.find((h) => h.bottom < 0.3)!;
+    addRailing(out, face, [french.at - french.width / 2, french.at + french.width / 2], base, SKIN + 0.03);
     return;
   }
-  const depth = BALCONY_DEPTH;
-  const z = face + (direction * depth) / 2;
-  out.slabs.push({ position: [livingX, base - 0.11, z], size: [living, 0.22, depth] });
-  const front = face + direction * (depth - 0.04);
-  out.railings.push(
-    { position: [livingX, base + height / 2, front], size: [living, height, 0.05] },
-    { position: [livingX - living / 2 + 0.03, base + height / 2, z], size: [0.05, height, depth] },
-    { position: [livingX + living / 2 - 0.03, base + height / 2, z], size: [0.05, height, depth] },
-  );
-  out.handrails.push({ position: [livingX, base + height, front], size: [living + 0.04, 0.06, 0.09] });
-  for (const side of [-1, 1]) {
-    out.handrails.push({ position: [livingX + side * (living / 2 - 0.03), base + height, z], size: [0.09, 0.06, depth] });
+  const [a, b] = [x - width / 2, x + width / 2];
+  out.balconies.push(onFace(face, [a, b], [base - 0.2, base], [SKIN - 0.02, BALCONY_DEPTH]));
+  addRailing(out, face, [a + 0.03, b - 0.03], base, BALCONY_DEPTH - 0.05);
+  for (const [side, line] of [[-1, a + 0.05], [1, b - 0.05]] as const) {
+    const [near, far] = [face.line + direction * SKIN, face.line + direction * (BALCONY_DEPTH - 0.03)];
+    addRailing(out, { axis: "z", line, out: side }, [Math.min(near, far), Math.max(near, far)], base, 0);
   }
 }
 
-function addGable(out: FloorDetails, unit: PlacedUnit, direction: 1 | -1) {
+function addGable(out: FloorDetails, unit: PlacedUnit, direction: 1 | -1, matter: Wall["matter"]) {
   const { from, width, bottom, height } = GABLE_WINDOWS;
-  const y = floorBase(unit.floor) + SLAB + bottom + height / 2;
-  const x = unit.x + (direction * unit.width) / 2;
-  for (const distance of from) {
-    const z = unit.z + (unit.side === "front" ? 1 : -1) * (unit.depth / 2 - distance);
-    out.frames.push({ position: [x + direction * 0.03, y, z], size: [0.1, height + 0.16, width + 0.16] });
-    out.glazing.push({ position: [x + direction * 0.06, y, z], size: [0.1, height, width] });
-  }
+  const face: Face = { axis: "z", line: unit.x + (direction * unit.width) / 2, out: direction };
+  const holes = from.map((distance): Hole => ({ at: unit.z + (unit.side === "front" ? 1 : -1) * (unit.depth / 2 - distance), width, bottom, height, leaves: 2 }));
+  addWall(out, face, [unit.z - unit.depth / 2, unit.z + unit.depth / 2], unit.floor, holes, { unitId: unit.unitId, matter });
 }
 
 /** Escalier vitré : c'est lui qui rend visible l'accès aux différents niveaux. */
@@ -152,11 +202,14 @@ function addCore(out: FloorDetails, cage: Cage, floor: number) {
   }
   out.coreGlass.push({
     position: [core.x, base + WALL_HEIGHT / 2, front - 0.08],
-    size: [core.width - 0.5, WALL_HEIGHT, 0.06],
+    size: [core.width - 0.44, WALL_HEIGHT, 0.03],
   });
   for (let i = 0; i <= 4; i++) {
     const x = core.x - core.width / 2 + 0.25 + (i * (core.width - 0.5)) / 4;
-    out.mullions.push({ position: [x, base + WALL_HEIGHT / 2, front - 0.05], size: [0.09, WALL_HEIGHT, 0.12] });
+    out.mullions.push({ position: [x, base + WALL_HEIGHT / 2, front - 0.03], size: [0.055, WALL_HEIGHT, 0.14] });
+  }
+  for (const y of [base + 0.03, base + WALL_HEIGHT - 0.03, ...(floor === 0 ? [base + 2.3] : [base + 1.02])]) {
+    out.mullions.push({ position: [core.x, y, front - 0.04], size: [core.width - 0.44, 0.055, 0.12] });
   }
 
   if (hasFlightAbove) {
@@ -178,10 +231,14 @@ function addCore(out: FloorDetails, cage: Cage, floor: number) {
   }
 
   if (floor === 0) {
-    out.doors.push({ position: [core.x, base + 1.1, front + 0.02], size: [1.9, 2.2, 0.14] });
-    out.slabs.push({ position: [core.x, base + 2.48, front + 0.8], size: [3.4, 0.16, 1.7] });
+    out.doors.push({ position: [core.x, base + 1.13, front + 0.01], size: [1.9, 2.26, 0.1] });
+    out.balconies.push({ position: [core.x, base + 2.42, front + 0.75], size: [3.4, 0.14, 1.6] });
   }
 }
+
+/** La brique habille le rez-de-chaussée et une cage sur deux ; l'enduit, le reste. Une matière de dessin, sans rapport avec les façades futures. */
+export const matterOf = (cages: readonly Cage[], cage: Cage, floor: number): Wall["matter"] =>
+  floor === 0 || cages.indexOf(cage) % 2 === 1 ? "brick" : "render";
 
 export function floorDetails(layout: BuildingLayout, floor: number): FloorDetails {
   const out = emptyFloor();
@@ -191,18 +248,19 @@ export function floorDetails(layout: BuildingLayout, floor: number): FloorDetail
     const { footprint } = cage;
     out.slabs.push({
       position: [footprint.x, base + SLAB / 2, footprint.z],
-      size: [footprint.width + 2 * RELIEF, SLAB, footprint.depth + 2 * RELIEF],
+      size: [footprint.width - 0.02, SLAB, footprint.depth - 0.02],
     });
     addCore(out, cage, floor);
   }
   for (const unit of layout.units) {
     if (unit.floor !== floor) continue;
     const cage = layout.cages.find((c) => c.name === unit.cage)!;
-    addFacade(out, unit, unit.side === "front" ? 1 : -1, true);
+    const matter = matterOf(layout.cages, cage, floor);
+    addFacade(out, unit, unit.side === "front" ? 1 : -1, true, matter);
     // Une cage à une seule rangée de logements a aussi une façade arrière.
-    if (cage.footprint.depth === unit.depth) addFacade(out, unit, -1, false);
-    if (unit.gables.left) addGable(out, unit, -1);
-    if (unit.gables.right) addGable(out, unit, 1);
+    if (cage.footprint.depth === unit.depth) addFacade(out, unit, -1, false, matter);
+    if (unit.gables.left) addGable(out, unit, -1, matter);
+    if (unit.gables.right) addGable(out, unit, 1, matter);
   }
   for (const volume of layout.commons) {
     if (volume.floor !== floor) continue;
@@ -210,7 +268,26 @@ export function floorDetails(layout: BuildingLayout, floor: number): FloorDetail
       position: [volume.x, base + SLAB + WALL_HEIGHT / 2, volume.z],
       size: [volume.width - 0.02, WALL_HEIGHT, volume.depth - 0.02],
     };
-    (volume.kind === "corridor" ? out.corridors : out.residuals).push(box);
+    const cage = layout.cages.find((c) => c.name === volume.cage)!;
+    const skin = { unitId: null, matter: matterOf(layout.cages, cage, floor) };
+    const isCorridor = volume.kind === "corridor";
+    (isCorridor ? out.corridors : out.residuals).push(box);
+    const [x0, x1] = [volume.x - volume.width / 2, volume.x + volume.width / 2];
+    const ends = { left: false, right: false };
+    for (const [name, side] of [["left", -1], ["right", 1]] as const) {
+      const line = volume.x + (side * volume.width) / 2;
+      const atEdge = Math.abs(line - (cage.footprint.x + (side * cage.footprint.width) / 2)) < 0.02;
+      ends[name] = atEdge && layout.units.some((u) => u.floor === floor && u.cage === volume.cage && u.gables[name]);
+      if (!ends[name]) continue;
+      // Au bout du bâtiment, le couloir prend le jour par une porte-fenêtre.
+      const holes = isCorridor ? [{ at: volume.z, width: volume.depth - 0.5, bottom: 0.06, height: 2.15, leaves: 1 }] : [];
+      addWall(out, { axis: "z", line, out: side }, [volume.z - volume.depth / 2, volume.z + volume.depth / 2], floor, holes, skin);
+    }
+    for (const side of [-1, 1] as const) {
+      const line = volume.z + (side * volume.depth) / 2;
+      if (isCorridor || Math.abs(line - (cage.footprint.z + (side * cage.footprint.depth) / 2)) > 0.02) continue;
+      addWall(out, { axis: "x", line, out: side }, [x0 - (ends.left ? SKIN : 0), x1 + (ends.right ? SKIN : 0)], floor, [], skin);
+    }
   }
   return out;
 }
@@ -218,40 +295,42 @@ export function floorDetails(layout: BuildingLayout, floor: number): FloorDetail
 /** Coupe un niveau à la hauteur donnée au-dessus de son sol : on voit alors l'intérieur des logements. */
 export function cutFloor(details: FloorDetails, floor: number, height: number): FloorDetails {
   const base = floorBase(floor) + SLAB;
-  const cutAt = (top: number) => (boxes: Box[]) =>
-    boxes.flatMap(({ position: [x, y, z], size: [w, h, d] }): Box[] => {
+  const cutAt = (top: number) => <T extends Box>(boxes: T[]) =>
+    boxes.flatMap((box): T[] => {
+      const { position: [x, y, z], size: [w, h, d] } = box;
       const [low, high] = [y - h / 2, Math.min(y + h / 2, top)];
-      return high - low > 0.005 ? [{ position: [x, (low + high) / 2, z], size: [w, high - low, d] }] : [];
+      return high - low > 0.005 ? [{ ...box, position: [x, (low + high) / 2, z], size: [w, high - low, d] }] : [];
     });
   const cut = Object.fromEntries(Object.entries(details).map(([part, boxes]) => [part, cutAt(base + height)(boxes)])) as unknown as FloorDetails;
   // Les couloirs sont pleins dans la maquette : on n'en garde que le sol.
   return { ...cut, corridors: cutAt(base + 0.03)(details.corridors) };
 }
 
-/** Toiture-terrasse d'une cage : étanchéité, acrotères, édicule de l'escalier et sorties techniques. */
-export function roofBoxes({ footprint, core, levels }: Cage): { light: Box[]; surface: Box[]; dark: Box[] } {
+/** Toiture-terrasse d'une cage : gravillons, acrotères et leur couvertine, édicule de l'escalier et sorties techniques. */
+export function roofBoxes({ footprint, core, levels }: Cage): { parapets: Box[]; copings: Box[]; gravel: Box[]; shed: Box[]; equipment: Box[] } {
   const base = floorBase(levels);
-  const [width, depth] = [footprint.width + 2 * RELIEF, footprint.depth + 2 * RELIEF];
-  const parapet = 0.6;
-  const thickness = 0.3;
-  const edge = (x: number, z: number, w: number, d: number): Box => ({
-    position: [footprint.x + x, base + parapet / 2, footprint.z + z],
-    size: [w, parapet, d],
-  });
+  const [width, depth] = [footprint.width + 2 * SKIN, footprint.depth + 2 * SKIN];
+  const { parapet } = GEOMETRY;
+  const thickness = 0.24;
+  const edges = (w: number, h: number, y: number, over: number): Box[] => [
+    { position: [footprint.x, y, footprint.z + depth / 2 - thickness / 2], size: [width + over, h, w] },
+    { position: [footprint.x, y, footprint.z - depth / 2 + thickness / 2], size: [width + over, h, w] },
+    { position: [footprint.x - width / 2 + thickness / 2, y, footprint.z], size: [w, h, depth - 2 * thickness] },
+    { position: [footprint.x + width / 2 - thickness / 2, y, footprint.z], size: [w, h, depth - 2 * thickness] },
+  ];
+  const at = (x: number, y: number, z: number, size: Box["size"]): Box => ({ position: [footprint.x + x * width, base + y, footprint.z + z * depth], size });
   return {
-    surface: [{ position: [footprint.x, base + 0.08, footprint.z], size: [width - 0.1, 0.16, depth - 0.1] }],
-    light: [
-      edge(0, depth / 2 - thickness / 2, width, thickness),
-      edge(0, -depth / 2 + thickness / 2, width, thickness),
-      edge(-width / 2 + thickness / 2, 0, thickness, depth),
-      edge(width / 2 - thickness / 2, 0, thickness, depth),
-      { position: [core.x, base + 1, core.z + 0.4], size: [core.width - 0.8, 2, core.depth - 2.2] },
-    ],
-    dark: [
-      { position: [core.x, base + 2.05, core.z + 0.4], size: [core.width - 0.5, 0.12, core.depth - 1.9] },
-      { position: [footprint.x - width * 0.32, base + 0.5, footprint.z - depth * 0.18], size: [1.7, 0.7, 1.1] },
-      { position: [footprint.x - width * 0.22, base + 0.42, footprint.z - depth * 0.18], size: [0.9, 0.55, 0.9] },
-      { position: [footprint.x + width * 0.33, base + 0.5, footprint.z - depth * 0.12], size: [1.2, 0.7, 1.1] },
+    parapets: edges(thickness, parapet - 0.03, base + (parapet - 0.03) / 2, 0),
+    copings: edges(thickness + 0.07, 0.035, base + parapet - 0.015, 0.07),
+    gravel: [{ position: [footprint.x, base + 0.08, footprint.z], size: [width - 2 * thickness, 0.16, depth - 2 * thickness] }],
+    shed: [{ position: [core.x, base + 1, core.z + 0.4], size: [core.width - 0.8, 2, core.depth - 2.2] }],
+    equipment: [
+      { position: [core.x, base + 2.03, core.z + 0.4], size: [core.width - 0.66, 0.06, core.depth - 2.06] },
+      at(-0.32, 0.5, -0.18, [1.7, 0.7, 1.1]),
+      at(-0.22, 0.4, -0.18, [0.9, 0.5, 0.9]),
+      at(0.33, 0.5, -0.12, [1.2, 0.7, 1.1]),
+      at(0.24, 0.36, 0.2, [0.45, 0.4, 0.45]),
+      at(-0.12, 0.36, 0.24, [0.45, 0.4, 0.45]),
     ],
   };
 }

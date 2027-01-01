@@ -103,7 +103,7 @@ function Summary({ measured, info, picture, ...page }: SheetProps & { picture: s
         );
       })}
       <Note x={PAGE.margin} width={DRAWING.width} y={PAGE.height - PAGE.bottom - 5}>
-        {picture ? "Maquette indicative, générée à partir du programme. Une couleur par type de logement, sans rapport avec les façades futures." : "Schéma des niveaux, généré à partir du programme."}
+        {picture ? "Maquette indicative, générée à partir du programme. Façades, arbres et abords donnés à titre d'illustration." : "Schéma des niveaux, généré à partir du programme."}
       </Note>
     </Page>
   );

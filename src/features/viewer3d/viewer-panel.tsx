@@ -1,7 +1,7 @@
 "use client";
 
 import { clsx } from "clsx";
-import { BoxSelect, Building2, ChevronDown, ChevronRight, DoorOpen, Maximize2, Minimize2, Minus, PanelTop, Plus, Rotate3d, Sofa, Sun, TriangleAlert, X } from "lucide-react";
+import { BoxSelect, Building2, ChevronDown, ChevronRight, DoorOpen, Maximize2, Minimize2, Minus, Palette, PanelTop, Plus, Rotate3d, Sofa, Sun, TriangleAlert, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import { Component, useMemo, useState, type ReactNode, type RefObject } from "react";
 import { ProgramElevation } from "@/components/charts/program-elevation";
@@ -63,6 +63,9 @@ export interface ViewerPanelProps {
   /** Le gabarit permis par les consignes, superposé à la maquette. */
   showsEnvelope: boolean;
   onShowEnvelope: (shows: boolean) => void;
+  /** Chaque logement à la couleur de son type, plutôt que de vraies matières. */
+  colored: boolean;
+  onColor: (colored: boolean) => void;
   /** Ce qui mérite un regard : écarts, incohérences, plans à revoir. */
   points: number;
   /** Ouvre le détail, à droite. `null` quand il est déjà ouvert : il reprend les mêmes chiffres. */
@@ -124,6 +127,7 @@ export function ViewerPanel(props: ViewerPanelProps) {
             highlightedUnitIds={props.highlightedUnitIds}
             selectedUnitId={selectedUnitId}
             interiors={interiors}
+            colored={props.colored}
             shownSite={shownSite}
             sun={sun}
             envelope={envelope}
@@ -153,7 +157,7 @@ export function ViewerPanel(props: ViewerPanelProps) {
           <p className="hidden max-w-xl rounded-md bg-surface/70 px-2 py-1 text-xs text-ink-soft sm:block">
             {props.onEnterUnit && !selected && !envelope && "Cliquez sur un logement pour y entrer. "}
             {envelope && `${envelope.hasHeight ? "En vert, le gabarit permis par vos règles" : "En vert, la zone constructible : aucune règle de hauteur n'est renseignée"}. Ce n'est pas un droit à construire. `}
-            {shownSite ? "Maquette indicative : places, voies, arbres et voitures sont posés par l'application." : "Maquette indicative, générée à partir du programme."}
+            {shownSite ? "Maquette indicative : places, voies, arbres et voitures sont posés par l'application, façades données à titre d'illustration." : "Maquette indicative, façades données à titre d'illustration."}
             {closed > 0 && ` ${closed === 1 ? "Un logement redessiné reste fermé ici : ouvrez-le" : `${closed} logements redessinés restent fermés ici : ouvrez-les`} pour les vraies dimensions.`}
           </p>
           <div role="group" aria-label="Commandes de la maquette" className={clsx(floating, "pointer-events-auto ml-auto flex p-1")}>
@@ -221,6 +225,18 @@ export function ViewerPanel(props: ViewerPanelProps) {
                 </>
               )}
             </Menu>
+            <span className="mx-1 my-1.5 w-px bg-line" />
+            <button
+              type="button"
+              aria-pressed={props.colored}
+              aria-label="Couleurs par type"
+              title={props.colored ? "Revenir aux façades" : "Colorer chaque logement selon son type"}
+              onClick={() => props.onColor(!props.colored)}
+              className={clsx("flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold transition-colors max-sm:px-2.5", props.colored ? "bg-tint text-navy" : "text-ink-soft hover:bg-tint hover:text-navy")}
+            >
+              <Palette className="size-[18px]" aria-hidden />
+              <span className="max-sm:hidden">Par type</span>
+            </button>
             <span className="mx-1 my-1.5 w-px bg-line" />
             <ToolButton label="Dézoomer" icon={Minus} onClick={() => viewer.current?.zoom("out")} />
             <ToolButton label="Zoomer" icon={Plus} onClick={() => viewer.current?.zoom("in")} />

@@ -16,6 +16,13 @@ test("la présentation se déroule comme le guide l'annonce", async ({ page }) =
   const accept = () => log.getByRole("button", { name: "Accepter" }).click();
   const comparison = screen(page, "Scénarios");
 
+  // 2. La Résidence Horizon
+  const byType = page.getByRole("button", { name: "Couleurs par type" });
+  await byType.click();
+  await expect(byType).toHaveAttribute("aria-pressed", "true");
+  await byType.click();
+  await expect(byType).toHaveAttribute("aria-pressed", "false");
+
   // 3. La phrase
   await send(page, DEMO_REQUEST);
   await expect(log).toContainText("Toujours 40 logements");

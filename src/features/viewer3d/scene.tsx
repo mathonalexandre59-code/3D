@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import { GEOMETRY, cornersOnSite, type BuildingLayout } from "@/domain/building";
 import type { Envelope } from "@/domain/changes";
 import { mainStreet, siteEdges, type Site, type SiteMeasure } from "@/domain/site";
@@ -8,6 +9,7 @@ import { EnvelopeVolume } from "./envelope-volume";
 import { fitFrame } from "./geometry";
 import { ABOUT_WITH_NEIGHBOURS } from "./ground";
 import { SiteGround } from "./site-ground";
+import { Stage, type SunDirection } from "./stage";
 import { Surroundings } from "./surroundings";
 
 /** Le terrain à dessiner sous les bâtiments, et ses mesures. */
@@ -15,8 +17,6 @@ export interface ShownSite {
   site: Site;
   measure: SiteMeasure;
 }
-/** Vers le soleil (vecteur de longueur 1), ou la nuit. */
-export type SunDirection = [number, number, number] | "night";
 
 export type CameraView = "perspective" | "facade" | "top";
 
@@ -82,9 +82,6 @@ export function viewpointOf(
   return { target, position: [target[0] + direction[0] * distance, target[1] + direction[1] * distance, target[2] + direction[2] * distance] };
 }
 
-/** Sans heure choisie : une lumière d'atelier, douce et toujours du même côté. */
-const STUDIO: [number, number, number] = normalize([-0.55, 1.15, 0.9]);
-
 /** La lumière, le sol et les bâtiments : les mêmes à l'écran et dans un document. */
 export function Scene({ shownSite, sun, envelope, ...model }: BuildingModelProps & {
   shownSite: ShownSite | null;
@@ -94,35 +91,16 @@ export function Scene({ shownSite, sun, envelope, ...model }: BuildingModelProps
   hoveredUnitId: string | null;
   onHoverUnit: (unitId: string | null) => void;
 }) {
-  const { layout } = model;
-  const { width, depth, height } = layout.size;
-  const hasNeighbours = shownSite?.site.land != null;
-  const reach = Math.hypot(width, depth, height) / 2 + (hasNeighbours ? ABOUT_WITH_NEIGHBOURS : 14);
-  const isNight = sun === "night";
-  const light = sun === null || isNight ? STUDIO : sun;
-  const far = reach * 1.6;
+  const { layout, activeFloor, hiddenFloors, interiors } = model;
+  const around = shownSite?.site.land ? ABOUT_WITH_NEIGHBOURS : 14;
+  const watch = useMemo(() => [shownSite, activeFloor, hiddenFloors, interiors], [shownSite, activeFloor, hiddenFloors, interiors]);
   return (
-    <>
-      <hemisphereLight args={["#fbfdff", "#ccd6d6", isNight ? 1.1 : 1.75]} />
-      <directionalLight
-        position={[light[0] * far, light[1] * far, light[2] * far]}
-        color="#fff7ea"
-        intensity={isNight ? 0 : 2.15}
-        castShadow={!isNight}
-        shadow-mapSize={hasNeighbours ? [4096, 4096] : [2048, 2048]}
-        shadow-camera-left={-reach}
-        shadow-camera-right={reach}
-        shadow-camera-top={reach}
-        shadow-camera-bottom={-reach}
-        shadow-camera-far={reach * 4}
-        shadow-bias={-0.0004}
-        shadow-normalBias={0.06}
-      />
+    <Stage layout={layout} sun={sun} streetAngle={streetAngleOf(shownSite)} around={around} watch={watch}>
       <group position={[-layout.center.x, 0, -layout.center.z]}>
         {shownSite ? <SiteGround {...shownSite} layout={layout} /> : <Surroundings layout={layout} />}
         {envelope && <EnvelopeVolume envelope={envelope} />}
         <BuildingModel {...model} />
       </group>
-    </>
+    </Stage>
   );
 }

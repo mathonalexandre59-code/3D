@@ -1,8 +1,10 @@
+import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { layoutBuilding } from "@/domain/building";
 import { programFromBrief, HORIZON_BRIEF } from "@/domain/projects";
 import { buildProgram } from "@/domain/program";
-import { floorDetails, siteOf } from "@/features/viewer3d/geometry";
+import { floorDetails, siteOf, type Box } from "@/features/viewer3d/geometry";
+import { MATTER_IMAGES } from "@/features/viewer3d/matter/matters";
 import { randomSpec, seededRandom } from "./helpers";
 
 /** Le décor est inventé, donc il doit rester un décor : jamais sur le bâtiment, ni devant une entrée. */
@@ -41,5 +43,35 @@ describe("décor de la maquette", () => {
     const [layout] = layouts;
     expect(siteOf(layout)).toEqual(siteOf(layout));
     expect(floorDetails(layout, 1)).toEqual(floorDetails(layout, 1));
+  });
+});
+
+describe("façades de la maquette", () => {
+  const random = seededRandom(8);
+  const layouts = [layoutBuilding(programFromBrief(HORIZON_BRIEF)), ...Array.from({ length: 30 }, () => layoutBuilding(buildProgram(randomSpec(random))))];
+  const covers = (a: Box, b: Box) => a.position.every((at, i) => Math.abs(at - b.position[i]) < (a.size[i] + b.size[i]) / 2 - 0.001);
+
+  it("aucun mur ne passe devant une vitre", () => {
+    for (const layout of layouts) {
+      for (let floor = 0; floor < layout.floorCount; floor++) {
+        const { walls, glazing } = floorDetails(layout, floor);
+        expect(glazing.length).toBeGreaterThan(0);
+        for (const pane of glazing) expect(walls.find((wall) => covers(wall, pane))).toBeUndefined();
+      }
+    }
+  });
+
+  it("les murs, les fenêtres et les portes-fenêtres viennent des logements du programme", () => {
+    for (const layout of layouts) {
+      for (let floor = 0; floor < layout.floorCount; floor++) {
+        const ids = new Set(layout.units.filter((u) => u.floor === floor).map((u) => u.unitId));
+        const walled = new Set(floorDetails(layout, floor).walls.flatMap(({ unitId }) => unitId ?? []));
+        expect(walled).toEqual(ids);
+      }
+    }
+  });
+
+  it("chaque matière a ses images", () => {
+    for (const file of MATTER_IMAGES) expect(existsSync(`public/${file}`), file).toBe(true);
   });
 });

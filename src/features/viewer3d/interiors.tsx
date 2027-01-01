@@ -1,17 +1,17 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useRef } from "react";
-import { Color, Euler, Matrix4, Quaternion, Vector3, type BufferGeometry, type InstancedMesh, type Material } from "three";
-import type { FurnitureType, UnitInterior } from "@/domain/interior";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { Euler, Matrix4, Quaternion, Vector3, type BufferGeometry, type InstancedMesh, type Material } from "three";
+import { roomsOf, type FloorFinish, type FurnitureType, type UnitInterior } from "@/domain/interior";
 import { finishMaterial, furnitureGeometry } from "../interior/scene/furniture-geometry";
 import { boxesGeometry } from "../interior/scene/geometries";
 import { innerWalls, insideWalls } from "../interior/scene/structure";
-import { floorBase, SLAB } from "./geometry";
+import { SLAB, floorBase, type Box } from "./geometry";
+import { InstancedBoxes, ignorePointer } from "./instanced-boxes";
+import { useMatters } from "./stage";
 
 /** Hauteur à laquelle l'étage étudié est coupé pour montrer l'intérieur des logements. */
 export const INTERIOR_CUT = 1.35;
-
-const ignorePointer = () => null;
 
 /** Passe du plan d'un logement à sa place dans le bâtiment. */
 function placementOf({ shell }: UnitInterior): Matrix4 {
@@ -37,8 +37,28 @@ function Instances({ geometry, material, matrices, castShadow }: { geometry: Buf
   return <instancedMesh key={matrices.length} ref={ref} args={[geometry, material, matrices.length]} castShadow={castShadow} receiveShadow raycast={ignorePointer} />;
 }
 
-/** Les cloisons et les meubles de tous les logements d'un étage. */
-export function Interiors({ interiors, colorOf }: { interiors: readonly UnitInterior[]; colorOf: (unitId: string) => string }) {
+type Paint = readonly [number, number, number, number] | null;
+const FLOORS: readonly FloorFinish[] = ["oak", "walnut", "tile", "stone", "carpet"];
+
+/** Le sol de chaque pièce, les cloisons et les meubles de tous les logements d'un étage. */
+export function Interiors({ interiors, floorPaint }: {
+  interiors: readonly UnitInterior[];
+  /** La couleur posée sur le sol d'un logement, ou `null` pour ses vrais matériaux. */
+  floorPaint: (unitId: string) => Paint;
+}) {
+  const matters = useMatters();
+  const floors = useMemo(() => {
+    const boxes: (Box & { unitId: string; finish: FloorFinish })[] = [];
+    for (const { shell, plan } of interiors) {
+      for (const room of roomsOf(plan, shell)) {
+        for (const { x0, x1, y0, y1 } of room.cells) {
+          const at = shell.toBuilding({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 });
+          boxes.push({ unitId: shell.unitId, finish: room.floor, position: [at.x, floorBase(shell.floor) + SLAB + 0.01, at.z], size: [x1 - x0, 0.02, y1 - y0] });
+        }
+      }
+    }
+    return FLOORS.map((finish) => ({ finish, boxes: boxes.filter((b) => b.finish === finish) })).filter(({ boxes }) => boxes.length > 0);
+  }, [interiors]);
   // Un même meuble est dessiné en une fois pour tout l'étage.
   const furniture = useMemo(() => {
     const places = new Map<FurnitureType, Matrix4[]>();
@@ -56,32 +76,24 @@ export function Interiors({ interiors, colorOf }: { interiors: readonly UnitInte
       interiors.map((interior) => ({
         id: interior.shell.unitId,
         placement: placementOf(interior),
-        inner: boxesGeometry(innerWalls(interior.plan, INTERIOR_CUT).flatMap((w) => w.boxes)),
-        outer: boxesGeometry(insideWalls(interior.shell, 0.09, INTERIOR_CUT + 0.02)),
+        geometry: boxesGeometry([...innerWalls(interior.plan, INTERIOR_CUT).flatMap((w) => w.boxes), ...insideWalls(interior.shell, 0.09, INTERIOR_CUT + 0.002)]),
       })),
     [interiors],
   );
-  useLayoutEffect(
+  useEffect(
     () => () => {
-      for (const { inner, outer } of walls) {
-        inner.dispose();
-        outer.dispose();
-      }
+      for (const { geometry } of walls) geometry.dispose();
     },
     [walls],
   );
 
   return (
     <group>
-      {walls.map(({ id, placement, inner, outer }) => (
-        <group key={id} matrixAutoUpdate={false} matrix={placement}>
-          <mesh geometry={inner} castShadow receiveShadow raycast={ignorePointer}>
-            <meshStandardMaterial color="#fbfcfd" roughness={0.95} />
-          </mesh>
-          <mesh geometry={outer} castShadow receiveShadow raycast={ignorePointer}>
-            <meshStandardMaterial color={colorOf(id)} roughness={0.9} />
-          </mesh>
-        </group>
+      {floors.map(({ finish, boxes }) => (
+        <RoomFloors key={finish} finish={finish} boxes={boxes} floorPaint={floorPaint} />
+      ))}
+      {walls.map(({ id, placement, geometry }) => (
+        <mesh key={id} matrixAutoUpdate={false} matrix={placement} geometry={geometry} material={matters.get("partition")} castShadow receiveShadow raycast={ignorePointer} />
       ))}
       {furniture.flatMap(([type, matrices]) =>
         furnitureGeometry(type, "simple").map(([finish, geometry]) => (
@@ -92,5 +104,7 @@ export function Interiors({ interiors, colorOf }: { interiors: readonly UnitInte
   );
 }
 
-/** Le sol d'un logement meublé : la couleur de son type, très claire. */
-export const floorTint = (fill: string, amount = 0.72) => `#${new Color(fill).lerp(new Color("#ffffff"), amount).getHexString()}`;
+function RoomFloors({ finish, boxes, floorPaint }: { finish: FloorFinish; boxes: (Box & { unitId: string })[]; floorPaint: (unitId: string) => Paint }) {
+  const paint = useCallback((i: number) => floorPaint(boxes[i].unitId), [boxes, floorPaint]);
+  return <InstancedBoxes boxes={boxes} matter={finish} paint={paint} />;
+}

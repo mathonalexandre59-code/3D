@@ -4,7 +4,9 @@ import { Canvas, useThree } from "@react-three/fiber";
 import { useEffect, useEffectEvent } from "react";
 import type { PerspectiveCamera } from "three";
 import type { BuildingLayout } from "@/domain/building";
+import { imagesLoaded } from "../interior/scene/images";
 import { Scene, streetAngleOf, viewpointOf, type ShownSite } from "./scene";
+import { PHOTO } from "./stage";
 import { isSoftwareRendered } from "./use-webgl";
 
 const NO_FLOOR: ReadonlySet<number> = new Set();
@@ -40,8 +42,15 @@ function Shot({ layout, shownSite, onPicture }: PictureProps) {
     onPicture(canvas.toDataURL("image/jpeg", 0.9));
   });
   useEffect(() => {
-    const id = requestAnimationFrame(() => requestAnimationFrame(take));
-    return () => cancelAnimationFrame(id);
+    let isGone = false;
+    const nextImages = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    // Les matières sont demandées au premier dessin ; les ombres des feuillages se refont à leur arrivée.
+    void nextImages().then(imagesLoaded).then(nextImages).then(() => {
+      if (!isGone) take();
+    });
+    return () => {
+      isGone = true;
+    };
   }, []);
   return null;
 }
@@ -56,7 +65,7 @@ interface PictureProps {
 export default function Picture({ width, height, ...props }: PictureProps & { width: number; height: number }) {
   return (
     <div aria-hidden inert className="pointer-events-none fixed top-0 -left-[9999px]" style={{ width, height }}>
-      <Canvas flat shadows="percentage" frameloop="demand" dpr={isSoftwareRendered() ? 1 : 2} gl={{ preserveDrawingBuffer: true }} camera={{ fov: 32, near: 1, far: 2500 }}>
+      <Canvas shadows="percentage" frameloop="demand" dpr={isSoftwareRendered() ? 1 : 2} gl={{ ...PHOTO, preserveDrawingBuffer: true }} camera={{ fov: 32, near: 1, far: 2500 }}>
         <Scene
           layout={props.layout}
           shownSite={props.shownSite}
@@ -64,6 +73,7 @@ export default function Picture({ width, height, ...props }: PictureProps & { wi
           envelope={null}
           activeFloor={null}
           hiddenFloors={NO_FLOOR}
+          colored={false}
           highlightedUnitIds={null}
           selectedUnitId={null}
           interiors={null}

@@ -1,11 +1,14 @@
 "use client";
 
 import { useFrame } from "@react-three/fiber";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { Mesh } from "three";
 import type { BuildingLayout } from "@/domain/building";
 import type { Ground, Neighbour } from "./ground";
+import { ignorePointer } from "./instanced-boxes";
 import { useEdges, useSlabs } from "./regions";
+import { useMatters } from "./stage";
+import { occluder } from "./surroundings";
 
 /** Sans hauteur connue, un bâtiment voisin reste une simple empreinte au sol. */
 const FLAT = 0.25;
@@ -30,6 +33,7 @@ function hides({ center, radius, height }: Neighbour, project: readonly { x: num
 export function Neighbourhood({ plots, neighbours, layout }: Pick<Ground, "plots" | "neighbours"> & { layout: BuildingLayout }) {
   const slabs = useMemo(() => [{ regions: plots, bottom: -0.1, top: 0.05 }], [plots]);
   const ground = useSlabs(slabs);
+  const matters = useMatters();
   const meshes = useRef(new Map<number, Mesh>());
   const project = useMemo(() => layout.buildings.map((b) => ({ x: b.x, z: b.z, reach: b.width / 2 + 4 })), [layout.buildings]);
   const { x: cx, z: cz } = layout.center;
@@ -45,9 +49,7 @@ export function Neighbourhood({ plots, neighbours, layout }: Pick<Ground, "plots
   });
   return (
     <group>
-      <mesh geometry={ground} position={[0, -0.06, 0]} receiveShadow>
-        <meshStandardMaterial color="#f1f4f3" roughness={1} />
-      </mesh>
+      <mesh geometry={ground} material={matters.get("card")} position={[0, -0.06, 0]} receiveShadow raycast={ignorePointer} />
       {neighbours.map((neighbour, i) => (
         <NeighbourVolume
           key={i}
@@ -66,13 +68,25 @@ function NeighbourVolume({ neighbour: { region, height }, hold }: { neighbour: N
   const slabs = useMemo(() => [{ regions: [region], bottom: 0, top: height ?? FLAT }], [region, height]);
   const volume = useSlabs(slabs);
   const edges = useEdges(volume);
+  const matters = useMatters();
+  // Chacun a sa matière : il devient transparent sans que les autres changent.
+  const material = useMemo(() => matters.own(height === null ? "slab" : "card"), [matters, height]);
+  useEffect(() => () => material.dispose(), [material]);
   return (
     <group>
-      <mesh ref={hold} geometry={volume} castShadow={height !== null} receiveShadow>
-        <meshStandardMaterial color={height === null ? "#d3dae3" : "#fbfcfd"} roughness={1} transparent />
-      </mesh>
+      <mesh
+        ref={(mesh) => {
+          hold(mesh);
+          if (height !== null) occluder(mesh);
+        }}
+        geometry={volume}
+        material={material}
+        castShadow={height !== null}
+        receiveShadow
+        raycast={ignorePointer}
+      />
       <lineSegments geometry={edges}>
-        <lineBasicMaterial color="#a9b5c3" transparent opacity={0.55} />
+        <lineBasicMaterial color="#8f8a80" transparent opacity={0.4} />
       </lineSegments>
     </group>
   );

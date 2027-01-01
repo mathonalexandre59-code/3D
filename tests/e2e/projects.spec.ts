@@ -161,6 +161,13 @@ test("regarder un niveau ou changer de point de vue se demande en une phrase, sa
   await expect(log(page)).toContainText("Voici tout le bâtiment.");
   await send(page, "Vue de dessus");
   await expect(log(page)).toContainText("C'est fait. Ces vues sont aussi dans « Affichage »");
+  // Le bouton de la maquette ; la conversation propose aussi cette phrase.
+  const byType = page.getByRole("group", { name: "Commandes de la maquette" }).getByRole("button", { name: "Couleurs par type" });
+  await send(page, "Couleurs par type");
+  await expect(byType).toHaveAttribute("aria-pressed", "true");
+  await log(page).getByRole("button", { name: "Vue réaliste" }).click();
+  await expect(log(page)).toContainText("Les matières sont données à titre d'illustration.");
+  await expect(byType).toHaveAttribute("aria-pressed", "false");
   await send(page, "Exporte en PDF");
   await expect(page.getByRole("heading", { name: "Exporter pour un client" })).toBeVisible();
   await page.keyboard.press("Escape");

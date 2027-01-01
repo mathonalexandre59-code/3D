@@ -3,7 +3,7 @@
 Copilote de programmation immobilière : un assistant conversationnel, un programme de
 logements et une maquette 3D, synchronisés.
 
-**État : parcelle réelle** — on part d'une adresse, d'un terrain, d'un brief ou d'un programme, puis on modifie le programme en écrivant une phrase. La proposition s'affiche dans la
+**État : maquette réaliste** — on part d'une adresse, d'un terrain, d'un brief ou d'un programme, puis on modifie le programme en écrivant une phrase. La proposition s'affiche dans la
 maquette et dans les chiffres avant validation, puis on accepte ou on refuse. Un projet peut contenir
 plusieurs scénarios, proposés par l'assistant ou créés à la main, que l'on compare côte à côte avant de
 choisir le principal. Chacun a son historique. Les demandes courantes sont comprises sans IA. Des plans
@@ -26,6 +26,8 @@ social et taille des ménages, chacune avec sa source et sa date. L'application 
 Le bouton « Exporter » prépare un PDF A4 à l'échelle pour un client : maquette, surfaces, terrain et plans, ou un seul logement.
 L'IA d'OpenAI, facultative, traduit les demandes plus libres, pour le programme comme pour les logements. Le bouton
 « Tester l'IA » des Paramètres vérifie la connexion, la qualité et le coût.
+La maquette montre un bâtiment réaliste (matières, fenêtres, balcons, arbres, lumière), donné à titre d'illustration ; un clic colore
+chaque logement selon son type.
 Un projet se renomme, se télécharge en fichier de sauvegarde et se restaure.
 Plusieurs personnes travaillent sur un même projet : on invite par un lien, chacun voit qui est là et reçoit les changements des autres
 en quelques secondes. Deux modifications simultanées s'additionnent ou, si elles s'opposent, sont gardées toutes les deux.

@@ -13,7 +13,8 @@ import { BuildingModel } from "../viewer3d/building-model";
 import { SLAB, fitFrame, floorBase } from "../viewer3d/geometry";
 import { LabelLayer, LabelProjector, type Label } from "../viewer3d/labels";
 import { SiteGround } from "../viewer3d/site-ground";
-import { Ready, StudioLight, unit as unitVector } from "./scene";
+import { PHOTO, Stage } from "../viewer3d/stage";
+import { Ready, unit as unitVector } from "./scene";
 import { pixelRatio } from "../viewer3d/use-webgl";
 import { unitToVisit } from "./unit-to-visit";
 
@@ -155,6 +156,8 @@ export default function DescentScene({ program, scroll, step, still, rule, wide,
     [layout.floorCount],
   );
   const alone = useMemo(() => (step === 3 ? new Set([unit.unitId]) : null), [step, unit]);
+  const street = useMemo(() => mainStreet(siteEdges(program.site!)).angle, [program.site]);
+  const stepped = useMemo(() => [step], [step]);
   const floors = useRef<(Group | null)[]>([]);
   const lid = useRef<Group | null>(null);
   const opened = useRef<Group | null>(null);
@@ -180,29 +183,30 @@ export default function DescentScene({ program, scroll, step, still, rule, wide,
       });
   }, [layout, step, top]);
 
-  const model = { layout, activeFloor: null, selectedUnitId: null, hoveredUnitId: null, interiors: null, highlightedUnitIds: null, onSelectUnit: nothing, onHoverUnit: nothing };
+  const model = { layout, activeFloor: null, colored: false, selectedUnitId: null, hoveredUnitId: null, interiors: null, highlightedUnitIds: null, onSelectUnit: nothing, onHoverUnit: nothing };
   return (
     <>
-      <Canvas flat shadows="percentage" frameloop="demand" dpr={pixelRatio(1.75)} camera={{ fov: FOV, near: 1, far: 2500 }} style={{ pointerEvents: "none" }} aria-hidden>
-        <StudioLight layout={layout} watch={step} />
-        <group position={[-layout.center.x, 0, -layout.center.z]}>
-          <SiteGround site={program.site!} measure={measure} layout={layout} />
-          {only.map((hidden, floor) => (
-            <group
-              key={floor}
-              ref={(group) => {
-                floors.current[floor] = group;
-                if (floor === top) lid.current = group;
-              }}
-            >
-              <BuildingModel {...model} hiddenFloors={hidden} />
+      <Canvas gl={PHOTO} shadows="percentage" frameloop="demand" dpr={pixelRatio(1.75)} camera={{ fov: FOV, near: 1, far: 2500 }} style={{ pointerEvents: "none" }} aria-hidden>
+        <Stage layout={layout} streetAngle={street} watch={stepped} live>
+          <group position={[-layout.center.x, 0, -layout.center.z]}>
+            <SiteGround site={program.site!} measure={measure} layout={layout} />
+            {only.map((hidden, floor) => (
+              <group
+                key={floor}
+                ref={(group) => {
+                  floors.current[floor] = group;
+                  if (floor === top) lid.current = group;
+                }}
+              >
+                <BuildingModel {...model} hiddenFloors={hidden} />
+              </group>
+            ))}
+            {/* Sous le dernier étage, le même, coupé et meublé : il apparaît quand le toit se soulève. */}
+            <group ref={opened} visible={false}>
+              <BuildingModel {...model} hiddenFloors={only[top]} activeFloor={top} interiors={interiors} highlightedUnitIds={alone} />
             </group>
-          ))}
-          {/* Sous le dernier étage, le même, coupé et meublé : il apparaît quand le toit se soulève. */}
-          <group ref={opened} visible={false}>
-            <BuildingModel {...model} hiddenFloors={only[top]} activeFloor={top} interiors={interiors} highlightedUnitIds={alone} />
           </group>
-        </group>
+        </Stage>
         <Framing layout={layout} program={program} unit={unit} wide={wide} scrollRef={scroll} still={still} floorsRef={floors} lidRef={lid} openedRef={opened} ruleRef={rule} />
         <LabelProjector labels={labels} elements={elements} />
         <Ready onReady={onReady} />

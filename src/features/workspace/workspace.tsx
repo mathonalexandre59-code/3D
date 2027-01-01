@@ -170,6 +170,8 @@ export function Workspace({
   const [expanded, setExpanded] = useState(false);
   /** Le gabarit permis par les consignes, superposé à la maquette. */
   const [showsEnvelope, setShowsEnvelope] = useState(false);
+  /** La maquette à la couleur des types de logements, plutôt qu'en vraies matières. */
+  const [colored, setColored] = useState(false);
   useEffect(() => {
     if (!expanded) return;
     const onKeyDown = (event: KeyboardEvent) => event.key === "Escape" && setExpanded(false);
@@ -787,6 +789,10 @@ export function Workspace({
       return say(`Le niveau ${floorLabel(request.floor)} est masqué.`, ["Affiche tout le bâtiment"]);
     }
     if (!webgl) return say("La maquette 3D n'est pas disponible dans ce navigateur : il n'y a pas de point de vue à changer.");
+    if (request.kind === "colors") {
+      setColored(request.byType);
+      return say(request.byType ? "Chaque logement prend la couleur de son type : la légende est en haut de la maquette." : "Voici le bâtiment avec ses façades. Les matières sont données à titre d'illustration.", [request.byType ? "Vue réaliste" : "Couleurs par type"]);
+    }
     if (request.kind === "zoom") viewer.current?.zoom(request.direction);
     else viewer.current?.show(request.view);
     return say("C'est fait. Ces vues sont aussi dans « Affichage », en bas de la maquette.");
@@ -1078,6 +1084,8 @@ export function Workspace({
                 onEnterUnit={showsOther ? null : (id) => leaveStudio(id)}
                 showsEnvelope={showsEnvelope}
                 onShowEnvelope={setShowsEnvelope}
+                colored={colored}
+                onColor={setColored}
                 points={points}
                 onShowDetails={aside === null ? () => setShowsDetails(true) : null}
                 expanded={expanded}

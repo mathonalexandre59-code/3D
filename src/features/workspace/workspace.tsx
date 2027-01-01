@@ -25,7 +25,7 @@ import type { ProjectDocument } from "@/domain/documents";
 import type { MarketProfile } from "@/domain/market";
 import type { DesignSettings } from "@/domain/design";
 import { interiorOf, isSurveyed, roomsOf, type Interior, type Surveyed } from "@/domain/interior";
-import { computeMetrics, floorLabel, plural, type Typology } from "@/domain/program";
+import { computeMetrics, floorLabel, plural, type Program, type Typology } from "@/domain/program";
 import {
   MAX_SCENARIOS,
   actionTo,
@@ -42,6 +42,7 @@ import {
 import { reviewProgram } from "@/domain/review";
 import { communeOfParcel } from "@/domain/land";
 import { LAYOUT_LABELS, latitudeOf } from "@/domain/site";
+import { describeNews, groundOperations, isOwner, mergeGround, unitsTouched, whoSaved, type Ground, type Team } from "@/domain/team";
 import { AssistantPanel } from "../assistant/assistant-panel";
 import { useConversation } from "../assistant/use-conversation";
 import { RulesDialog } from "../design/rules-dialog";
@@ -60,13 +61,18 @@ import { SiteView, type StudyRequest } from "../site/site-view";
 import { useGround } from "../site/use-ground";
 import { SurveyView } from "../survey/survey-view";
 import { useSurvey } from "../survey/use-survey";
+import { LostDialog } from "../team/lost-dialog";
+import { TeamButton } from "../team/team-button";
+import { TeamDialog } from "../team/team-dialog";
+import { TeamChoice, TeamNews } from "../team/team-news";
+import { useTeam } from "../team/use-team";
 import { useWebgl } from "../viewer3d/use-webgl";
 import type { ViewerHandle } from "../viewer3d/viewer";
 import { ViewerPanel } from "../viewer3d/viewer-panel";
 import { DataPanel } from "./data-panel";
 import { ProposalBar, VersionBar } from "./preview-bar";
 import { PROPOSAL, usePreviews } from "./use-previews";
-import { useScenarios } from "./use-scenarios";
+import { useScenarios, type Arrival } from "./use-scenarios";
 import { useScreenAddress } from "./use-screen-address";
 import { WorkspaceHeader } from "./workspace-header";
 import { PLACES, placeOf, type Place } from "./workspace-nav";
@@ -77,6 +83,10 @@ const ExportDialog = dynamic(() => import("../export/export-dialog").then((m) =>
 /** Sur téléphone, un seul panneau à la fois. */
 type Tab = "assistant" | "model" | "data";
 const PLACE_ICONS: Record<Place, LucideIcon> = { site: Map, requirements: ListChecks, building: Box, comparison: Columns3, market: ChartColumn, plans: FileText };
+
+/** Messages affichés en même temps, au plus. */
+const MAX_NEWS = 2;
+const TRY_AGAIN = "Le programme vient d'être modifié par quelqu'un d'autre. Vérifiez vos changements, puis enregistrez à nouveau.";
 
 /** Ce que l'utilisateur a choisi de regarder. */
 type View = { type: "current" } | { type: "preview"; id: string } | { type: "version"; revision: ProgramRevision };
@@ -100,7 +110,7 @@ interface Leaving {
  * (`layoutBuilding`) en sont recalculés : les panneaux ne peuvent donc pas se contredire.
  */
 export function Workspace({
-  project,
+  project: initialProject,
   scenarios: initialScenarios,
   scenarioId,
   history: initialHistory,
@@ -110,6 +120,7 @@ export function Workspace({
   market: initialMarket,
   place: initialPlace,
   conversation: initialEntries,
+  team: initialTeam,
   aiEnabled,
   canSave,
 }: {
@@ -128,17 +139,16 @@ export function Workspace({
   /** L'écran à montrer en arrivant. */
   place: Place;
   conversation: Entry[];
+  /** Ceux qui participent au projet. `null` : pas de comptes, donc personne avec qui le partager. */
+  team: Team | null;
   aiEnabled: boolean;
   /** Faux en mode démonstration : les modifications restent à l'écran. */
   canSave: boolean;
 }) {
-  const state = useScenarios({
-    projectId: project.id,
-    initialScenarios,
-    initialScenarioId: scenarioId,
-    initialHistory,
-    canSave,
-  });
+  const { id: projectId } = initialProject;
+  // Renseigné plus bas : la réponse dépend de ce qui est en cours à l'écran.
+  const arrival = useRef<Arrival>({ mayShow: () => true, onShown: () => {} });
+  const state = useScenarios({ projectId, initialScenarios, initialScenarioId: scenarioId, initialHistory, canSave, arrival });
   const { scenarios, active, revision, history, load, commit } = state;
   const [tab, setTab] = useState<Tab>("model");
   const [view, setView] = useState<View>(CURRENT);
@@ -153,7 +163,7 @@ export function Workspace({
   }));
   /** Le détail du bâtiment s'ouvre à la demande : l'essentiel est écrit sur la maquette. */
   const [showsDetails, setShowsDetails] = useState(false);
-  const market = useMarket(project.id, initialMarket);
+  const market = useMarket(projectId, initialMarket);
   const [scenarioError, setScenarioError] = useState<string | null>(null);
 
   /** La maquette occupe tout l'écran, pour une projection. « Échap » rend les panneaux. */
@@ -167,7 +177,7 @@ export function Workspace({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [expanded]);
 
-  const documents = useDocuments({ projectId: project.id, initialDocuments, canSave });
+  const documents = useDocuments({ projectId, initialDocuments, canSave });
   const findDocument = (id: string | undefined) => documents.documents.find((d) => d.id === id) ?? null;
   const openDocument = overlay?.type === "document" ? findDocument(overlay.id) : null;
   const survey = useSurvey();
@@ -214,7 +224,7 @@ export function Workspace({
   const [studying, setStudying] = useState(false);
   /** L'adresse demandée dans la conversation, à chercher sur la carte. */
   const [landSearch, setLandSearch] = useState({ query: "", id: 0 });
-  const ground = useGround(revision.program);
+  const ground = useGround(revision.program, active.id);
   const commune = market.market?.commune ?? null;
   const latitude = commune && latitudeOf(commune.department.code);
 
@@ -276,7 +286,7 @@ export function Workspace({
     latestSteps.current = followSteps;
   });
   const conversation = useConversation({
-    projectId: project.id,
+    projectId,
     initialEntries,
     scenarios: state,
     aiEnabled,
@@ -315,6 +325,52 @@ export function Workspace({
     return "J'ouvre le document. Vérifiez l'aperçu, puis téléchargez le PDF : vous pourrez le joindre à votre message.";
   }
   const { pending, busy } = conversation;
+
+  // ───────────── Travailler à plusieurs ─────────────
+
+  const [news, setNews] = useState<{ id: number; text: string }[]>([]);
+  const announce = useCallback((text: string) => setNews((all) => [...all, { id: (all.at(-1)?.id ?? 0) + 1, text }].slice(-MAX_NEWS)), []);
+  const closeNews = useCallback((id: number) => setNews((all) => all.filter((n) => n.id !== id)), []);
+  const [showsTeam, setShowsTeam] = useState(false);
+  const placeName = interior ? `Logement ${interior.shell.label}` : PLACES.find((p) => p.id === place)!.label;
+  const { team, setTeam, present, identity, lost } = useTeam({
+    projectId,
+    initialTeam,
+    initialIdentity: initialProject,
+    place: scenarios.length > 1 && (place === "building" || place === "site" || place === "requirements") ? `${placeName}, ${active.name}` : placeName,
+    isDrafting: interior !== null || place === "site" || place === "requirements",
+    scenarios: state,
+    documents,
+    busy: busy || studying,
+    onNews: announce,
+  });
+  const project = { ...initialProject, ...identity };
+  /** Ce qu'une autre version ferait perdre : le travail à l'écran porte sur la même chose. `null` : rien. */
+  const clashWith = (theirs: Program | null): "interior" | "ground" | null => {
+    if (studio.dirty && studio.unitId && (!theirs || unitsTouched(revision.program, theirs, [studio.unitId]))) return "interior";
+    if (ground.dirty && (!theirs || mergeGround(revision.program, ground, theirs).clash)) return "ground";
+    return null;
+  };
+  useEffect(() => {
+    arrival.current = {
+      mayShow: (theirs) => clashWith(theirs) === null,
+      onShown: (before, after, history) => {
+        const text = describeNews(before, after, history, team);
+        if (text) announce(text);
+        if (after.id === before.id) conversation.renew(after.revision, whoSaved(after.revision.authorId, team));
+        else setView(CURRENT);
+      },
+    };
+  });
+  const theirs = state.waiting?.scenarios.find((s) => s.id === active.id)?.revision ?? null;
+  const clash = state.waiting && clashWith(theirs?.program ?? null);
+  // Le travail qui retenait leur version vient d'être enregistré ou abandonné : elle peut s'afficher.
+  useEffect(() => {
+    if (state.waiting && !clash && !busy) state.receive(state.waiting);
+  }, [state, clash, busy]);
+  const [choiceError, setChoiceError] = useState<string | null>(null);
+  const [confirmsUndo, setConfirmsUndo] = useState(false);
+
   /** Replié, l'assistant signale ce qui n'a pas encore été lu. */
   const [readCount, setReadCount] = useState(initialEntries.length);
   if (!folded && readCount !== conversation.entries.length) setReadCount(conversation.entries.length);
@@ -396,7 +452,7 @@ export function Workspace({
     const result = await commit(actionTo(target, revision), null);
     setView(CURRENT);
     if (result.status === "saved") conversation.note(message);
-    else if (result.status === "conflict") conversation.reportConflict(result.revision, []);
+    else if (result.status === "conflict") conversation.reportConflict(result.revision, result.shown);
     else warn(result.message);
   };
   const viewVersion = async (id: string) => {
@@ -446,16 +502,35 @@ export function Workspace({
   // ───────────── Terrain et consignes ─────────────
 
   const requestOf = (operations: Operation[]): ChangeRequest => ({ operations, preserveTotalUnits: false });
+  /** Ce que l'on écrit dans la conversation après un enregistrement, et à l'écran s'il suit celui d'un collègue. */
+  const noteSaved = ({ revision: { number, summary }, after }: { revision: ProgramRevision; after: ProgramRevision | null }, where = ""): string => {
+    const both = after && `${whoSaved(after.authorId, team)} la version ${after.number} pendant ce temps : les deux changements sont gardés.`;
+    if (both) announce(both);
+    return `${summary}. C'est enregistré (version ${number})${where} ; vous pouvez annuler à tout moment.${both ? ` ${both}` : ""}`;
+  };
   /** Enregistre des changements de terrain ou de consignes. Rend la nouvelle version, ou `null` en cas d'échec. */
   const commitGround = async (operations: Operation[], toAll: boolean): Promise<ProgramRevision | null> => {
     setGroundError(null);
     const request = requestOf(operations);
     const preview = applyChange(revision.program, request);
+    const mine: Ground = { site: revision.program.site, requirements: revision.program.requirements };
+    for (const o of operations) {
+      if (o.action === "set_site") mine.site = o.site;
+      if (o.action === "set_requirements") mine.requirements = o.requirements;
+    }
+    let isSaved = false;
+    const onTop = (theirs: Program) => {
+      const merged = mergeGround(revision.program, mine, theirs);
+      const rest = groundOperations(theirs, merged);
+      isSaved = rest.length === 0;
+      return merged.clash || isSaved ? null : { type: "change" as const, request: requestOf(rest) };
+    };
     const result = toAll
-      ? await state.commitAll(request, requestOf(operations.filter((o) => o.action === "set_requirements")))
-      : { left: [], ...(await commit({ type: "change", request }, null)) };
+      ? await state.commitAll(request, requestOf(operations.filter((o) => o.action === "set_requirements")), onTop)
+      : { left: [], ...(await commit({ type: "change", request }, null, onTop)) };
     if (result.status !== "saved") {
-      setGroundError(result.status === "error" ? result.message : "Le programme vient d'être modifié ailleurs. Vérifiez vos changements, puis enregistrez à nouveau.");
+      // Si les deux versions s'opposent, le choix est proposé à part. Si elles sont identiques, il n'y a plus rien à faire.
+      setGroundError(result.status === "error" ? result.message : result.shown && !isSaved ? TRY_AGAIN : null);
       return null;
     }
     ground.settle(result.revision.program);
@@ -465,7 +540,7 @@ export function Workspace({
     const left: string[] = result.left;
     conversation.note(
       [
-        `${result.revision.summary}. C'est enregistré (version ${result.revision.number})${toAll && left.length === 0 ? " dans tous les scénarios" : ""} ; vous pouvez annuler à tout moment.`,
+        noteSaved(result, toAll && left.length === 0 ? " dans tous les scénarios" : ""),
         ...(left.length > 0 ? [`Consignes non appliquées à : ${left.join(", ")}. Ouvrez ces scénarios pour les vérifier.`] : []),
         ...(preview.ok ? preview.notes : []),
         ...(linked ? [`Le projet est rattaché à la commune de ${parcel.name}, d'après la parcelle : l'écran « Marché » est renseigné.`] : []),
@@ -505,9 +580,10 @@ export function Workspace({
     return scenarios.every((s) => JSON.stringify(s.revision.program.requirements) === written);
   }, [scenarios, revision]);
   const unlockTotal = async () => {
-    const result = await commit({ type: "change", request: requestOf([{ action: "lock_total_units", totalUnits: null }]) }, null);
-    if (result.status === "saved") conversation.note(`${result.revision.summary}. C'est enregistré (version ${result.revision.number}).`);
-    else setGroundError(result.status === "error" ? result.message : "Le programme vient d'être modifié ailleurs. Réessayez.");
+    const action = { type: "change" as const, request: requestOf([{ action: "lock_total_units", totalUnits: null }]) };
+    const result = await commit(action, null, (theirs) => (theirs.lockedTotalUnits === revision.program.lockedTotalUnits ? action : null));
+    if (result.status === "saved") conversation.note(noteSaved(result));
+    else setGroundError(result.status === "error" ? result.message : TRY_AGAIN);
   };
 
   // ───────────── Intérieur d'un logement ─────────────
@@ -591,35 +667,62 @@ export function Workspace({
   const similarUnits = model
     ? currentLayout.units.filter((u) => u.unitId !== model.unitId && u.typology === model.typology && u.area === model.area)
     : [];
-  /** Enregistre l'aménagement : le clic sur « Enregistrer » vaut validation. */
-  const saveInterior = async (plan: Interior | null, toSimilar: boolean) => {
-    if (!shell || !model) return;
-    if (plan && studio.blocking.length > 0) return setStudioError(null);
-    setStudioError(null);
+  /** L'instruction qui enregistre le logement ouvert. */
+  const unitPlanOperation = (plan: Interior | null, toSimilar: boolean) => {
+    if (!shell || !model) return null;
     const unitIds = [shell.unitId, ...(toSimilar ? similarUnits.map((u) => u.unitId) : [])];
     const changed = plan !== null && (shell.typology !== model.typology || shell.envelope !== model.envelope);
     const type = changed ? { typology: shell.typology, envelope: shell.envelope } : {};
-    const request = { operations: [{ action: "set_unit_plan" as const, unitIds, plan, ...type }], preserveTotalUnits: false };
-    const result = await commit({ type: "change", request }, null);
+    return { action: "set_unit_plan" as const, unitIds, plan, ...type };
+  };
+  /** Enregistre l'aménagement : le clic sur « Enregistrer » vaut validation. */
+  const saveInterior = async (plan: Interior | null, toSimilar: boolean) => {
+    const operation = unitPlanOperation(plan, toSimilar);
+    if (!operation) return;
+    setStudioError(null);
+    if (plan && studio.blocking.length > 0) return;
+    const action = { type: "change" as const, request: requestOf([operation]) };
+    const result = await commit(action, null, (theirs) => (unitsTouched(revision.program, theirs, operation.unitIds) ? null : action));
     if (result.status === "saved") {
       if (plan) studio.settle();
       else studio.discard();
-      conversation.note(`${result.revision.summary}. C'est enregistré (version ${result.revision.number}) ; vous pouvez annuler à tout moment.`);
-    } else if (result.status === "conflict") {
-      setStudioError("Le programme vient d'être modifié ailleurs. Vérifiez votre aménagement, puis enregistrez à nouveau.");
-    } else setStudioError(result.message);
+      conversation.note(noteSaved(result));
+    } else if (result.status === "error") setStudioError(result.message);
+    // Retenue, leur version attend un choix, proposé à part.
+    else if (result.shown) setStudioError(TRY_AGAIN);
+  };
+
+  /** Deux versions d'un même travail : la mienne part dans un nouveau scénario, la leur garde sa place. */
+  const keepBoth = async () => {
+    const plan = studio.dirty ? unitPlanOperation(studio.settled, false) : null;
+    const [name] = nextScenarioNames(scenarios.map((s) => s.name), 1);
+    const id = crypto.randomUUID();
+    const result = await state.create({ drafts: [{ id, name, request: requestOf([...ground.operations, ...(plan ? [plan] : [])]) }], prompt: null }, id);
+    if (result.status === "error") return setChoiceError(result.message);
+    setChoiceError(null);
+    studio.discard();
+    ground.discard();
+    const text = `Votre travail est enregistré dans « ${name} ». « ${active.name} » garde l'autre version. Comparez-les dans « Scénarios ».`;
+    announce(text);
+    conversation.note(text);
+  };
+  const takeTheirs = () => {
+    setChoiceError(null);
+    if (clash === "interior") studio.discard();
+    else ground.discard();
   };
 
   const [editsRules, setEditsRules] = useState(false);
   /** Les règles se changent dans leur fenêtre : « Enregistrer les règles » vaut validation. */
   const saveRules = async (design: DesignSettings): Promise<string | null> => {
-    const request = { operations: [{ action: "set_design_rules" as const, design }], preserveTotalUnits: false };
-    const result = await commit({ type: "change", request }, null);
+    const action = { type: "change" as const, request: requestOf([{ action: "set_design_rules", design }]) };
+    const isSame = (theirs: Program) => JSON.stringify(theirs.design) === JSON.stringify(revision.program.design);
+    const result = await commit(action, null, (theirs) => (isSame(theirs) ? action : null));
     if (result.status === "saved") {
-      conversation.note(`${result.revision.summary}. C'est enregistré (version ${result.revision.number}) ; vous pouvez annuler à tout moment.`);
+      conversation.note(noteSaved(result));
       return null;
     }
-    return result.status === "conflict" ? "Le programme vient d'être modifié ailleurs. Fermez cette fenêtre, puis recommencez." : result.message;
+    return result.status === "conflict" ? "Quelqu'un d'autre vient de modifier ces règles. Fermez cette fenêtre, puis recommencez." : result.message;
   };
 
   const examplesFor = (unitId: string) => {
@@ -730,9 +833,10 @@ export function Workspace({
     showAddress,
   );
   const undo = undoTarget(history, revision);
-  const undoLast =
-    undo &&
-    (() => void goTo(undo, `Modification annulée : « ${revision.summary} ». Le programme est revenu à la version ${undo.number}.`));
+  /** L'auteur de la version affichée, si c'est quelqu'un d'autre : on ne défait pas son travail sans le savoir. */
+  const colleague = team && revision.authorId !== team.me ? (team.people.find((p) => p.id === revision.authorId)?.name ?? null) : null;
+  const undoNow = () => undo && goTo(undo, `Modification annulée : « ${revision.summary} ». Le programme est revenu à la version ${undo.number}.`);
+  const undoLast = undo && (() => (colleague ? setConfirmsUndo(true) : void undoNow()));
   const redo = redoTarget(history, revision);
   const changeText = changes && describeUnitChanges(changes);
   /** À droite, sur grand écran : un panneau ouvert, ou les outils d'un logement quand il est refermé. */
@@ -767,6 +871,7 @@ export function Workspace({
                 onClick: busy || !redo ? undefined : () => void goTo(redo, `Modification rétablie : « ${redo.summary} » (version ${redo.number}).`),
               }
         }
+        team={team && <TeamButton present={present} isOwner={isOwner(team)} onOpen={() => setShowsTeam(true)} />}
         onExport={() => setExporting({ unitId: interior?.unitId ?? null })}
         onLeave={() => {
           if (unsaved) setLeaving({ work: studio.dirty ? "interior" : survey.hasWork ? "survey" : "ground", next: () => router.push("/projets") });
@@ -1016,6 +1121,7 @@ export function Workspace({
                 currentId: revision.id,
                 viewedId: viewed?.id ?? null,
                 activeIds,
+                people: team && team.people.length > 1 ? team.people : [],
                 onView: (id) => void viewVersion(id),
               }}
               checks={{
@@ -1075,6 +1181,42 @@ export function Workspace({
           onClose={() => setExporting(null)}
         />
       )}
+
+      {/* Sous les barres d'outils, et à côté du choix du niveau : ces messages ne cachent aucun bouton. */}
+      <div className="pointer-events-none fixed inset-x-3 top-40 z-40 ml-auto flex max-w-sm flex-col gap-2 *:pointer-events-auto sm:right-24 lg:top-[7.25rem]">
+        {clash && (
+          <TeamChoice
+            work={clash === "interior" ? `le logement ${shell?.label}` : "le terrain ou la même consigne"}
+            who={theirs && whoSaved(theirs.authorId, team)}
+            theirs={theirs}
+            scenarioName={active.name}
+            busy={busy}
+            error={choiceError}
+            onKeepBoth={() => void keepBoth()}
+            onTakeTheirs={takeTheirs}
+          />
+        )}
+        <div role="status" className="space-y-2">
+          {!clash && news.map(({ id, text }) => <TeamNews key={id} id={id} text={text} onClose={closeNews} />)}
+        </div>
+      </div>
+      {team && showsTeam && <TeamDialog projectId={project.id} team={team} present={present} onChange={setTeam} onClose={() => setShowsTeam(false)} />}
+      {lost && <LostDialog />}
+      <ConfirmDialog
+        open={confirmsUndo}
+        onClose={() => setConfirmsUndo(false)}
+        title={`Annuler la modification de ${colleague} ?`}
+        cancelLabel="Ne rien changer"
+        confirmLabel="Annuler sa modification"
+        pendingLabel="Un instant…"
+        onConfirm={async () => {
+          await undoNow();
+          return {};
+        }}
+      >
+        « {revision.summary} » vient de {colleague}. Le programme reviendrait à la version {undo?.number}, pour tout le monde. Rien
+        n&apos;est effacé : la version {revision.number} reste dans l&apos;historique.
+      </ConfirmDialog>
 
       <RulesDialog open={editsRules} design={revision.program.design} onClose={() => setEditsRules(false)} onSave={saveRules} />
 

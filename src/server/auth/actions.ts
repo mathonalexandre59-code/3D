@@ -3,10 +3,12 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { personNameSchema } from "@/domain/team";
 import { storageMode } from "../config";
 import { filesToInstall } from "../installation";
 import { newDemoProject, projectRepository } from "../projects";
 import { createSupabaseClient } from "../supabase";
+import { enterInvitedProject, rememberInvitation } from "../team/invitation";
 import { comesFromResetLink, requireSession } from "./session";
 
 export interface AuthState {
@@ -15,6 +17,7 @@ export interface AuthState {
   /** Saisies à remettre dans le formulaire après un refus. */
   email?: string;
   organization?: string;
+  name?: string;
 }
 
 const emailSchema = z.string().trim().pipe(z.email("Cette adresse e-mail n'est pas valide."));
@@ -32,6 +35,8 @@ const registration = credentials.extend({
   password: newPasswordSchema,
   organization: z.string().trim().min(1, "Indiquez le nom de votre organisation.").max(120),
 });
+/** Une personne invitée rejoint un projet qui existe : son nom suffit. */
+const guestRegistration = credentials.extend({ password: newPasswordSchema, name: personNameSchema });
 
 const MESSAGES: Record<string, string> = {
   invalid_credentials: "E-mail ou mot de passe incorrect.",
@@ -74,41 +79,44 @@ export async function signIn(_: AuthState, form: FormData): Promise<AuthState> {
   const supabase = await createSupabaseClient();
   const { error } = await supabase.auth.signInWithPassword(input.data);
   if (error) return failure(error.code, email);
+  await enterInvitedProject(String(form.get("invitation") ?? ""));
   await seedDemoProject();
   redirect("/projets");
 }
 
+/** Avec le champ « invitation », le compte est celui d'un invité : il entre aussitôt dans le projet. */
 export async function signUp(_: AuthState, form: FormData): Promise<AuthState> {
   if (storageMode() !== "supabase") redirect("/projets");
-  const email = String(form.get("email") ?? "");
-  const organization = String(form.get("organization") ?? "");
-  const input = registration.safeParse({
-    email,
-    password: form.get("password"),
-    organization,
-  });
-  if (!input.success) return { email, organization, error: input.error.issues[0].message };
+  const read = (field: string) => String(form.get(field) ?? "");
+  const [email, organization, name, invitation] = ["email", "organization", "name", "invitation"].map(read);
+  const typed = { email, organization, name };
+  const input = invitation ? guestRegistration.safeParse({ email, password: form.get("password"), name }) : registration.safeParse({ email, password: form.get("password"), organization });
+  if (!input.success) return { ...typed, error: input.error.issues[0].message };
 
   const supabase = await createSupabaseClient();
   // C'est la base qui crée l'organisation à l'inscription : un compte ouvert trop tôt n'en aurait jamais.
   if ((await filesToInstall(supabase)).length > 0) {
-    return { email, organization, error: "La base de données n'est pas encore installée. Aucun compte n'a été créé." };
+    return { ...typed, error: "La base de données n'est pas encore installée. Aucun compte n'a été créé." };
   }
   const origin = (await headers()).get("origin");
   const { data, error } = await supabase.auth.signUp({
     email: input.data.email,
     password: input.data.password,
     options: {
-      data: { organization_name: input.data.organization },
+      data: "name" in input.data ? { name: input.data.name } : { organization_name: input.data.organization },
       emailRedirectTo: origin ? `${origin}/auth/callback` : undefined,
     },
   });
-  if (error) return { ...failure(error.code, email), organization };
+  if (error) return { ...typed, ...failure(error.code, email) };
   if (!data.session) {
+    if (invitation) await rememberInvitation(invitation, input.data.email);
     return {
-      notice: `Presque terminé : un e-mail vient d'être envoyé à ${input.data.email}. Ouvrez le lien qu'il contient, dans ce même navigateur, puis connectez-vous.`,
+      notice: invitation
+        ? `Presque terminé : un e-mail vient d'être envoyé à ${input.data.email}. Ouvrez le lien qu'il contient, dans ce même navigateur : le projet s'ouvrira. Rien reçu ? Regardez dans les courriers indésirables, ou connectez-vous si vous avez déjà un compte.`
+        : `Presque terminé : un e-mail vient d'être envoyé à ${input.data.email}. Ouvrez le lien qu'il contient, dans ce même navigateur, puis connectez-vous.`,
     };
   }
+  await enterInvitedProject(invitation);
   await seedDemoProject();
   redirect("/projets");
 }
@@ -149,10 +157,17 @@ export async function changePassword(_: AuthState, form: FormData): Promise<Auth
   return { notice: "Votre mot de passe est changé. Vos autres appareils devront se reconnecter." };
 }
 
+async function closeSession() {
+  if (storageMode() === "supabase") await (await createSupabaseClient()).auth.signOut({ scope: "local" });
+}
+
 export async function signOut() {
-  if (storageMode() === "supabase") {
-    const supabase = await createSupabaseClient();
-    await supabase.auth.signOut({ scope: "local" });
-  }
+  await closeSession();
   redirect("/connexion");
+}
+
+/** Une invitation ouverte avec le mauvais compte : se déconnecte, et revient sur la même page. */
+export async function changeAccount(token: string) {
+  await closeSession();
+  redirect(`/invitation/${encodeURIComponent(token)}`);
 }

@@ -41,6 +41,7 @@ const version = (number: number, parent: ProgramRevision | null, summary: string
   summary,
   prompt: null,
   createdAt: "2026-12-30T10:00:00.000Z",
+  authorId: null,
   program,
 });
 

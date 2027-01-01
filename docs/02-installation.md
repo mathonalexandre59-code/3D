@@ -86,6 +86,25 @@ professionnel avant d'inviter des clients : il se règle dans Supabase, **Authen
 navigateur. Pour le changer sans l'avoir oublié : page **Paramètres**, **Changer de mot de passe**. Vos autres appareils sont alors
 déconnectés.
 
+## Travailler à plusieurs sur un projet
+
+1. Ouvrez le projet, puis cliquez sur **Partager**, en haut à droite.
+2. Écrivez votre nom (la première fois seulement) et celui de la personne, puis cliquez sur **Créer son lien**.
+3. Cliquez sur **Copier** et envoyez-lui ce lien par e-mail ou par message. Il sert une seule fois, pendant 7 jours.
+4. Elle l'ouvre, choisit un mot de passe, et arrive dans le projet.
+
+Chacun voit qui est là et sur quel écran. Ce que l'un enregistre apparaît chez les autres en quelques secondes. Pour retirer quelqu'un :
+**Partager**, puis **Retirer**.
+
+**À régler avant d'inviter.** À l'inscription, Supabase envoie un e-mail de confirmation. Son service d'essai n'écrit qu'aux membres de
+votre équipe Supabase : vos invités ne recevraient rien. Deux solutions :
+
+- **La plus rapide, pour un essai entre vous** : dans Supabase, **Authentication**, puis **Sign In / Providers** : désactivez
+  **Confirm email**, puis enregistrez. Les comptes s'ouvrent alors sans vérifier l'adresse : réactivez ce réglage avant d'ouvrir
+  l'application à des clients.
+- **La bonne, pour durer** : un service d'envoi, à renseigner dans Supabase, **Authentication**, **Emails**, **SMTP Settings**. Il sert
+  aussi à « Mot de passe oublié ? ».
+
 ## Sauvegarder vos projets
 
 - **Un projet** : page **Projets**, bouton **…** sur sa carte, puis **Télécharger une sauvegarde**.

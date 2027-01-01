@@ -105,6 +105,8 @@ organizations ─┬─ memberships (owner · editor · viewer) ─── auth.u
                ├─ projects ─┬─ scenarios ─── program_revisions
                │            ├─ documents ─── fichiers (espace privé)
                │            ├─ conversations
+               │            ├─ project_members ── project_invitations
+               │            ├─ project_presence
                │            └─ project_opens
                └─ ai_usage
 ```
@@ -119,7 +121,31 @@ organizations ─┬─ memberships (owner · editor · viewer) ─── auth.u
 | `documents` | La fiche d'un plan importé : nom, format, taille. 30 au maximum par projet. |
 | `conversations` | Les 60 derniers messages, **propres à chaque utilisateur** : un collègue ne les voit pas. |
 | `project_opens` | Derniers projets ouverts, par utilisateur. |
+| `profiles` | Le nom que chacun s'est choisi, montré à ceux qui partagent un projet avec lui. |
+| `project_members` | Les personnes invitées sur un projet. Elles n'entrent pas dans l'organisation : ses autres projets leur restent fermés. |
+| `project_invitations` | Un lien d'invitation : valable une fois, 7 jours. La base n'en garde que l'empreinte, jamais le lien. |
+| `project_presence` | Qui regarde quel écran en ce moment. Rien n'est gardé : une seule ligne par personne et par projet. |
 | `ai_usage` | Un appel à l'IA : jetons et coût. Ni modifiable ni supprimable. |
+
+### Travailler à plusieurs
+
+Le propriétaire d'un projet crée un lien d'invitation et l'envoie lui-même. L'invité voit, modifie et exporte ce projet, sans
+pouvoir le supprimer ni inviter. Dix invités au maximum. Ses demandes à l'IA comptent dans le budget du propriétaire.
+
+- **Se voir** : un projet partagé demande au serveur, toutes les 5 secondes à plusieurs et toutes les 15 secondes seul, qui est là et si
+  quelque chose a changé (`/api/projets/[id]/suivi`). Un onglet caché ou un projet non partagé ne demande rien. Les programmes ne sont
+  renvoyés que s'ils ont changé. Pas de connexion permanente : elle demanderait de donner au navigateur un accès direct à la base.
+- **Ne rien écraser** : on enregistre toujours à partir d'une version précise. Si un collègue a enregistré entre-temps :
+
+| Les deux changements | Ce qui se passe |
+|---|---|
+| Deux logements différents, le terrain et une consigne, deux consignes différentes | Les deux sont gardés, l'un à la suite de l'autre |
+| Une demande à l'assistant, pas encore acceptée | Elle est recalculée sur la nouvelle version, et l'utilisateur décide à nouveau |
+| Le même logement, le même terrain, la même consigne | Rien n'est choisi à sa place : « Garder les deux » range son travail dans un nouveau scénario, « Abandonner la mienne » prend l'autre version |
+| Annuler la modification d'un collègue | Une confirmation nomme son auteur |
+
+Les règles de réunion sont dans `src/domain/team/merge.ts`. Limite connue : sur l'écran « Marché », la commune choisie par un collègue
+n'apparaît qu'en rouvrant le projet.
 
 ### Annuler, rétablir, revenir
 
@@ -396,7 +422,7 @@ chaque dimension vient de l'échelle et des tracés donnés.
    Un bouton « Actuel / Proposition » permet de comparer. Rien n'est encore enregistré.
 6. **L'utilisateur accepte, modifie ou refuse.** S'il accepte, le serveur refait le calcul à partir
    de la version enregistrée, puis ajoute une version. Si un collègue a modifié le programme entre-temps,
-   rien n'est écrasé : l'utilisateur est prévenu.
+   rien n'est écrasé : la demande est recalculée sur sa version, et l'utilisateur décide à nouveau.
 
 **À l'intérieur d'un logement**, l'IA ne dessine rien. Elle traduit « Rends le salon plus chaleureux » en
 phrases simples (« Peins le séjour en terre cuite »), que les règles gratuites exécutent sur le brouillon ouvert
@@ -439,9 +465,10 @@ dépendent surtout de vos retours et de l'ouverture des comptes.
 | **13. L'essentiel d'abord** ✅ | Trois étapes et un « Dossier », détail sur demande, scénarios en cartes, création allégée | Tout ce qui était affiché reste accessible en un clic ou deux, et les essais automatiques le vérifient |
 | **14. Document pour un client** ✅ | PDF A4 à l'échelle : maquette, terrain, niveaux et logements, aperçu, envoi depuis un téléphone | Le PDF téléchargé contient les chiffres du projet, au bon format, sans aucun montant |
 | **15. Audit du produit** ✅ | Cahier des charges rejoué point par point, phrases jamais essayées, mot de passe oublié, renommer, sauvegarder et restaurer | Chaque défaut trouvé est corrigé et a son essai automatique |
+| **16. Travail à plusieurs** ✅ | Invitation par un lien, présence, mises à jour en direct, auteurs dans l'historique, modifications simultanées | Trois personnes, dans trois navigateurs, modifient le même projet sans rien perdre |
 
 Avant un pilote, il manque : un service d'envoi d'e-mails professionnel (sans lui, un client ne peut ni confirmer son compte, ni
-retrouver son mot de passe), l'invitation de collègues, les sauvegardes automatiques de la base (offre Pro de Supabase), une copie des
+retrouver son mot de passe), les sauvegardes automatiques de la base (offre Pro de Supabase), une copie des
 plans importés, et une politique de confidentialité (RGPD).
 
 ## 7. Services payants
@@ -485,7 +512,8 @@ organisation, donc un nouveau budget : avant d'ouvrir les inscriptions, le plafo
 |---|---|---|
 | Tableau de bord, création de projet, comptes, isolation entre clients ; renommer, sauvegarder, restaurer | | Lecture automatique du dessin d'un plan, formats DXF, DWG et IFC |
 | Calculs, répartition par niveau, contrôles, maquette 3D | | Données du quartier, programmes concurrents, demande de logement social |
-| Conversation : demandes courantes et questions, sans IA. Elle est conservée | Demandes libres avec OpenAI : connexion réelle vérifiée, quatre phrases essayées seulement ; les demandes sur le terrain n'ont été essayées qu'avec un faux serveur | Invitations |
+| Conversation : demandes courantes et questions, sans IA. Elle est conservée | Demandes libres avec OpenAI : connexion réelle vérifiée, quatre phrases essayées seulement ; les demandes sur le terrain n'ont été essayées qu'avec un faux serveur | |
+| À plusieurs sur un projet : inviter par un lien, se voir, recevoir les changements, modifier en même temps, retirer quelqu'un | Confort avec de vrais collègues : essayé avec trois navigateurs automatiques. L'invité reçoit un e-mail de confirmation : voir la ligne suivante | Accès en lecture seule (prévu dans la base, pas à l'écran), invitation envoyée par l'application, commentaires |
 | Mot de passe oublié ou à changer | Arrivée de l'e-mail chez un client : il faut un service d'envoi professionnel. Essayé avec une boîte aux lettres factice | |
 | Prix, budget et parties communes donnés par l'utilisateur, montant estimatif | | |
 | Démonstration remise à zéro en un clic, maquette en grand pour une projection | | |

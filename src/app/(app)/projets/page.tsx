@@ -4,10 +4,17 @@ import { plural } from "@/domain/program";
 import { ProjectGrid } from "@/features/dashboard/project-grid";
 import { requireSession } from "@/server/auth/session";
 import { projectRepository } from "@/server/projects";
+import { teamStore } from "@/server/team";
 
 export default async function DashboardPage() {
   const { mode } = await requireSession();
-  const projects = await (await projectRepository()).list();
+  const [projects, shared] = await Promise.all([
+    projectRepository().then((repository) => repository.list()),
+    // Sans cette information, la liste reste juste : elle dit seulement moins de choses.
+    teamStore()
+      .then((store) => store?.shared() ?? [])
+      .catch((e) => (console.error("[équipe] projets partagés illisibles :", e), [])),
+  ]);
 
   return (
     <>
@@ -35,7 +42,7 @@ export default async function DashboardPage() {
           <p className="mx-auto mt-2 max-w-md text-sm text-ink-soft">Un nom, une ville et quelques logements suffisent : la maquette est générée aussitôt.</p>
         </div>
       ) : (
-        <ProjectGrid projects={projects} canManage={mode !== "demo"} />
+        <ProjectGrid projects={projects} shared={shared} canManage={mode !== "demo"} />
       )}
     </>
   );

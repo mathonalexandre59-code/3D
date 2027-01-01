@@ -14,6 +14,7 @@ export function WorkspaceHeader({
   nav,
   undo,
   redo,
+  team,
   onExport,
   onLeave,
   onOpenScenario,
@@ -31,6 +32,8 @@ export function WorkspaceHeader({
    */
   undo: HistoryAction;
   redo: HistoryAction;
+  /** Qui d'autre est là. `null` : le projet ne peut pas être partagé. */
+  team: ReactNode;
   /** Prépare le document à remettre à un client. */
   onExport: () => void;
   /** Appelé avant de quitter le projet. `false` retient l'utilisateur. */
@@ -41,7 +44,7 @@ export function WorkspaceHeader({
 }) {
   return (
     <header className="flex shrink-0 flex-wrap items-center border-b border-line bg-surface lg:h-14 lg:flex-nowrap">
-      <div className="flex h-14 min-w-0 flex-1 items-center gap-2 pl-2 sm:pl-3">
+      <div className="flex h-14 min-w-0 flex-1 items-center gap-1 pl-1 sm:gap-2 sm:pl-3">
         <Link
           href="/projets"
           aria-label="Retour aux projets"
@@ -49,7 +52,7 @@ export function WorkspaceHeader({
           onNavigate={(event) => {
             if (!onLeave()) event.preventDefault();
           }}
-          className="grid size-9 shrink-0 place-items-center rounded-lg text-ink-soft transition-colors hover:bg-canvas"
+          className="grid h-9 w-8 shrink-0 place-items-center rounded-lg text-ink-soft transition-colors hover:bg-canvas sm:w-9"
         >
           <ArrowLeft className="size-5" aria-hidden />
         </Link>
@@ -64,6 +67,7 @@ export function WorkspaceHeader({
       </div>
       <WorkspaceNav {...nav} />
       <div className="flex shrink-0 items-center justify-end gap-0.5 pr-2 sm:pr-3 lg:pl-4 xl:flex-1">
+        {team}
         <HistoryButton {...undo}>
           <Undo2 className="size-[18px]" aria-hidden />
         </HistoryButton>
@@ -99,7 +103,7 @@ function HistoryButton({ label, hint, onClick, children }: HistoryAction & { chi
       title={hint}
       disabled={!onClick}
       onClick={onClick}
-      className="grid size-9 place-items-center rounded-lg text-navy transition-colors not-disabled:hover:bg-tint disabled:text-line-strong"
+      className="grid h-9 w-8 place-items-center rounded-lg text-navy transition-colors not-disabled:hover:bg-tint disabled:text-line-strong sm:w-9"
     >
       {children}
     </button>

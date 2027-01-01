@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { changedRows, comparisonRowSchema } from "../changes";
+import { applyChange, changedRows, comparisonRowSchema, describeChange } from "../changes";
 import type { Program } from "../program";
 import { programActionSchema } from "../projects";
 import { checkCoherence } from "../review";
@@ -46,4 +46,17 @@ export function buildProposal(
     notes,
     warnings: warningsOf(after).filter((w) => !known.has(w)),
   };
+}
+
+/**
+ * La même demande, recalculée sur une autre version du programme : un collègue a enregistré la sienne
+ * pendant que celle-ci attendait une décision. Le message dit pourquoi elle ne s'applique plus.
+ */
+export function renewProposal(proposal: Proposal, program: Program): { ok: true; proposal: Proposal } | { ok: false; message: string } {
+  const { action } = proposal;
+  if (action.type === "main") return { ok: true, proposal };
+  if (action.type !== "change") return { ok: false, message: "Elle revenait à une version qui n'est plus la précédente." };
+  const result = applyChange(program, action.request);
+  if (!result.ok) return { ok: false, message: result.message };
+  return { ok: true, proposal: buildProposal(action, describeChange(program, result.program), program, result.program, result.notes) };
 }

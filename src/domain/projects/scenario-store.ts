@@ -99,6 +99,7 @@ export class MemoryScenarioStore implements ScenarioStore {
       number: Math.max(...record.revisions.map((r) => r.number)) + 1,
       parentId: baseRevisionId,
       createdAt: new Date().toISOString(),
+      authorId: null,
       ...content,
     };
     this.replace({ ...record, currentId: revision.id, revisions: [...record.revisions, revision] });
@@ -157,6 +158,6 @@ export function newScenarioRecord(
     name,
     isMain,
     currentId: revisionId,
-    revisions: [{ id: revisionId, number: 1, parentId: null, createdAt: now, ...content }],
+    revisions: [{ id: revisionId, number: 1, parentId: null, createdAt: now, authorId: null, ...content }],
   };
 }

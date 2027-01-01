@@ -1,5 +1,6 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef, useState, type RefObject } from "react";
 import { applyChange, type ChangeRequest } from "@/domain/changes";
+import type { Program } from "@/domain/program";
 import {
   MemoryScenarioStore,
   mainScenarioOf,
@@ -29,6 +30,24 @@ const OFFLINE: Failure = {
 
 /** Restaurer une sauvegarde se fait depuis « Paramètres », jamais dans un projet ouvert. */
 type OpenProjectService = Omit<ScenarioService, "restore">;
+
+/** Ce que quelqu'un d'autre a enregistré : tous les scénarios, et l'historique de celui qui s'affiche. */
+export interface Update {
+  scenarios: Scenario[];
+  history: RevisionInfo[];
+}
+/** Ce que l'écran répond quand une version arrive sans qu'il l'ait demandée. */
+export interface Arrival {
+  /** Faux si elle ferait perdre un travail pas encore enregistré. `null` : le scénario affiché a disparu. */
+  mayShow: (program: Program | null) => boolean;
+  onShown: (before: Scenario, after: Scenario, history: RevisionInfo[]) => void;
+}
+/**
+ * Refait une action sur la version qu'un collègue vient d'enregistrer, si les deux changements
+ * s'additionnent. `null` : ils portent sur la même chose, c'est à l'utilisateur de choisir.
+ */
+type OnTop = (theirs: Program) => ProgramAction | null;
+const MAX_ATTEMPTS = 4;
 
 /** Les opérations, exécutées par le serveur. */
 const remoteService = (projectId: string): OpenProjectService => ({
@@ -60,6 +79,7 @@ export function useScenarios({
   initialScenarioId,
   initialHistory,
   canSave,
+  arrival,
 }: {
   projectId: string;
   initialScenarios: Scenario[];
@@ -67,6 +87,7 @@ export function useScenarios({
   initialHistory: RevisionInfo[];
   /** Faux en mode démonstration : rien n'est enregistré. */
   canSave: boolean;
+  arrival: RefObject<Arrival>;
 }) {
   const [service] = useState(() => (canSave ? remoteService(projectId) : screenService(projectId, initialScenarios)));
   const [{ scenarios, activeId, history }, setState] = useState({
@@ -74,6 +95,8 @@ export function useScenarios({
     activeId: initialScenarioId,
     history: initialHistory,
   });
+  /** Une version de quelqu'un d'autre, retenue pour ne pas effacer un travail en cours. */
+  const [waiting, setWaiting] = useState<Update | null>(null);
   const [committing, setCommitting] = useState(false);
   const active = scenarios.find((s) => s.id === activeId) ?? mainScenarioOf(scenarios);
   const { revision } = active;
@@ -103,26 +126,61 @@ export function useScenarios({
     }
   };
 
+  const display = (next: Update & { activeId: string }) => {
+    known.current.set(revision.id, revision);
+    setWaiting(null);
+    setState(next);
+  };
+  /**
+   * Affiche ce que quelqu'un d'autre a enregistré, sauf si un travail en cours serait perdu : la
+   * version attend alors que l'utilisateur choisisse. Renvoie vrai si elle est affichée.
+   */
+  const receive = (update: Update): boolean => {
+    const same = update.scenarios.find((s) => s.id === active.id);
+    const next = same ?? mainScenarioOf(update.scenarios);
+    const isNews = next.id !== active.id || next.revision.id !== revision.id;
+    if (isNews && !arrival.current.mayShow(same ? same.revision.program : null)) {
+      setWaiting(update);
+      // Le reste de la liste, lui, peut suivre.
+      if (same) setState((now) => ({ ...now, scenarios: update.scenarios.map((s) => (s.id === active.id ? { ...s, revision } : s)) }));
+      return false;
+    }
+    display({ ...update, activeId: next.id });
+    if (isNews) arrival.current.onShown(active, next, update.history);
+    return true;
+  };
+  const withRevision = (revision: ProgramRevision) => scenarios.map((s) => (s.id === active.id ? { ...s, revision } : s));
+
   /** Relit un scénario tel qu'il est enregistré, et l'affiche. */
   const show = async (id: string, list: Scenario[] = scenarios) => {
     const result = await service.open(id);
     if (result.status === "opened") {
-      const { scenario } = result;
-      setState({
-        scenarios: list.map((s) => (s.id === scenario.id ? scenario : s)),
-        activeId: scenario.id,
-        history: result.history,
-      });
+      const { scenario, history } = result;
+      const update = { scenarios: list.map((s) => (s.id === scenario.id ? scenario : s)), history };
+      if (id === active.id) receive(update);
+      else display({ ...update, activeId: id });
     }
     return result;
   };
   /** Remplace la liste. Si le scénario affiché a disparu ou changé, il est relu. */
   const replaceAll = async (list: Scenario[], wantedId = active.id) => {
     const target = list.find((s) => s.id === wantedId) ?? mainScenarioOf(list);
-    if (target.id === active.id && target.revision.id === revision.id) {
-      setState({ scenarios: list, activeId: target.id, history });
-    } else {
-      await show(target.id, list);
+    if (target.id === active.id && target.revision.id === revision.id) display({ scenarios: list, activeId: target.id, history });
+    else await show(target.id, list);
+  };
+  /** Enregistre dans le scénario affiché, au besoin à la suite d'un collègue. `after` : la version de celui-ci. */
+  const save = async (action: ProgramAction, prompt: string | null, onTop?: OnTop) => {
+    let base = revision;
+    let next: ProgramAction = action;
+    for (let attempt = 1; ; attempt++) {
+      const result = await service.commit({ scenarioId: active.id, baseRevisionId: base.id, action: next, prompt });
+      if (result.status === "saved") return { ...result, after: base === revision ? null : base };
+      if (result.status === "error") return result;
+      const again = attempt < MAX_ATTEMPTS ? onTop?.(result.revision.program) : null;
+      // `shown` : sa version est à l'écran. Sinon elle attend, et un choix est proposé.
+      if (!again) return { ...result, shown: receive({ scenarios: withRevision(result.revision), history: result.history }) };
+      base = result.revision;
+      next = again;
     }
   };
   const update = (operation: () => ReturnType<ScenarioService["rename"]>, wantedId?: string) =>
@@ -139,18 +197,14 @@ export function useScenarios({
     history,
     load,
     committing,
+    waiting,
+    receive,
     open: (id: string) => run(() => show(id)),
-    commit: (action: ProgramAction, prompt: string | null) =>
+    /** Si quelqu'un a enregistré entre-temps, `onTop` dit comment s'y ajouter. Sans lui, rien n'est enregistré. */
+    commit: (action: ProgramAction, prompt: string | null, onTop?: OnTop) =>
       run(async () => {
-        const result = await service.commit({ scenarioId: active.id, baseRevisionId: revision.id, action, prompt });
-        if (result.status !== "error") {
-          known.current.set(revision.id, revision);
-          setState({
-            scenarios: scenarios.map((s) => (s.id === active.id ? { ...s, revision: result.revision } : s)),
-            activeId: active.id,
-            history: result.history,
-          });
-        }
+        const result = await save(action, prompt, onTop);
+        if (result.status === "saved") display({ scenarios: withRevision(result.revision), activeId: active.id, history: result.history });
         return result;
       }),
     /**
@@ -158,11 +212,11 @@ export function useScenarios({
      * historique. S'il est refusé pour le premier, les autres ne sont pas touchés. `left` : ceux qui
      * n'ont pas pu suivre.
      */
-    commitAll: (request: ChangeRequest, shared: ChangeRequest) =>
+    commitAll: (request: ChangeRequest, shared: ChangeRequest, onTop?: OnTop) =>
       run(async () => {
-        const result = await service.commit({ scenarioId: active.id, baseRevisionId: revision.id, action: { type: "change", request }, prompt: null });
+        const result = await save({ type: "change", request }, null, onTop);
         if (result.status !== "saved") return { ...result, left: [] as string[] };
-        const list = scenarios.map((s) => (s.id === active.id ? { ...s, revision: result.revision } : s));
+        const list = withRevision(result.revision);
         const left: string[] = [];
         for (const [i, other] of list.entries()) {
           const check = other.id === active.id ? null : applyChange(other.revision.program, shared);
@@ -173,8 +227,7 @@ export function useScenarios({
           if (own.status !== "error") list[i] = { ...other, revision: own.revision };
           if (own.status !== "saved") left.push(other.name);
         }
-        known.current.set(revision.id, revision);
-        setState({ scenarios: list, activeId: active.id, history: result.history });
+        display({ scenarios: list, activeId: active.id, history: result.history });
         return { ...result, left };
       }),
     /** Crée des scénarios à partir de la version affichée, puis affiche `openId` s'il est donné. */

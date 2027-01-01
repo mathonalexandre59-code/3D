@@ -1,6 +1,7 @@
 import { clsx } from "clsx";
 import { formatDateTime } from "@/components/format-date";
 import type { RevisionInfo } from "@/domain/projects";
+import type { Person } from "@/domain/team";
 
 /** Toutes les versions du programme. En choisir une la montre, sans rien changer. */
 export function HistoryList({
@@ -8,6 +9,7 @@ export function HistoryList({
   currentId,
   viewedId,
   activeIds,
+  people,
   onView,
 }: {
   history: readonly RevisionInfo[];
@@ -15,6 +17,8 @@ export function HistoryList({
   /** La version affichée dans la maquette, si ce n'est pas l'actuelle. */
   viewedId: string | null;
   activeIds: ReadonlySet<string>;
+  /** Les auteurs possibles. Vide si l'utilisateur est seul : inutile de lui dire que c'était lui. */
+  people: readonly Person[];
   onView: (revisionId: string) => void;
 }) {
   return (
@@ -27,6 +31,7 @@ export function HistoryList({
           const isCurrent = revision.id === currentId;
           const isViewed = revision.id === (viewedId ?? currentId);
           const isUndone = !activeIds.has(revision.id);
+          const author = people.find((p) => p.id === revision.authorId)?.name;
           return (
             <li key={revision.id}>
               <button
@@ -47,7 +52,7 @@ export function HistoryList({
                 {revision.prompt && (
                   <span className="mt-1 line-clamp-2 block text-xs text-ink-muted">«&nbsp;{revision.prompt}&nbsp;»</span>
                 )}
-                <span className="mt-1 block text-xs text-ink-muted">{formatDateTime(revision.createdAt)}</span>
+                <span className="mt-1 block text-xs text-ink-muted">{author && `${author}, `}{formatDateTime(revision.createdAt)}</span>
               </button>
             </li>
           );

@@ -104,6 +104,8 @@ export function useDocuments({
     errors,
     busy: busy || upload !== null,
     canSave,
+    /** La liste telle qu'un collègue vient de la changer. */
+    receive: setDocuments,
     importFiles,
     cancelUpload: () => controller.current?.abort(),
     rename: (id: string, name: string) => run(() => library.rename(id, name)),

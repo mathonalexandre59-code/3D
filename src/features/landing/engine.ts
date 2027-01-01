@@ -106,7 +106,7 @@ function alone(program: Program) {
     id: "presentation",
     name: "Scénario A",
     isMain: true,
-    revision: { id: "presentation", number: 1, parentId: null, summary: "", prompt: null, createdAt: "1970-01-01T00:00:00.000Z", program },
+    revision: { id: "presentation", number: 1, parentId: null, summary: "", prompt: null, createdAt: "1970-01-01T00:00:00.000Z", authorId: null, program },
   };
   return { scenarios: [active], active };
 }

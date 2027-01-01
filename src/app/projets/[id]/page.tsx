@@ -10,6 +10,7 @@ import { requireSession } from "@/server/auth/session";
 import { projectDocuments } from "@/server/documents";
 import { loadMarketProfile } from "@/server/market/files";
 import { projectRepository } from "@/server/projects";
+import { teamStore } from "@/server/team";
 
 const loadProject = cache(async (id: string) => {
   await requireSession();
@@ -32,11 +33,15 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
   after(() =>
     repository.markOpened(id).catch((e) => console.error("[projets] ouverture non enregistrée :", e)),
   );
-  const [{ mode }, scenarios, conversation, documents, market] = await Promise.all([
+  const [{ mode }, scenarios, conversation, documents, team, market] = await Promise.all([
     requireSession(),
     repository.scenarios(id),
     repository.getConversation(id),
     projectDocuments(id),
+    // Sans la liste des participants, chacun peut encore travailler : on ne propose simplement pas de partager.
+    teamStore()
+      .then((store) => store?.team(id) ?? null)
+      .catch((e) => (console.error("[équipe] participants illisibles :", e), null)),
     // L'analyse de marché est un complément : son absence n'empêche pas d'ouvrir le projet.
     project.communeCode &&
       loadMarketProfile(project.communeCode).catch((e) => void console.error("[marché] données illisibles :", e)),
@@ -56,6 +61,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
       unitId={typeof logement === "string" ? logement : null}
       market={market || null}
       conversation={conversation}
+      team={team}
       aiEnabled={aiConfig() !== null}
       canSave={mode !== "demo"}
     />

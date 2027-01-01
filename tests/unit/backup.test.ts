@@ -4,7 +4,7 @@ import { HORIZON_BRIEF, MemoryScenarioStore, backupFileName, newScenarioRecord, 
 const programs = [1, 2, 3].map((n) => programFromBrief({ ...HORIZON_BRIEF, mix: { ...HORIZON_BRIEF.mix, T3: 10 * n } }));
 const scenarios = ["Base", "Scénario B", "Plus dense"].map((name, i): Scenario => ({
   id: crypto.randomUUID(), name, isMain: i === 1,
-  revision: { id: crypto.randomUUID(), number: 4, parentId: null, summary: "x", prompt: null, createdAt: "2027-01-01T00:00:00Z", program: programs[i] },
+  revision: { id: crypto.randomUUID(), number: 4, parentId: null, summary: "x", prompt: null, createdAt: "2027-01-01T00:00:00Z", authorId: null, program: programs[i] },
 }));
 const project = toBackup({ name: "Les Tilleuls", city: "Roubaix", communeCode: "59512", brief: "Un brief « avec » des \"guillemets\"." }, scenarios);
 const written = async (projects: unknown[]) => {

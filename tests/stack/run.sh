@@ -15,8 +15,8 @@ compose up --detach --quiet-pull
 sql() { compose exec -T db psql -U postgres -v ON_ERROR_STOP=1 -q "$@"; }
 
 # L'authentification et le stockage créent eux-mêmes leurs tables au démarrage.
-for address in auth/v1/health storage/v1/status; do
-  until curl -fsS "http://127.0.0.1:54399/$address" >/dev/null 2>&1; do
+for address in 54399/auth/v1/health 54399/storage/v1/status 54397/auth/v1/health; do
+  until curl -fsS "http://127.0.0.1:$address" >/dev/null 2>&1; do
     ((++tries > 90)) && { compose logs auth storage | tail -40; exit 1; }
     sleep 0.5
   done
@@ -26,12 +26,17 @@ curl -fsS -o /dev/null -H 'Content-Type: application/json' http://127.0.0.1:5439
   -d '{"email":"avant-installation@example.com","password":"un-mot-de-passe-de-test","data":{"organization_name":"Pionniers"}}'
 # Le fichier que l'on colle dans Supabase, en une seule fois comme là-bas.
 sql --single-transaction --output /dev/null < "$root/supabase/installation.sql"
-# Propre aux tests : rejoindre une organisation avec un rôle donné. L'application n'a
-# pas encore d'invitations, et aucune règle ne permet de s'ajouter soi-même.
+# Propre aux tests : rejoindre une organisation avec un rôle donné (l'application n'invite que sur un
+# projet, et aucune règle ne permet de s'ajouter soi-même), et vieillir un projet d'une semaine.
 sql <<'SQL'
 create function public.test_join(p_organization_id uuid, p_role text) returns void
 language sql security definer set search_path = '' as $$
   insert into public.memberships (organization_id, user_id, role) values (p_organization_id, auth.uid(), p_role);
+$$;
+create function public.test_week_later(p_project_id uuid) returns void
+language sql security definer set search_path = '' as $$
+  update public.project_invitations set expires_at = expires_at - interval '7 days' where project_id = p_project_id;
+  update public.project_presence set seen_at = seen_at - interval '7 days' where project_id = p_project_id;
 $$;
 SQL
 sql -c "notify pgrst, 'reload schema'"

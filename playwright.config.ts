@@ -18,10 +18,27 @@ const openAiPort = port + 90;
 const landPort = port + 80;
 const preinstalled = "/opt/pw-browsers/chromium";
 
+const server = (command: string, port: number, path = "", env: Record<string, string> = {}) => ({
+  command,
+  url: `http://127.0.0.1:${port}${path}`,
+  reuseExistingServer: false,
+  env,
+});
+const application = (port: number, env: Record<string, string> = {}) =>
+  server(`node node_modules/next/dist/bin/next start -p ${port}`, port, "/connexion", {
+    ARCHI_STORAGE: "local",
+    ARCHI_DATA_DIR: path.join(tmpdir(), `archi-e2e-${process.pid}`),
+    OPENAI_API_KEY: "cle-de-test",
+    OPENAI_BASE_URL: `http://127.0.0.1:${openAiPort}/v1`,
+    LAND_MAPS_URL: `http://127.0.0.1:${landPort}`,
+    LAND_RISKS_URL: `http://127.0.0.1:${landPort}`,
+    ...env,
+  });
+
 export default defineConfig({
   testDir: "tests/e2e",
   outputDir: `test-results/${withSupabase ? "supabase" : "local"}`,
-  testMatch: withSupabase ? "supabase.spec.ts" : ["landing.spec.ts", "local.spec.ts", "ground.spec.ts", "land.spec.ts", "interior.spec.ts", "survey.spec.ts", "design.spec.ts", "scenarios.spec.ts", "documents.spec.ts", "demonstration.spec.ts", "market.spec.ts", "export.spec.ts", "projects.spec.ts"],
+  testMatch: withSupabase ? ["supabase.spec.ts", "team.spec.ts"] : ["landing.spec.ts", "local.spec.ts", "ground.spec.ts", "land.spec.ts", "interior.spec.ts", "survey.spec.ts", "design.spec.ts", "scenarios.spec.ts", "documents.spec.ts", "demonstration.spec.ts", "market.spec.ts", "export.spec.ts", "projects.spec.ts"],
   fullyParallel: true,
   workers: 3,
   timeout: 40_000 * patience,
@@ -41,28 +58,10 @@ export default defineConfig({
     },
   },
   webServer: [
-    {
-      command: `node tests/fake-openai.mjs ${openAiPort}`,
-      url: `http://127.0.0.1:${openAiPort}`,
-      reuseExistingServer: false,
-    },
-    {
-      command: `node tests/fake-land.mjs ${landPort}`,
-      url: `http://127.0.0.1:${landPort}`,
-      reuseExistingServer: false,
-    },
-    {
-      command: `node node_modules/next/dist/bin/next start -p ${port}`,
-      url: `http://127.0.0.1:${port}/connexion`,
-      reuseExistingServer: false,
-      env: {
-        ARCHI_STORAGE: "local",
-        ARCHI_DATA_DIR: path.join(tmpdir(), `archi-e2e-${process.pid}`),
-        OPENAI_API_KEY: "cle-de-test",
-        OPENAI_BASE_URL: `http://127.0.0.1:${openAiPort}/v1`,
-        LAND_MAPS_URL: `http://127.0.0.1:${landPort}`,
-        LAND_RISKS_URL: `http://127.0.0.1:${landPort}`,
-      },
-    },
+    server(`node tests/fake-openai.mjs ${openAiPort}`, openAiPort),
+    server(`node tests/fake-land.mjs ${landPort}`, landPort),
+    application(port),
+    // La même base, avec le réglage habituel de Supabase : une adresse e-mail est à confirmer (`auth-strict`).
+    ...(withSupabase ? [application(port + 1, { SUPABASE_URL: process.env.SUPABASE_URL!.replace("54399", "54397") })] : []),
   ],
 });

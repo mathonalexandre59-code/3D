@@ -422,13 +422,18 @@ test.describe("assistant", () => {
     await expectMix(colleague, { T2: 11, T3: 20, T4: 10 });
 
     await page.getByRole("button", { name: "Accepter" }).click();
-    await expect(page.getByRole("log")).toContainText("Le programme a été modifié entre-temps");
-    await expectMix(page, { T2: 11, T3: 20, T4: 10 });
+    await expect(page.getByRole("log")).toContainText("Une autre fenêtre a enregistré la version 2");
+    await expect(page.getByRole("banner")).toContainText("Version 2");
+    // La demande, recalculée sur cette version, attend une nouvelle décision.
+    await expect(page.getByRole("log")).toContainText("Voici votre demande recalculée");
+    await page.getByRole("button", { name: "Accepter" }).click();
+    await expect(page.getByRole("banner")).toContainText("Version 3");
+    await expectMix(page, { T2: 11, T3: 20, T4: 13 });
     // Annuler ne peut pas non plus effacer le travail d'un collègue sans le montrer.
     await colleague.getByRole("button", { name: "Annuler la dernière modification" }).click();
-    await expect(colleague.getByRole("banner")).toContainText("Version 1");
-    await page.getByRole("button", { name: "Annuler la dernière modification" }).click();
-    await expect(page.getByRole("log")).toContainText("Création du projet");
-    await expectMix(page, { T2: 10, T3: 20, T4: 10 });
+    await expect(colleague.getByRole("log")).toContainText("Rien n'a été annulé");
+    await expectMix(colleague, { T2: 11, T3: 20, T4: 13 });
+    await colleague.getByRole("button", { name: "Annuler la dernière modification" }).click();
+    await expectMix(colleague, { T2: 11, T3: 20, T4: 10 });
   });
 });

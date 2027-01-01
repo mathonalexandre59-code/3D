@@ -24,6 +24,7 @@ const revisionSchema = z.object({
   summary: z.string(),
   prompt: z.string().nullable(),
   createdAt: z.string(),
+  authorId: z.string().nullable().default(null),
   program: programSchema,
 });
 

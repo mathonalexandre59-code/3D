@@ -27,6 +27,8 @@ Le bouton « Exporter » prépare un PDF A4 à l'échelle pour un client : maque
 L'IA d'OpenAI, facultative, traduit les demandes plus libres, pour le programme comme pour les logements. Le bouton
 « Tester l'IA » des Paramètres vérifie la connexion, la qualité et le coût.
 Un projet se renomme, se télécharge en fichier de sauvegarde et se restaure.
+Plusieurs personnes travaillent sur un même projet : on invite par un lien, chacun voit qui est là et reçoit les changements des autres
+en quelques secondes. Deux modifications simultanées s'additionnent ou, si elles s'opposent, sont gardées toutes les deux.
 
 | Document | Contenu |
 |---|---|

@@ -161,8 +161,9 @@ Fermez l'aperçu. En bas à droite de la maquette, cliquez sur **Agrandir la maq
 | Sait-elle où sont les murs porteurs ? | Non, et elle le dit. Vous les indiquez sur le plan, avec les poteaux et les gaines. Ensuite, elle ne les déplace plus. |
 | Connaît-elle les prix du marché ? | Oui, à l'échelle de la commune : loyers d'annonce, ventes, parc social et taille des ménages, d'après des données publiques citées et datées. Elle ne connaît ni le quartier, ni les programmes concurrents, ni le nombre de demandeurs, et elle le dit. |
 | Que peut-on remettre à un client ? | Un PDF au format A4, à l'échelle : la maquette, les surfaces, le terrain et les plans. Il est créé sur votre appareil, et c'est vous qui l'envoyez. Il porte la mention « indicatif, non contractuel ». L'export vers un logiciel d'architecte (IFC, DXF) n'existe pas encore. |
-| Où sont nos données ? | Dans une base hébergée en Irlande. Chaque organisation ne voit que ses projets ; cette séparation est testée à chaque modification du code. |
-| Peut-on l'utiliser demain ? | Pour un essai avec un projet fictif, oui. Avant un pilote sur des données réelles, il reste l'invitation de collègues, l'envoi d'e-mails professionnel, les sauvegardes automatiques et le cadrage RGPD. Vous pouvez déjà télécharger une sauvegarde de vos projets, et la restaurer. |
+| Peut-on y travailler à plusieurs ? | Oui. Le propriétaire du projet envoie un lien à chaque personne. Chacun voit qui est là, et ce que les autres enregistrent arrive en quelques secondes, avec leur nom. Si deux personnes modifient le même logement, l'application garde les deux versions. Les échanges avec l'assistant restent personnels. |
+| Où sont nos données ? | Dans une base hébergée en Irlande. Chaque organisation ne voit que ses projets et ceux où on l'a invitée ; cette séparation est testée à chaque modification du code. |
+| Peut-on l'utiliser demain ? | Pour un essai avec un projet fictif, oui. Avant un pilote sur des données réelles, il reste l'envoi d'e-mails professionnel, les sauvegardes automatiques et le cadrage RGPD. Vous pouvez déjà télécharger une sauvegarde de vos projets, et la restaurer. |
 
 ## Si quelque chose se passe mal
 

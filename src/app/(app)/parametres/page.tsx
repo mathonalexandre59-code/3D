@@ -9,12 +9,14 @@ import { aiConfig } from "@/server/ai/config";
 import { usageStore } from "@/server/ai/usage";
 import { signOut } from "@/server/auth/actions";
 import { requireSession } from "@/server/auth/session";
+import { MyName } from "@/features/settings/my-name";
+import { teamStore } from "@/server/team";
 import packageJson from "../../../../package.json";
 
 export const metadata: Metadata = { title: "Paramètres" };
 
 const STORAGE = {
-  supabase: ["Base de données en ligne", "Vos projets sont enregistrés dans Supabase. Seule votre organisation y a accès."],
+  supabase: ["Base de données en ligne", "Vos projets sont enregistrés dans Supabase. Vous seul y avez accès, avec les personnes que vous invitez."],
   local: ["Fichiers sur cet ordinateur", "Aucun compte n'est nécessaire. Ce mode est réservé au développement."],
   demo: ["Démonstration, sans enregistrement", "Connectez Supabase pour créer des projets et des comptes."],
 } as const;
@@ -33,12 +35,16 @@ export default async function SettingsPage() {
   const config = aiConfig();
   const usage = config && (await (await usageStore()).status());
   const [storageTitle, storageText] = STORAGE[mode];
+  const name = await teamStore()
+    .then((store) => store?.name() ?? null)
+    .catch((e) => (console.error("[équipe] nom illisible :", e), null));
   return (
     <>
       <h1 className="font-display mb-8 text-2xl font-bold sm:text-3xl">Paramètres</h1>
       {email && (
         <Section title="Compte">
           <p className="font-medium text-ink">{email}</p>
+          <MyName name={name} />
           <div className="flex flex-wrap gap-3">
             <form action={signOut}>
               <Button type="submit" variant="secondary">Se déconnecter</Button>

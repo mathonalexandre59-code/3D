@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { storageMode } from "@/server/config";
 import { newDemoProject, projectRepository } from "@/server/projects";
 import { createSupabaseClient } from "@/server/supabase";
+import { enterInvitedProject } from "@/server/team/invitation";
 
 /**
  * Page d'arrivée des liens envoyés par e-mail : confirmation d'une adresse, ou nouveau mot de passe.
@@ -17,6 +18,7 @@ export async function GET(request: NextRequest) {
     if (!error) {
       // La bibliothèque range ce détail dans la réponse, sans le déclarer partout.
       if ((data as { redirectType?: string | null }).redirectType === "recovery") redirect("/mot-de-passe");
+      await enterInvitedProject();
       await (await projectRepository())
         .seedDemo(newDemoProject())
         .catch((e) => console.error("[projets] création de la démonstration impossible :", e));

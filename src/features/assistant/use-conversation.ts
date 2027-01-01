@@ -8,6 +8,7 @@ import {
   landToFind,
   reconcileEntries,
   recentEntries,
+  renewProposal,
   replyTo,
   replyToBrief,
   replyToHistory,
@@ -28,7 +29,7 @@ import {
 } from "@/domain/assistant";
 import type { MarketProfile } from "@/domain/market";
 import { computeMetrics } from "@/domain/program";
-import { nextScenarioNames } from "@/domain/projects";
+import { nextScenarioNames, type ProgramRevision } from "@/domain/projects";
 import { interpretMessage, saveConversation, type InterpretResult } from "@/server/assistant/actions";
 import type { Scenarios } from "../workspace/use-scenarios";
 
@@ -45,6 +46,8 @@ const FAILURES: Record<Extract<InterpretResult, { ok: false }>["reason"], string
   unavailable: `L'IA ne répond pas pour le moment. Réessayez dans un instant. ${SIMPLE_ONLY}`,
   unusable_answer: "Je n'ai pas réussi à interpréter cette demande. Pouvez-vous la formuler autrement ?",
 };
+
+const WAITING = "Un collègue a enregistré une version qui s'oppose à votre travail en cours. Choisissez d'abord ce que vous gardez, en haut de l'écran.";
 
 const STATUS_FOR_AI = { pending: "en attente", accepted: "acceptée", refused: "refusée", replaced: "non appliquée" };
 
@@ -262,12 +265,33 @@ export function useConversation({
     return false;
   };
 
-  /** Explique dans la conversation qu'un collègue a changé le programme. */
-  const reportConflict = (current: { number: number; summary: string }, retry: string[]) =>
+  /** Le programme a changé ailleurs, et l'action demandée par un bouton n'a pas été faite. */
+  const reportConflict = (current: { number: number; summary: string }, wasShown: boolean) =>
     note(
-      `Le programme a été modifié entre-temps (« ${current.summary} »). L'écran affiche maintenant la version ${current.number}. Votre demande n'a pas été appliquée, vous pouvez la renvoyer.`,
-      retry,
+      wasShown
+        ? `Le programme a été modifié entre-temps (« ${current.summary} »). L'écran affiche maintenant la version ${current.number}. Rien n'a été annulé : vérifiez, puis recommencez si c'est toujours utile.`
+        : WAITING,
     );
+
+  /**
+   * La version d'un collègue vient de s'afficher pendant qu'une proposition attendait. Ses chiffres ne
+   * sont plus bons : on la recalcule sur cette version, et l'utilisateur décide à nouveau.
+   */
+  const renew = (current: ProgramRevision, whoSaved: string) => {
+    if (!pending) return;
+    const why = `${whoSaved} la version ${current.number} (« ${current.summary} ») pendant que cette proposition attendait.`;
+    if (pending.kind === "variants") {
+      update(pending, { status: "replaced" });
+      return note(`${why} Ces variantes partaient de l'ancienne version : renvoyez la demande pour les recalculer.`, [pending.prompt]);
+    }
+    const renewed = renewProposal(pending.proposal, current.program);
+    if (!renewed.ok) {
+      update(pending, { status: "replaced" });
+      return note(`${why} Votre demande ne peut plus s'appliquer telle quelle. ${renewed.message}`, [pending.prompt]);
+    }
+    note(`${why} Voici votre demande recalculée : vérifiez, puis acceptez ou refusez.`);
+    add({ ...pending, proposal: renewed.proposal, baseRevisionId: current.id });
+  };
 
   /** Renvoie vrai si la modification est appliquée. */
   const accept = async (entry: ProposalEntry): Promise<boolean> => {
@@ -286,9 +310,8 @@ export function useConversation({
       update(entry, { status: "accepted", saved: { id, number } });
       return true;
     }
-    update(entry, { status: "replaced" });
-    reportConflict(result.revision, [entry.prompt]);
-    return false;
+    // Affichée, la version du collègue a déjà fait recalculer la proposition (`renew`).
+    return result.shown ? false : fail(entry, WAITING);
   };
 
   /** Garde la proposition dans un nouveau scénario, qui s'affiche. L'actuel ne change pas. */
@@ -325,10 +348,7 @@ export function useConversation({
     setError(null);
     const result = await commit({ type: "change", request: item.request }, entry.prompt);
     if (result.status === "error") return setError({ entryId: entry.id, message: result.message });
-    if (result.status === "conflict") {
-      update(entry, { status: "replaced" });
-      return reportConflict(result.revision, [entry.prompt]);
-    }
+    if (result.status === "conflict") return void (result.shown || fail(entry, WAITING));
     update(entry, { status: "accepted", applied: id });
     note(`« ${item.title ?? item.name} » est appliqué à « ${active.name} » (version ${result.revision.number}). Vous pouvez annuler à tout moment.`);
     onScenarioOpened();
@@ -347,7 +367,7 @@ export function useConversation({
   const isSaved = savedEntries === entries;
   return {
     entries, examples, placeholder: `${interiorExamples?.[0] ?? "Ajoute 3 T4"}…`, pending, thinking, busy, error, isSaved, saveFailed,
-    send, accept, acceptApart, createVariants, applyVariant, proposeVariants, refuse, clear, note, reportConflict,
+    send, accept, acceptApart, createVariants, applyVariant, proposeVariants, refuse, clear, note, reportConflict, renew,
   };
 }
 export type Conversation = ReturnType<typeof useConversation>;

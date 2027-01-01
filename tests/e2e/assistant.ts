@@ -140,3 +140,17 @@ export const uploadPlans = (page: Page, files: { name: string; mimeType: string;
 /** Attend que le plan soit réellement dessiné. */
 export const waitForPlan = (page: Page, name: string) =>
   expect(page.locator('[aria-busy="false"]').getByRole("group", { name: `Plan « ${name} »` })).toBeVisible();
+
+// ─────────────────────────────── Comptes ───────────────────────────────
+
+/** Le lien du dernier e-mail reçu, dans la boîte aux lettres factice de `tests/stack`. */
+export async function linkSentTo(email: string): Promise<string> {
+  let link: string | undefined;
+  await expect(async () => {
+    const { messages } = await (await fetch(`http://127.0.0.1:54398/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`)).json();
+    const { HTML } = await (await fetch(`http://127.0.0.1:54398/api/v1/message/${messages[0].ID}`)).json();
+    link = /href="([^"]+)"/.exec(HTML)?.[1].replaceAll("&amp;", "&");
+    expect(link).toBeTruthy();
+  }).toPass();
+  return link!;
+}

@@ -23,7 +23,7 @@ export async function newUser(organization: string): Promise<SupabaseClient> {
   return client;
 }
 
-/** Un collègue de `member`, avec le rôle donné. L'application n'a pas encore d'invitations. */
+/** Un collègue de `member`, avec le rôle donné dans toute l'organisation. L'application, elle, n'invite que sur un projet. */
 export async function newColleague(member: SupabaseClient, role: "editor" | "viewer"): Promise<SupabaseClient> {
   const colleague = await newUser("Collègue");
   const { data: org } = await member.from("organizations").select("id").limit(1).single();

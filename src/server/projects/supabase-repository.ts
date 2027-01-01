@@ -17,7 +17,7 @@ import type { NewProject, ProjectRepository } from "./repository";
 
 const SCENARIO_COLUMNS = `
   id, name, is_main,
-  revision:program_revisions!scenarios_current_revision_fkey ( id, number, parent_id, summary, prompt, created_at, program )
+  revision:program_revisions!scenarios_current_revision_fkey ( id, number, parent_id, summary, prompt, created_at, created_by, program )
 `;
 const COLUMNS = `
   id, name, city, commune_code, brief, is_demo, created_at, updated_at,
@@ -33,6 +33,7 @@ const infoSchema = z.object({
   summary: z.string(),
   prompt: z.string().nullable(),
   created_at: z.string(),
+  created_by: z.uuid().nullable(),
 });
 const revisionSchema = infoSchema.extend({ program: programSchema });
 
@@ -43,6 +44,7 @@ const toInfo = (row: z.infer<typeof infoSchema>): RevisionInfo => ({
   summary: row.summary,
   prompt: row.prompt,
   createdAt: row.created_at,
+  authorId: row.created_by,
 });
 const toRevision = (row: z.infer<typeof revisionSchema>): ProgramRevision => ({
   ...toInfo(row),
@@ -244,7 +246,7 @@ export class SupabaseProjectRepository implements ProjectRepository {
   async history(_projectId: string, scenarioId: string) {
     const { data, error } = await this.client
       .from("program_revisions")
-      .select("id, number, parent_id, summary, prompt, created_at")
+      .select("id, number, parent_id, summary, prompt, created_at, created_by")
       .eq("scenario_id", scenarioId)
       .order("number", { ascending: false })
       .limit(500);
@@ -255,7 +257,7 @@ export class SupabaseProjectRepository implements ProjectRepository {
   async getRevision(_projectId: string, scenarioId: string, revisionId: string) {
     const { data, error } = await this.client
       .from("program_revisions")
-      .select("id, number, parent_id, summary, prompt, created_at, program")
+      .select("id, number, parent_id, summary, prompt, created_at, created_by, program")
       .eq("scenario_id", scenarioId)
       .eq("id", revisionId)
       .maybeSingle();

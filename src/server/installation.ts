@@ -16,6 +16,7 @@ export const INSTALLATION: { file: string; table?: string; column?: string; call
   },
   { file: "20261230200000_documents.sql", table: "documents" },
   { file: "20261231090000_project_commune.sql", table: "projects", column: "commune_code" },
+  { file: "20270101100000_collaboration.sql", table: "project_members" },
 ];
 
 /** Réponses de Supabase quand une table, une fonction ou une colonne n'existe pas. */

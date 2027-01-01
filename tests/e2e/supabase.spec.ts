@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { pdfFile } from "../files";
-import { DEMO_REQUEST, choose, compareAll, expectMix, goTo, nextStep, openPlans, planView, plansList, projectAction, scenarioCards, screen, send, startProject, unfold, uploadPlans, waitForPlan, waitForSave } from "./assistant";
+import { DEMO_REQUEST, choose, compareAll, expectMix, goTo, linkSentTo, nextStep, openPlans, planView, plansList, projectAction, scenarioCards, screen, send, startProject, unfold, uploadPlans, waitForPlan, waitForSave } from "./assistant";
 
 const password = "un-mot-de-passe-de-test";
 
@@ -84,18 +84,6 @@ test("inscription, démonstration, création, déconnexion et reconnexion", asyn
   await page.getByRole("button", { name: "Se connecter" }).click();
   await expect(page.getByRole("link", { name: "Projet en ligne" })).toBeVisible();
 });
-
-/** Le lien du dernier e-mail reçu, dans la boîte aux lettres factice de `tests/stack`. */
-async function linkSentTo(email: string): Promise<string> {
-  let link: string | undefined;
-  await expect(async () => {
-    const { messages } = await (await fetch(`http://127.0.0.1:54398/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`)).json();
-    const { HTML } = await (await fetch(`http://127.0.0.1:54398/api/v1/message/${messages[0].ID}`)).json();
-    link = /href="([^"]+)"/.exec(HTML)?.[1].replaceAll("&amp;", "&");
-    expect(link).toBeTruthy();
-  }).toPass();
-  return link!;
-}
 
 test("mot de passe oublié, puis changé depuis les paramètres", async ({ page, browser }) => {
   const [second, third] = ["un-deuxieme-mot-de-passe", "un-troisieme-mot-de-passe"];

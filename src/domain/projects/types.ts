@@ -11,6 +11,8 @@ export interface ProgramRevision {
   /** Les mots de l'utilisateur, si la version vient d'une demande à l'assistant. */
   prompt: string | null;
   createdAt: string;
+  /** Le compte de la personne qui l'a enregistrée. `null` sans comptes, ou si ce compte n'existe plus. */
+  authorId: string | null;
   program: Program;
 }
 

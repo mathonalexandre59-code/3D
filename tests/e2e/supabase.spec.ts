@@ -26,7 +26,7 @@ async function signUp(page: Page, organization: string) {
 test("la présentation est publique et mène à la connexion ou à la création d'un compte", async ({ page }) => {
   await page.goto("/");
   const header = page.getByRole("banner");
-  await expect(page.getByRole("heading", { level: 1, name: "Votre prochaine opération, testée en une réunion." })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Décrivez votre résidence, elle se dessine sous vos yeux." })).toBeVisible();
   // Les données publiques d'une commune se lisent sans compte ; rien d'autre n'est ouvert.
   await page.getByLabel("Essayez avec votre commune").fill("Roubaix");
   await page.getByRole("option", { name: /^Roubaix/ }).click();

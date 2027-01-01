@@ -4,7 +4,7 @@ test("la présentation mène à l'application", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1, name: "Votre prochaine opération, testée en une réunion." })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Décrivez votre résidence, elle se dessine sous vos yeux." })).toBeVisible();
   // Rien ne déborde sur le côté, et chaque raccourci mène à une section qui existe.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   for (const href of await page.getByRole("navigation", { name: "Sections de la page" }).getByRole("link").evaluateAll((links) => links.map((a) => a.getAttribute("href")!))) {
@@ -14,6 +14,22 @@ test("la présentation mène à l'application", async ({ page }) => {
   await expect(page).toHaveURL(/\/projets$/);
   await expect(page.getByRole("heading", { name: "Projets", exact: true })).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test("la page s'affiche sans attendre ni le serveur, ni la 3D", async ({ page, request }) => {
+  const response = await request.get("/");
+  // Préparée à la construction du site : la même pour tous, gardée au plus près des visiteurs.
+  expect(response.headers()["cache-control"]).toContain("s-maxage");
+  const scripts = [...(await response.text()).matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
+  expect(scripts.length).toBeGreaterThan(0);
+  for (const script of scripts) expect(await (await request.get(script)).text(), `${script} contient la 3D`).not.toContain("WebGLRenderer");
+  // L'image de la maquette attend la 3D ; celle de la section suivante ne se construit qu'au défilement.
+  await page.goto("/");
+  await expect(page.locator(".lp-hero-poster")).toBeVisible();
+  await expect(page.locator(".lp-hero-stage canvas")).toBeAttached();
+  await expect(page.locator(".lp-descent-stage canvas")).toHaveCount(0);
+  await page.locator(".lp-descent-stage").scrollIntoViewIfNeeded();
+  await expect(page.locator(".lp-descent-stage canvas")).toBeAttached();
 });
 
 test("sur téléphone, rien ne déborde", async ({ browser }) => {

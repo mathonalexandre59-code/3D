@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 import { Logo } from "@/components/ui/logo";
 import { Notice } from "@/components/ui/notice";
 import { AuthForm } from "@/features/auth/auth-form";
@@ -16,8 +17,6 @@ export const dynamic = "force-dynamic";
 export default async function LoginPage({ searchParams }: PageProps<"/connexion">) {
   if (storageMode() !== "supabase") redirect("/projets");
   const { lien, compte } = await searchParams;
-  const missing = await filesToInstall(await createSupabaseClient());
-  const project = linkedProject(supabaseConfig()?.url ?? "");
   return (
     <main className="grid min-h-dvh lg:grid-cols-[minmax(26rem,2fr)_3fr]">
       <div className="mx-auto w-full max-w-sm self-center px-4 py-10 sm:px-0">
@@ -30,27 +29,10 @@ export default async function LoginPage({ searchParams }: PageProps<"/connexion"
             votre adresse est peut-être déjà confirmée. Pour un nouveau mot de passe, redemandez un lien.
           </Notice>
         )}
-        {missing.length > 0 && (
-          <Notice tone="warning" className="mt-8">
-            <p>
-              La base de données n&apos;est pas prête. Dans Supabase, exécutez{" "}
-              {missing.length > 1 ? "ces fichiers, dans cet ordre" : "ce fichier"} :
-            </p>
-            <ol className="mt-2 space-y-1 font-semibold [overflow-wrap:anywhere]">
-              {missing.map((file) => (
-                <li key={file}>{file}</li>
-              ))}
-            </ol>
-            {project && (
-              <p className="mt-2 [overflow-wrap:anywhere]">
-                Le site est relié au projet <strong className="font-semibold">{project.id}</strong>.{" "}
-                <a className="font-semibold underline underline-offset-4" href={project.sqlEditor} target="_blank" rel="noreferrer">
-                  Ouvrir son éditeur SQL
-                </a>
-              </p>
-            )}
-          </Notice>
-        )}
+        {/* Le formulaire n'attend pas cette vérification. */}
+        <Suspense>
+          <Installation />
+        </Suspense>
         <AuthForm initialMode={compte === "nouveau" ? "signUp" : "signIn"} />
       </div>
       <section
@@ -69,5 +51,33 @@ export default async function LoginPage({ searchParams }: PageProps<"/connexion"
         <p className="text-xs text-ink-muted">Résidence Horizon, projet fictif. Volumétrie indicative.</p>
       </section>
     </main>
+  );
+}
+
+/** Ce qu'il reste à installer dans la base, s'il manque quelque chose. */
+async function Installation() {
+  const missing = await filesToInstall(await createSupabaseClient());
+  if (missing.length === 0) return null;
+  const project = linkedProject(supabaseConfig()?.url ?? "");
+  return (
+    <Notice tone="warning" className="mt-8">
+      <p>
+        La base de données n&apos;est pas prête. Dans Supabase, exécutez{" "}
+        {missing.length > 1 ? "ces fichiers, dans cet ordre" : "ce fichier"} :
+      </p>
+      <ol className="mt-2 space-y-1 font-semibold [overflow-wrap:anywhere]">
+        {missing.map((file) => (
+          <li key={file}>{file}</li>
+        ))}
+      </ol>
+      {project && (
+        <p className="mt-2 [overflow-wrap:anywhere]">
+          Le site est relié au projet <strong className="font-semibold">{project.id}</strong>.{" "}
+          <a className="font-semibold underline underline-offset-4" href={project.sqlEditor} target="_blank" rel="noreferrer">
+            Ouvrir son éditeur SQL
+          </a>
+        </p>
+      )}
+    </Notice>
   );
 }

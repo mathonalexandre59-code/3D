@@ -12,13 +12,19 @@ import { SLAB, WALL_HEIGHT, fitFrame, floorBase } from "../viewer3d/geometry";
 import { LabelLayer, LabelProjector, type Label } from "../viewer3d/labels";
 import { SiteGround } from "../viewer3d/site-ground";
 import { Surroundings } from "../viewer3d/surroundings";
-import { Ready, StudioLight, unit, useInView } from "./scene";
 import { pixelRatio } from "../viewer3d/use-webgl";
+import { Ready, StudioLight, unit } from "./scene";
+import { useInView } from "./use-in-view";
 import { useReducedMotion } from "./use-reduced-motion";
 
 const NONE: ReadonlySet<number> = new Set();
 const nothing = () => {};
 const FROM = unit([1.12, 0.5, 1]);
+/**
+ * Le cadre où la maquette touche les quatre bords, largeur sur hauteur. Dans un cadre plus étroit, elle est réduite
+ * sans changer de perspective : elle se superpose ainsi à l'image qui l'attend (`scripts/build-hero-poster.mjs`).
+ */
+const FRAME = 1060 / 502;
 /** Le balancement de la maquette quand personne n'y touche, en radians. */
 const SWAY = 0.16;
 
@@ -32,13 +38,18 @@ function Rig({ layout, front, turn, moving }: { layout: BuildingLayout; front: n
   const { width, depth, height } = layout.size;
 
   useLayoutEffect(() => invalidate(), [layout, aspect, invalidate]);
-  useFrame((_, delta) => {
+  useFrame(({ camera: lens }, delta) => {
+    const zoom = Math.min(1, aspect / FRAME);
+    if (lens.zoom !== zoom) {
+      lens.zoom = zoom;
+      lens.updateProjectionMatrix();
+    }
     if (moving) clock.current += Math.min(delta, 0.05);
     const wanted = turn.current + Math.sin(clock.current * 0.22) * SWAY - (front * Math.PI) / 180;
     const eased = now.current ? now.current.angle + (wanted - now.current.angle) * (moving ? Math.min(1, delta * 7) : 1) : wanted;
     const direction = turned(eased);
     // Le cadrage est calculé pour l'angle de départ : la maquette ne « respire » pas en tournant.
-    const fit = fitFrame([width / 2 + 2, height / 2 + 0.5, depth / 2 + 2], turned((-front * Math.PI) / 180), camera.fov, aspect);
+    const fit = fitFrame([width / 2 + 2, height / 2 + 0.5, depth / 2 + 2], turned((-front * Math.PI) / 180), camera.fov, FRAME);
     const blend = now.current && moving ? Math.min(1, delta * 3.2) : 1;
     const from = now.current ?? { distance: fit.distance, target: [fit.offset[0], height / 2 + fit.offset[1], fit.offset[2]] as [number, number, number] };
     const goal = [fit.offset[0], height / 2 + fit.offset[1], fit.offset[2]];

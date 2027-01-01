@@ -8,9 +8,9 @@ import { FURNITURE, lengthOf, moveWall, roomsOf, spanOf, wallLock, wallRange, ty
 import { formatArea } from "@/domain/program";
 import { FurnitureSymbol } from "../interior/furniture-symbol";
 import { EntranceLeaf, Envelope, FloorPatterns, FormerWalls, marginOf, OUTER, RoomFloor, Walls } from "../interior/plan-drawing";
-import { useWebgl } from "../viewer3d/use-webgl";
-import { useApproached } from "./scene";
 import type { Frame } from "./unit-scene";
+import { useApproached } from "./use-in-view";
+import { useWebglLater } from "./use-settled";
 
 const UnitScene = dynamic(() => import("./unit-scene"), { ssr: false });
 const STEP = 0.1;
@@ -36,7 +36,7 @@ export function UnitStage({ shell, plan, before, onEdit }: {
   /** Le plan pendant que l'on tire une cloison. */
   const [live, setLive] = useState<{ plan: Interior; wallId: string } | null>(null);
   const near = useApproached(container);
-  const webgl = useWebgl();
+  const webgl = useWebglLater();
   const patterns = useId();
   const shown = live?.plan ?? plan;
   const rooms = useMemo(() => roomsOf(shown, shell), [shown, shell]);

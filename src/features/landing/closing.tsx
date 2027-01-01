@@ -5,7 +5,7 @@ import { EntranceLinks } from "./entrance-links";
 import { SAMPLE } from "./sample";
 
 /** L'appel final, au pied du bâtiment, et les mentions de la page. */
-export function Closing({ entrance }: { entrance: Entrance }) {
+export function Closing({ usual }: { usual: Entrance }) {
   const layout = layoutBuilding(SAMPLE);
   const { width, levels } = facadeOf(layout);
   const height = levels * 3.2;
@@ -13,11 +13,11 @@ export function Closing({ entrance }: { entrance: Entrance }) {
     <>
       <section aria-labelledby="fin-titre" className="lp-closing overflow-clip px-(--lp-gutter) pt-(--lp-space)">
         <h2 id="fin-titre" className="lp-headline text-navy-deep">
-          Testez votre <span className="sm:whitespace-nowrap">prochaine opération.</span>
+          Commencez votre <span className="sm:whitespace-nowrap">prochaine résidence.</span>
         </h2>
         <p className="lp-lead mt-6 max-w-[40ch] text-navy-deep">Un nom et un nombre de logements suffisent pour commencer.</p>
         <div className="mt-7 flex flex-wrap gap-3">
-          <EntranceLinks entrance={entrance} large />
+          <EntranceLinks usual={usual} large />
         </div>
         <svg viewBox={`-0.5 ${-height} ${width + 1} ${height}`} aria-hidden className="mt-[clamp(3rem,6vw,6rem)] block w-full">
           <Facade layout={layout} />

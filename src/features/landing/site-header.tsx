@@ -18,7 +18,7 @@ const onScroll = (notify: () => void) => {
 };
 
 /** L'en-tête de la page de présentation : quatre raccourcis et l'entrée dans l'application, toujours à portée. */
-export function SiteHeader({ entrance }: { entrance: Entrance }) {
+export function SiteHeader({ usual }: { usual: Entrance }) {
   // Posé sur le ciel en haut de page, sur un fond clair ensuite : il reste lisible partout.
   const scrolled = useSyncExternalStore(onScroll, () => window.scrollY > 24, () => false);
   return (
@@ -44,7 +44,7 @@ export function SiteHeader({ entrance }: { entrance: Entrance }) {
           </ul>
         </nav>
         <div className="flex items-center gap-1.5 max-lg:ml-auto lg:ml-4">
-          <EntranceLinks entrance={entrance} />
+          <EntranceLinks usual={usual} />
         </div>
       </div>
     </header>

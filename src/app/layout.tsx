@@ -2,7 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { Archivo } from "next/font/google";
 import "./globals.css";
 
-const archivo = Archivo({ subsets: ["latin", "latin-ext"], axes: ["wdth"], variable: "--font-archivo" });
+/** Seul l'alphabet latin est chargé d'avance ; les lettres plus rares arrivent si une page en contient. */
+const archivo = Archivo({ subsets: ["latin"], axes: ["wdth"], variable: "--font-archivo" });
 
 export const metadata: Metadata = {
   title: { default: "ARCHI CHAT AI", template: "%s · ARCHI CHAT AI" },

@@ -87,7 +87,7 @@ qu'aucune vente précise ne puisse être retrouvée.
 
 | Où | Ce que l'on y fait |
 |---|---|
-| **La présentation**, à l'adresse principale (`/`) | Publique, sans compte. Elle utilise les composants et le moteur de l'application sur un projet fictif, dans le navigateur du visiteur ; elle n'appelle jamais l'IA et n'enregistre rien. Seules les données publiques d'une commune sont lues sur le serveur, sans compte (`src/server/market/presentation.ts`). L'application commence à `/projets`. |
+| **La présentation**, à l'adresse principale (`/`) | Publique, sans compte. Elle utilise les composants et le moteur de l'application sur un projet fictif, dans le navigateur du visiteur ; elle n'appelle jamais l'IA et n'enregistre rien. Seules les données publiques d'une commune sont lues sur le serveur, sans compte (`src/server/market/presentation.ts`). La page est préparée à la mise en ligne, la même pour tous : elle s'affiche sans attendre le serveur. La maquette est d'abord une image (`scripts/build-hero-poster.mjs`), que la 3D remplace une fois la page affichée. L'application commence à `/projets`. |
 | **Projets** | Tous les projets, le dernier ouvert en premier. Le menu « … » d'un projet permet de le renommer, d'en télécharger une sauvegarde ou de le supprimer. |
 | **Nouveau projet**, en trois étapes | Projet (nom, ville, brief, plan), Terrain (facultatif), Programme. On revient en arrière sans rien perdre. |
 | **Le projet**, trois étapes en haut | Terrain, Bâtiment, Scénarios. « Dossier » range les Consignes, le Marché et les Plans. L'écran ouvert est dans l'adresse (`?ecran=`), et la flèche « Précédent » du navigateur revient à l'écran d'avant. |

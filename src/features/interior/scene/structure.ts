@@ -109,12 +109,14 @@ export const slabOf = (shell: Shell, bottom: number, top: number): Box[] =>
 /** Les mêmes murs, dessinés vers l'intérieur : dans la maquette du bâtiment, les logements se touchent. */
 export function insideWalls(shell: Shell, thick: number, height: number): Box[] {
   const { width, depth } = shell;
+  // Un peu plus larges que le logement : un meuble posé contre un mur ne se voit pas de l'autre côté.
+  const beyond = 0.012;
   const area = (side: Edge["side"], a: number, b: number): Area =>
     ({
-      front: { x0: a, x1: b, y0: 0, y1: thick },
-      back: { x0: a, x1: b, y0: depth - thick, y1: depth },
-      left: { x0: 0, x1: thick, y0: a, y1: b },
-      right: { x0: width - thick, x1: width, y0: a, y1: b },
+      front: { x0: a, x1: b, y0: -beyond, y1: thick },
+      back: { x0: a, x1: b, y0: depth - thick, y1: depth + beyond },
+      left: { x0: -beyond, x1: thick, y0: a, y1: b },
+      right: { x0: width - thick, x1: width + beyond, y0: a, y1: b },
     })[side];
   return (["front", "back", "left", "right"] as const).flatMap((side) => {
     const holes = shell.openings.filter((o) => o.side === side).map(holeOf);

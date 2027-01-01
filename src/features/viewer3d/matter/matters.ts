@@ -37,7 +37,7 @@ const LOOKS = {
   sill: { color: "#a5a7a7", roughness: 0.5, metalness: 0.3 },
   shutter: { color: "#d9d7d1", roughness: 0.6 },
   equipment: { color: "#a9adaf", roughness: 0.5, metalness: 0.4 },
-  stair: { color: "#b5b0a7", roughness: 0.9 },
+  stair: { color: "#8d8983", roughness: 0.9 },
   door: { color: "#3c4043", roughness: 0.4, metalness: 0.3 },
   pane: { color: "#101416", roughness: 0.08, kind: "pane" },
   clear: { roughness: 0.05, kind: "clear" },
@@ -131,7 +131,7 @@ export class Matters {
     const common = { color: color ?? "#ffffff", vertexColors: vertexColors ?? false };
     const material = isPlain ? new MeshLambertMaterial(common) : new MeshStandardMaterial({ ...common, roughness, metalness });
     // Une façade est faite de morceaux côte à côte : leurs faces cachées traceraient une ombre à chaque joint.
-    material.shadowSide = kind === "leaf" ? DoubleSide : FrontSide;
+    material.shadowSide = kind === "leaf" && !isPlain ? DoubleSide : FrontSide;
     let meters = 1;
     if (map) {
       const [name, , folder = "exterior"] = map;
@@ -143,7 +143,9 @@ export class Matters {
         material.normalScale = new Vector2(relief, relief);
       }
     }
-    if (kind === "leaf") {
+    // Des arbres pleins (`solidCrown`), de la teinte moyenne du feuillage.
+    if (kind === "leaf" && isPlain) material.color.set("#83905e");
+    else if (kind === "leaf") {
       material.map = image("foliage", { folder: "exterior", meters: 1, color: "#00000000" });
       Object.assign(material, { alphaTest: 0.38, alphaToCoverage: true, side: DoubleSide });
     }
@@ -168,9 +170,9 @@ export class Matters {
       if (kind === "pane") shader.fragmentShader = shader.fragmentShader.replace("#include <emissivemap_fragment>", FRAGMENT.pane);
       if (kind === "clear") shader.fragmentShader = shader.fragmentShader.replace("#include <emissivemap_fragment>", FRAGMENT.clear);
       if (capped) shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", FRAGMENT.arris);
-      if (kind === "leaf") shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", FRAGMENT.leaf);
+      if (kind === "leaf" && !isPlain) shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", FRAGMENT.leaf);
     };
-    material.customProgramCacheKey = () => `dehors-${defines.join("-")}-${kind ?? ""}`;
+    material.customProgramCacheKey = () => `dehors-${defines.join("-")}-${kind ?? ""}-${isPlain}`;
     return material;
   }
 

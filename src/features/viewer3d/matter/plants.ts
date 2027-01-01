@@ -1,6 +1,7 @@
-import { BufferAttribute, BufferGeometry, CylinderGeometry, Matrix4, Quaternion, Vector3 } from "three";
+import { BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, IcosahedronGeometry, Matrix4, Quaternion, Vector3 } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { varies } from "../geometry";
+import { isSoftwareRendered } from "../use-webgl";
 
 /*
  * Arbres et haies : des centaines de petits bouquets de feuilles, tournés en tous sens dans le volume
@@ -91,6 +92,32 @@ function crownGeometry({ blobs, cards, card, boxy = false, low, high }: Crown, s
   return geometry;
 }
 
+/**
+ * La même plante en volumes pleins, sans feuilles : cent fois moins de travail. Réservé aux machines
+ * sans carte graphique, où le feuillage prendrait à lui seul les trois quarts de chaque image.
+ */
+function solidCrown({ blobs, boxy = false, low, high }: Crown, seed: number): BufferGeometry {
+  const p = new Vector3();
+  return mergeGeometries(
+    blobs.map(({ at, size }, which) => {
+      const shape = boxy ? new BoxGeometry(2, 2, 2).toNonIndexed() : new IcosahedronGeometry(1, 1);
+      const position = shape.getAttribute("position");
+      const color = new Float32Array(position.count * 3);
+      for (let i = 0; i < position.count; i++) {
+        p.fromBufferAttribute(position, i);
+        // Une boule un peu cabossée : un même sommet bouge toujours pareil, la surface reste fermée.
+        if (!boxy) p.multiplyScalar(0.92 + 0.2 * varies(Math.round(p.x * 50) + which * 7, Math.round(p.y * 50) + seed, Math.round(p.z * 50)));
+        p.set(p.x * size[0] + at[0], p.y * size[1] + at[1], p.z * size[2] + at[2]);
+        position.setXYZ(i, p.x, p.y, p.z);
+        color.fill(0.62 + 0.38 * Math.min(1, Math.max(0, (p.y - low) / (high - low))), i * 3, i * 3 + 3);
+      }
+      shape.setAttribute("color", new BufferAttribute(color, 3));
+      return shape;
+    }),
+  );
+}
+const crownOf = (crown: Crown, seed: number) => (isSoftwareRendered() ? solidCrown(crown, seed) : crownGeometry(crown, seed));
+
 /** Un tronc ou une branche, d'un point à un autre, qui s'affine. */
 function limb(from: Vector3, to: Vector3, thick: number, thin: number): BufferGeometry {
   const along = to.clone().sub(from);
@@ -149,7 +176,7 @@ export function treePlants(): Plant[] {
   trees ??= SPECIES.map(({ crown, trunk, thick }, seed) => {
     const fork = new Vector3(0, trunk, 0);
     const branches = crown.blobs.map(({ at }) => limb(fork.clone().setY(trunk - 0.3), new Vector3(...at), thick * 0.62, thick * 0.18));
-    return { leaves: crownGeometry(crown, seed + 11), wood: mergeGeometries([limb(new Vector3(0, -0.05, 0), fork, thick, thick * 0.72), ...branches]) };
+    return { leaves: crownOf(crown, seed + 11), wood: mergeGeometries([limb(new Vector3(0, -0.05, 0), fork, thick, thick * 0.72), ...branches]) };
   });
   return trees;
 }
@@ -159,6 +186,6 @@ export const HEDGE = { length: 1, height: 0.95, depth: 0.5 };
 let hedge: BufferGeometry | undefined;
 export function hedgeGeometry(): BufferGeometry {
   const { length, height, depth } = HEDGE;
-  hedge ??= crownGeometry({ blobs: [{ at: [0, height / 2, 0], size: [length / 2, height / 2 - 0.05, depth / 2 - 0.06], share: 1 }], cards: 64, card: 0.46, boxy: true, low: -0.5, high: height }, 31);
+  hedge ??= crownOf({ blobs: [{ at: [0, height / 2, 0], size: [length / 2, height / 2 - 0.05, depth / 2 - 0.06], share: 1 }], cards: 64, card: 0.46, boxy: true, low: -0.5, high: height }, 31);
   return hedge;
 }

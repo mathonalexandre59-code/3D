@@ -217,12 +217,20 @@ function addCore(out: FloorDetails, cage: Cage, floor: number) {
     const rise = GEOMETRY.floorHeight / (2 * steps);
     const run = 0.34;
     const span = steps * run;
+    // Le plancher du dessus n'est pas percé : rien ne doit en dépasser.
+    const ceiling = WALL_HEIGHT - 0.01;
     for (let i = 0; i < steps; i++) {
       const along = -span / 2 + (i + 0.5) * run;
-      out.stairs.push(
-        { position: [core.x + along, base + (i + 0.5) * rise, front - 0.95], size: [run, rise * 1.6, 1.1] },
-        { position: [core.x - along, base + (steps + i + 0.5) * rise, front - 2.2], size: [run, rise * 1.6, 1.1] },
-      );
+      for (const [way, count, z, railing] of [[1, i + 1, 0.95, 1.47], [-1, steps + i + 1, 2.2, 1.68]] as const) {
+        const top = count * rise;
+        out.stairs.push({ position: [core.x + way * along, base + top - 0.02 - rise * 0.8, front - z], size: [run, rise * 1.6, 1.1] });
+        // Le garde-corps, côté vide : il fait lire les marches derrière la vitre.
+        const height = Math.min(top + 0.92, ceiling) - top;
+        if (height < 0.1) continue;
+        for (const shift of [-run / 4, run / 4]) {
+          out.handrails.push({ position: [core.x + way * along + shift, base + top + height / 2, front - railing], size: [0.025, height, 0.025] });
+        }
+      }
     }
     out.stairs.push({
       position: [core.x + span / 2 + 0.36, base + steps * rise - 0.08, front - 1.6],

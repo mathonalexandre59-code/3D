@@ -35,6 +35,8 @@ vec3 skyIrradiance( const in vec3 spot, const in vec3 normal ) {
 	// Ciel dégagé : plus clair à l'horizon qu'au zénith, et un sol clair en dessous.
 	vec4 open = vec4( 0.675, 0.0, 0.49, 0.0 );
 	vec4 light = open;
+	// Sans carte graphique, le ciel éclaire partout pareil.
+	#ifndef PLAIN
 	if ( skyReady > 0.5 ) {
 		// Un pas devant la surface : les points pris dans le mur n'assombrissent pas la façade.
 		vec3 at = ( spot + normal * skyCell * 1.05 - skyMin ) / skyCell;
@@ -45,6 +47,7 @@ vec3 skyIrradiance( const in vec3 spot, const in vec3 normal ) {
 		vec2 beyond = max( max( - at.xz, at.xz - skyCount.xz ), 0.0 ) * skyCell.xz;
 		light = mix( light, open, clamp( max( beyond.x, beyond.y ) / 6.0, 0.0, 1.0 ) );
 	}
+	#endif
 	float amount = max( 0.02, light.x + 0.667 * dot( light.yzw, normal ) );
 	// Ce qui regarde en l'air reçoit le bleu du ciel ; ce qui regarde en bas, la teinte chaude du sol.
 	vec3 tint = mix( vec3( 1.06, 1.0, 0.9 ), vec3( 0.93, 0.985, 1.08 ), smoothstep( - 0.8, 0.6, normal.y ) );

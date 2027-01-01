@@ -41,6 +41,8 @@ export function InstancedObjects({ geometry, matter, places, castShadow = true }
   return <instancedMesh key={places.length} ref={ref} args={[geometry, material, places.length]} castShadow={castShadow} receiveShadow raycast={ignorePointer} />;
 }
 
+/** Couleurs d'origine. Une teinte est tout de même donnée : voitures, passants et feuillage partagent ainsi le même dessin. */
+const PLAIN = "#ffffff";
 /** Verts sourds, un peu différents d'un arbre à l'autre. */
 const GREENS = ["#dce8d2", "#e9ebcc", "#cfe0cc", "#e2e3c4"];
 
@@ -92,7 +94,7 @@ export function Hedges({ hedges }: { hedges: readonly Box[] }) {
 
 export function People({ people }: { people: readonly { x: number; z: number }[] }) {
   const groups = useMemo(() => {
-    const places = people.map(({ x, z }, i): Place & { kind: number } => ({ x, z, turn: varies(x, z) * Math.PI * 2, scale: 0.94 + varies(z, i) * 0.1, kind: Math.floor(varies(i, x, z) * 3) }));
+    const places = people.map(({ x, z }, i): Place & { kind: number } => ({ x, z, turn: varies(x, z) * Math.PI * 2, scale: 0.94 + varies(z, i) * 0.1, tint: PLAIN, kind: Math.floor(varies(i, x, z) * 3) }));
     return [0, 1, 2].map((kind) => places.filter((p) => p.kind === kind));
   }, [people]);
   return peopleGeometries().map((geometry, kind) => <InstancedObjects key={kind} geometry={geometry} matter="figure" places={groups[kind]} />);
@@ -104,6 +106,7 @@ export function Cars({ cars }: { cars: readonly { x: number; z: number; angle: n
     const places = cars.map(({ x, z, angle }): Place & { kind: number } => ({
       x, z,
       turn: (-angle * Math.PI) / 180 + (varies(x, z, 7) > 0.5 ? Math.PI : 0),
+      tint: PLAIN,
       kind: Math.floor(varies(x, z, 8) * 4),
     }));
     return [0, 1, 2, 3].map((kind) => places.filter((p) => p.kind === kind));

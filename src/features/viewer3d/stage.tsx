@@ -85,14 +85,14 @@ export function Stage({ layout, sun = null, streetAngle, around = 14, watch, liv
     invalidate();
   }, [sun, streetAngle, invalidate]);
   // Une feuille d'arbre ne porte sa vraie ombre qu'une fois son image arrivée.
-  useEffect(
-    () =>
-      onImageLoaded(() => {
-        stale.current = 1;
-        invalidate();
-      }),
-    [invalidate],
-  );
+  useEffect(() => {
+    // Sans carte graphique, les arbres sont pleins : leur ombre n'attend rien.
+    if (isSoftwareRendered()) return;
+    return onImageLoaded(() => {
+      stale.current = 1;
+      invalidate();
+    });
+  }, [invalidate]);
 
   const skyLight = useRef<SkyLight | null>(null);
   useEffect(

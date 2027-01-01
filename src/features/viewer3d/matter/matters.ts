@@ -1,4 +1,4 @@
-import { CanvasTexture, Color, DoubleSide, FrontSide, MeshLambertMaterial, MeshStandardMaterial, RepeatWrapping, SRGBColorSpace, Vector2, Vector3, type Texture, type WebGLProgramParametersWithUniforms } from "three";
+import { CanvasTexture, Color, DataTexture, DoubleSide, FrontSide, MeshLambertMaterial, MeshStandardMaterial, RepeatWrapping, SRGBColorSpace, Vector2, Vector3, type Texture, type WebGLProgramParametersWithUniforms } from "three";
 import { isSoftwareRendered } from "../use-webgl";
 import { image } from "../../interior/scene/images";
 import { FRAGMENT, VERTEX } from "./shaders";
@@ -99,6 +99,16 @@ function barsImage(): CanvasTexture {
   return texture;
 }
 
+let white: DataTexture | undefined;
+function whiteImage(): DataTexture {
+  if (!white) {
+    white = new DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    white.colorSpace = SRGBColorSpace;
+    white.needsUpdate = true;
+  }
+  return white;
+}
+
 type Surface = MeshStandardMaterial | MeshLambertMaterial;
 
 /** Les matières d'une scène. Chaque scène a les siennes : sa lumière du ciel n'est pas celle d'une autre. */
@@ -152,11 +162,13 @@ export class Matters {
     if (kind === "bars") {
       meters = 0.11;
       material.map = barsImage();
-      Object.assign(material, { transparent: true, depthWrite: false, side: DoubleSide });
+      Object.assign(material, { transparent: true, depthWrite: false, side: DoubleSide, forceSinglePass: true });
     }
+    // Chaque variante d'une matière se prépare à part, et lentement sans carte graphique : une image blanche les réunit.
+    if (isPlain && !kind && !material.map && !vertexColors) material.map = whiteImage();
     if (kind === "clear") Object.assign(material, { transparent: true, depthWrite: false });
 
-    const defines = [(map || kind === "bars") && "TO_SCALE", painted && "PAINTED", capped && "CAPPED", patchy > 0 && !isPlain && "PATCHY", kind === "pane" && "PANE", kind === "clear" && "CLEAR_GLASS"].filter(Boolean);
+    const defines = [isPlain && "PLAIN", material.map && kind !== "leaf" && "TO_SCALE", painted && "PAINTED", capped && "CAPPED", patchy > 0 && !isPlain && "PATCHY", kind === "pane" && "PANE", kind === "clear" && "CLEAR_GLASS"].filter(Boolean);
     const head = defines.map((d) => `#define ${d}\n`).join("");
     material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
       Object.assign(shader.uniforms, this.sky, { meters: { value: meters }, patchy: { value: patchy } });
@@ -172,7 +184,7 @@ export class Matters {
       if (capped) shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", FRAGMENT.arris);
       if (kind === "leaf" && !isPlain) shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", FRAGMENT.leaf);
     };
-    material.customProgramCacheKey = () => `dehors-${defines.join("-")}-${kind ?? ""}-${isPlain}`;
+    material.customProgramCacheKey = () => `dehors-${defines.join("-")}${kind === "leaf" && !isPlain ? "-leaf" : ""}`;
     return material;
   }
 

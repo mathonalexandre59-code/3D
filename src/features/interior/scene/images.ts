@@ -30,6 +30,18 @@ export function onImageLoaded(listener: () => void): () => void {
   return () => void listeners.delete(listener);
 }
 
+let waiting: ReturnType<typeof setTimeout> | undefined;
+function announce() {
+  const tell = () => {
+    for (const listener of listeners) listener();
+    invalidate();
+  };
+  // Sans carte graphique, redessiner la scène à chaque image arrivée coûterait plusieurs secondes : une fois suffit.
+  clearTimeout(waiting);
+  if (isSoftwareRendered()) waiting = setTimeout(tell, 200);
+  else tell();
+}
+
 /** Quand toutes les images demandées sont là, ou après quelques secondes sur une connexion trop lente. */
 export async function imagesLoaded(): Promise<void> {
   const all = Promise.allSettled([...sources.values()].map(({ image }) => image));
@@ -73,8 +85,7 @@ export function image(name: string, { meters, unit = 1, color = "#ffffff", mirro
       texture.dispose();
       texture.image = loaded;
       texture.needsUpdate = true;
-      for (const listener of listeners) listener();
-      invalidate();
+      announce();
     })
     // Une image qui manque laisse sa teinte unie.
     .catch(() => {});

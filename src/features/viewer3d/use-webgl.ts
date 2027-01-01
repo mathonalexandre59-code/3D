@@ -14,8 +14,8 @@ function graphics() {
 const hasWebgl = () => graphics().works;
 const noSubscription = () => () => {};
 
-/** Le navigateur sait-il afficher la 3D ? `null` tant que la page n'est pas prête. */
-export const useWebgl = () => useSyncExternalStore(noSubscription, hasWebgl, () => null);
+/** Le navigateur sait-il afficher la 3D ? `null` tant que la page n'est pas prête, ou que l'on ne demande rien. */
+export const useWebgl = (asked = true) => useSyncExternalStore(noSubscription, () => (asked ? hasWebgl() : null), () => null);
 
 /**
  * Vrai sans carte graphique : bureau à distance, vieux poste, machine d'essais. Une image demande alors

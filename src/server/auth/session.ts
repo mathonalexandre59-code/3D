@@ -12,15 +12,17 @@ export interface Session {
 }
 
 /**
- * Pour la page de présentation : où mène l'entrée dans l'application, sans jamais bloquer le visiteur.
+ * Pour la page de présentation : où mène l'entrée dans l'application.
  *  - "account"  : il faut un compte ;
  *  - "signedIn" : le visiteur est déjà connecté ;
  *  - "open"     : pas de comptes (ordinateur de développement ou démonstration).
  */
 export type Entrance = "account" | "signedIn" | "open";
+/** L'entrée d'un visiteur dont on ne sait rien : la page est préparée avec celle-ci. */
+export const usualEntrance = (): Entrance => (storageMode() === "supabase" ? "account" : "open");
 export async function entrance(): Promise<Entrance> {
   await connection();
-  if (storageMode() !== "supabase") return "open";
+  if (usualEntrance() === "open") return "open";
   try {
     const { data } = await (await createSupabaseClient()).auth.getClaims();
     return data?.claims ? "signedIn" : "account";

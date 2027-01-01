@@ -1,6 +1,4 @@
 import "server-only";
-import { unstable_cache } from "next/cache";
-import { cache } from "react";
 import { heightOf } from "@/domain/building";
 import { smallNeeds, type SmallNeeds } from "@/domain/market";
 import { computeMetrics, type Program } from "@/domain/program";
@@ -12,7 +10,7 @@ import { LAND_REQUEST, LIMIT_REQUEST, REFUSED_REQUEST } from "./phrases";
 
 /*
  * Ce que montre la page de présentation : de vraies réponses du moteur à de vraies phrases, jamais un
- * chiffre recopié. L'étude du terrain prend près d'une seconde : elle n'est faite qu'une fois par version du site.
+ * chiffre recopié. L'étude du terrain prend près d'une seconde : elle est faite à la construction du site, avec la page.
  */
 
 export interface LandOption extends Pick<Option, "name" | "title" | "pros" | "program"> {
@@ -57,8 +55,5 @@ function numbered(program: Program): Program {
   return { ...program, units: program.units.map((unit, i) => ({ ...unit, id: `u${i + 1}` })) };
 }
 
-const version = process.env.VERCEL_GIT_COMMIT_SHA;
-/** En ligne, le résultat est gardé d'une visite à l'autre, et refait à chaque nouvelle version du site. */
-const stored = version ? unstable_cache(compute, ["presentation", version]) : null;
 let kept: Promise<Showcase> | undefined;
-export const showcase = cache((): Promise<Showcase> => (stored ? stored() : (kept ??= compute())));
+export const showcase = (): Promise<Showcase> => (kept ??= compute());

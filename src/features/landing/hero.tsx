@@ -9,14 +9,14 @@ import { TypologyBar } from "@/components/charts/typology-bar";
 import { french } from "@/components/ui/french";
 import { unitChanges } from "@/domain/changes";
 import { byTypology, computeMetrics, formatRoundArea, plural, type Program } from "@/domain/program";
-import poster from "@/app/connexion/maquette.webp";
-import { useWebgl } from "../viewer3d/use-webgl";
+import poster from "./maquette.webp";
 import { Composer, Suggestions } from "./chat";
 import type { Answer } from "./engine";
 import { DEMONSTRATION, FIRST_IDEAS } from "./phrases";
 import { RollingNumber } from "./rolling-number";
 import { SAMPLE } from "./sample";
 import { useReducedMotion } from "./use-reduced-motion";
+import { useWebglLater } from "./use-settled";
 
 const HeroScene = dynamic(() => import("./hero-scene"), { ssr: false });
 /** Le moteur n'est chargé qu'à la première phrase : la page s'affiche sans l'attendre. */
@@ -40,7 +40,7 @@ export function Hero({ children }: { children: React.ReactNode }) {
   const [draft, setDraft] = useState("");
   const [ready, setReady] = useState(false);
   const [playing, setPlaying] = useState(false);
-  const webgl = useWebgl();
+  const webgl = useWebglLater();
   const still = useReducedMotion();
   const current = versions.at(-1)!;
   const { answer, status } = exchange ?? { answer: null, status: "open" };
@@ -133,13 +133,14 @@ export function Hero({ children }: { children: React.ReactNode }) {
     <section aria-label="Présentation" className="lp-hero relative isolate overflow-clip">
       <div className="lp-hero-intro">
         <h1 className="lp-headline text-navy-deep">
-          Votre prochaine opération, <span className="lg:block">testée en une réunion.</span>
+          Décrivez votre résidence, <span className="block">elle se dessine sous vos yeux.</span>
         </h1>
         {children}
       </div>
 
       <div className="lp-hero-stage" data-ready={ready}>
-        <Image src={poster} alt="" priority sizes="(min-width: 1024px) 70vw, 100vw" className="lp-hero-poster" />
+        {/* Envoyée telle quelle : l'image est déjà à la bonne taille, et part sans attendre le serveur. */}
+        <Image src={poster} alt="" preload unoptimized className="lp-hero-poster" />
         {webgl && <HeroScene program={shown} highlighted={highlighted} onReady={() => setReady(true)} />}
       </div>
 

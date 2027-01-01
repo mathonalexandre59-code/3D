@@ -13,10 +13,10 @@ import type { InsideAnswer } from "./engine";
 import { pill } from "./entrance-links";
 import { INSIDE_PHRASES, type InsidePhrase } from "./phrases";
 import { SAMPLE, SAMPLE_UNIT } from "./sample";
-import { useInView } from "./scene";
 import { UnitStage } from "./unit-stage";
 import { useReducedMotion } from "./use-reduced-motion";
 import { VisitButton } from "./visit";
+import { useInView } from "./use-in-view";
 
 interface Sheet {
   shell: Shell;

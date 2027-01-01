@@ -6,8 +6,8 @@ import { layoutBuilding } from "@/domain/building";
 import { formatNumber } from "@/domain/program";
 import { facadeOf, Facade } from "./elevation";
 import { LIMIT_REQUEST, REFUSED_REQUEST } from "./phrases";
-import { useInView } from "./scene";
 import type { LandOption, Showcase } from "./showcase";
+import { useInView } from "./use-in-view";
 
 const metres = (value: number) => `${formatNumber(value)} m`;
 

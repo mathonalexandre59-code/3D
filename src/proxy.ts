@@ -1,9 +1,8 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC_PATHS = ["/connexion", "/auth/"];
-/** La page de présentation est ouverte à tous ; l'application commence à `/projets`. */
-const isPublicPage = (path: string) => path === "/" || PUBLIC_PATHS.some((start) => path.startsWith(start));
+const PUBLIC_PATHS = ["/connexion", "/auth/", "/api/entree"];
+const isPublicPage = (path: string) => PUBLIC_PATHS.some((start) => path.startsWith(start));
 
 /**
  * Exécuté avant chaque page : renouvelle la session et renvoie les visiteurs non
@@ -37,6 +36,7 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
+/** La page de présentation (`/`) ne passe pas par ici : elle est la même pour tous, et part sans attendre (`.+`). */
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|pdfjs/|interior/|fonts/|api/documents/|.*\\.(?:svg|png|ico|jpg|webp)$).*)"],
+  matcher: ["/((?!_next/static|_next/image|pdfjs/|interior/|fonts/|api/documents/|.*\\.(?:svg|png|ico|jpg|webp)$).+)"],
 };

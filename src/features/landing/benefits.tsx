@@ -7,13 +7,13 @@ import { french } from "@/components/ui/french";
 import { layoutBuilding } from "@/domain/building";
 import { interiorOf, roomsOf } from "@/domain/interior";
 import { computeMetrics, formatRoundArea, plural } from "@/domain/program";
-import { useWebgl } from "../viewer3d/use-webgl";
 import { pill } from "./entrance-links";
-import { useApproached } from "./scene";
 import type { LandOption } from "./showcase";
 import { unitToVisit } from "./unit-to-visit";
 import { useReducedMotion } from "./use-reduced-motion";
 import { VisitButton } from "./visit";
+import { useApproached } from "./use-in-view";
+import { useWebglLater } from "./use-settled";
 
 const DescentScene = dynamic(() => import("./descent-scene"), { ssr: false });
 
@@ -33,14 +33,15 @@ export function Benefits({ options, notes }: { options: LandOption[]; notes: str
   const [chosen, setChosen] = useState(0);
   const option = options[chosen];
   const { program } = option;
-  const section = useRef<HTMLElement>(null);
   const rule = useRef<HTMLDivElement>(null);
   const steps = useRef<HTMLDivElement>(null);
   const scroll = useRef({ progress: -1, changed: () => {} });
   const [step, setStep] = useState(0);
   const [ready, setReady] = useState(false);
-  const near = useApproached(section, "900px");
-  const webgl = useWebgl();
+  const stage = useRef<HTMLDivElement>(null);
+  // Moins que le titre de la section : rien ne se construit tant que le visiteur n'a pas défilé.
+  const near = useApproached(stage, "200px");
+  const webgl = useWebglLater();
   const still = useReducedMotion();
   const wide = useSyncExternalStore(onResize, () => window.matchMedia(WIDE).matches, () => true);
 
@@ -72,12 +73,12 @@ export function Benefits({ options, notes }: { options: LandOption[]; notes: str
   }, [program]);
 
   return (
-    <section ref={section} id="benefices" aria-labelledby="benefices-titre" className="lp-descent">
+    <section id="benefices" aria-labelledby="benefices-titre" className="lp-descent">
       <h2 id="benefices-titre" className="lp-title px-(--lp-gutter) pt-(--lp-space) text-navy-deep">
         Moins d&apos;allers-retours <span className="lg:block">avant le comité.</span>
       </h2>
       <div>
-        <div className="lp-descent-stage" data-ready={ready}>
+        <div ref={stage} className="lp-descent-stage" data-ready={ready}>
           {webgl && near && <DescentScene program={program} scroll={scroll} step={step} still={still} rule={rule} wide={wide} onReady={() => setReady(true)} />}
           {webgl !== false && (
             <div aria-hidden className="lp-rule">
